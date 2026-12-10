@@ -71,6 +71,7 @@ const SECTIONS = [
 
 export default function RulesModal({ open, onClose }) {
   const [tab, setTab] = useState('condiciones');
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     if (!open) return undefined;
@@ -111,6 +112,15 @@ export default function RulesModal({ open, onClose }) {
           </button>
         </div>
 
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Buscar regla, condición o acción..."
+          aria-label="Buscar en el compendio"
+          className="w-full px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+        />
+
         <div className="flex flex-wrap gap-xs">
           {SECTIONS.map((s) => (
             <button
@@ -129,8 +139,20 @@ export default function RulesModal({ open, onClose }) {
         </div>
 
         <div className="overflow-y-auto flex-1 divide-y divide-outline/20 pr-xs">
-          {current.items.map(([title, desc]) => (
-            <div key={title} className="py-sm">
+          {(query.trim()
+            ? SECTIONS.flatMap((section) =>
+                section.items
+                  .filter(([title, desc]) =>
+                    `${title} ${desc} ${section.label}`
+                      .toLocaleLowerCase('es')
+                      .includes(query.trim().toLocaleLowerCase('es')),
+                  )
+                  .map(([title, desc]) => [section.label, title, desc]),
+              )
+            : current.items.map(([title, desc]) => [current.label, title, desc])
+          ).map(([sectionLabel, title, desc]) => (
+            <div key={`${sectionLabel}-${title}`} className="py-sm">
+              <span className="text-label-sm text-text-muted">{sectionLabel}</span>
               <h3 className="text-body-md font-semibold text-accent-gold">{title}</h3>
               <p className="text-body-sm text-text-secondary mt-0.5">{desc}</p>
             </div>

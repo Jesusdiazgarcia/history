@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
 import RulesModal from '../components/RulesModal';
+import DmToolsPanel from '../components/DmToolsPanel';
 import { useGame } from '../context/GameContext';
 import { CAMPAIGN_MODULES } from '../data/dndData';
 import {
@@ -18,6 +19,13 @@ const DEFAULT_TOPICS = {
   quests: [],
   npcs: [],
   places: [],
+  session: {
+    objectives: [],
+    clues: [],
+    npcNotes: [],
+    nextEncounter: '',
+    clock: 0,
+  },
 };
 
 export default function DmPage() {
@@ -37,13 +45,18 @@ export default function DmPage() {
     try {
       const parsed = JSON.parse(localStorage.getItem(topicsKey) || 'null');
       return parsed && typeof parsed === 'object'
-        ? { ...DEFAULT_TOPICS, ...parsed }
+        ? {
+            ...DEFAULT_TOPICS,
+            ...parsed,
+            session: { ...DEFAULT_TOPICS.session, ...(parsed.session || {}) },
+          }
         : DEFAULT_TOPICS;
     } catch {
       return DEFAULT_TOPICS;
     }
   });
   const [tab, setTab] = useState('quests');
+  const [sessionText, setSessionText] = useState({ objective: '', clue: '', npc: '' });
   const [moduleFilter, setModuleFilter] = useState('recommended');
   const [rulesOpen, setRulesOpen] = useState(false);
 
@@ -118,6 +131,12 @@ export default function DmPage() {
     setNpcForm({ name: '', role: '', attitude: 'Neutral' });
     toast(`PNJ añadido: ${name}`, 'gold');
   };
+
+  const updateSession = (patch) =>
+    setTopics((current) => ({
+      ...current,
+      session: { ...DEFAULT_TOPICS.session, ...(current.session || {}), ...patch },
+    }));
 
   const addPlace = (e) => {
     e.preventDefault();
@@ -393,11 +412,12 @@ export default function DmPage() {
           <aside className="lg:col-span-5 bg-surface-1 border-ornate rounded-lg p-md flex flex-col gap-md">
             <h2 className="epic-heading text-title-md text-accent-gold">Temas de Campaña</h2>
 
-            <div className="grid grid-cols-3 gap-1 p-0.5 rounded bg-surface-2 border-subtle">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-0.5 rounded bg-surface-2 border-subtle">
               {[
                 ['quests', `Misiones (${topics.quests.length})`],
                 ['npcs', `PNJs (${topics.npcs.length})`],
                 ['places', `Lugares (${topics.places.length})`],
+                ['session', 'Sesión'],
               ].map(([key, label]) => (
                 <button
                   key={key}
@@ -549,6 +569,79 @@ export default function DmPage() {
               </div>
             )}
 
+            {tab === 'session' && (
+              <div className="flex flex-col gap-md">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-xs">
+                  {[
+                    ['clock', 'Reloj de sesión'],
+                    ['nextEncounter', 'Próximo encuentro'],
+                  ].map(([key, label]) => (
+                    <label key={key} className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                      {label}
+                      {key === 'clock' ? (
+                        <input
+                          type="number"
+                          min="0"
+                          value={topics.session?.clock || 0}
+                          onChange={(e) => updateSession({ clock: Math.max(0, Number(e.target.value) || 0) })}
+                          className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary tabular-data"
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          value={topics.session?.nextEncounter || ''}
+                          onChange={(e) => updateSession({ nextEncounter: e.target.value })}
+                          placeholder="Ej. Emboscada en el puente"
+                          className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                        />
+                      )}
+                    </label>
+                  ))}
+                </div>
+
+                {[
+                  ['objective', 'objectives', 'Objetivos'],
+                  ['clue', 'clues', 'Pistas pendientes'],
+                  ['npc', 'npcNotes', 'Notas de PNJs'],
+                ].map(([field, key, label]) => (
+                  <div key={key} className="flex flex-col gap-xs">
+                    <span className="text-label-sm text-accent-gold font-semibold">{label}</span>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const value = sessionText[field].trim();
+                        if (!value) return;
+                        updateSession({ [key]: [...(topics.session?.[key] || []), value] });
+                        setSessionText((current) => ({ ...current, [field]: '' }));
+                      }}
+                      className="flex items-center gap-xs"
+                    >
+                      <input
+                        type="text"
+                        value={sessionText[field]}
+                        onChange={(e) => setSessionText((current) => ({ ...current, [field]: e.target.value }))}
+                        placeholder={`Añadir ${label.toLocaleLowerCase('es')}`}
+                        className="flex-1 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                      />
+                      <button type="submit" className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Añadir</button>
+                    </form>
+                    <div className="flex flex-col gap-xs">
+                      {(topics.session?.[key] || []).map((value, index) => (
+                        <div key={`${key}-${index}`} className="flex items-center justify-between gap-sm px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm">
+                          <span className="text-text-primary">{value}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateSession({ [key]: (topics.session?.[key] || []).filter((_, i) => i !== index) })}
+                            className="text-text-muted hover:text-semantic-danger"
+                          >×</button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {tab === 'places' && (
               <div className="flex flex-col gap-sm">
                 <form onSubmit={addPlace} className="flex flex-col gap-xs">
@@ -604,6 +697,7 @@ export default function DmPage() {
             )}
           </aside>
         </div>
+        <DmToolsPanel activeCampaign={activeCampaign} toast={toast} />
       </main>
 
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />

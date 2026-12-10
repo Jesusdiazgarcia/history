@@ -84,7 +84,7 @@ const hpToneClass = (pct) => {
 
 export default function CombatPage() {
   const navigate = useNavigate();
-  const { characters, updateCharacter, restParty, toast } = useGame();
+  const { characters, updateCharacter, restParty, toast, activeCampaign } = useGame();
   const [encounter, setEncounter] = useState(
     () => loadEncounter() || { entries: [], activeId: null, round: 1, log: [] },
   );
@@ -108,6 +108,25 @@ export default function CombatPage() {
   const [encounterEnv, setEncounterEnv] = useState('Mazmorra');
   const [aoeForm, setAoeForm] = useState({ attr: 'des', dc: 14, dmg: 20 });
   const [explorationMins, setExplorationMins] = useState(0);
+  useEffect(() => {
+    if (!('BroadcastChannel' in window)) return undefined;
+    const channel = new BroadcastChannel(`dm-player-${activeCampaign?.id || 'baldur'}`);
+    channel.onmessage = (event) => {
+      if (event.data?.type === 'player-view') setPlayerView(Boolean(event.data.value));
+    };
+    return () => channel.close();
+  }, [activeCampaign?.id]);
+  const [selectedTargets, setSelectedTargets] = useState([]);
+  const [massAmount, setMassAmount] = useState(5);
+  const [massCondition, setMassCondition] = useState('Derribado');
+  const [encounterLibrary, setEncounterLibrary] = useState(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('dd5e-encounter-library-v1') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
 
   useEffect(() => {
     if (!timerRunning) return undefined;
@@ -146,6 +165,14 @@ export default function CombatPage() {
       /* storage unavailable */
     }
   }, [encounter]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('dd5e-encounter-library-v1', JSON.stringify(encounterLibrary));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [encounterLibrary]);
 
   const heroById = useMemo(
     () => Object.fromEntries(characters.map((c) => [c.id, c])),
@@ -210,6 +237,7 @@ export default function CombatPage() {
       activeId: nextId,
       round: prev.round + (wrapped ? 1 : 0),
       entries: prev.entries.map((e) => (e.id === nextId ? { ...e, reactionUsed: false } : e)),
+      log: [`R${prev.round + (wrapped ? 1 : 0)} · Turno: ${nameOf(sorted[next])}`, ...(prev.log || [])].slice(0, 35),
     }));
     if (timerRunning) setTurnSeconds(60);
   };
@@ -419,6 +447,15 @@ export default function CombatPage() {
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         stepTurn(-1);
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        stepTurn(1);
+      } else if (e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        setRulesOpen(true);
+      } else if (e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        setPlayerView((value) => !value);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -591,6 +628,75 @@ export default function CombatPage() {
     toast('Combate reiniciado: iniciativa, PG y estados restaurados', 'gold');
   };
 
+  const toggleTarget = (id) =>
+    setSelectedTargets((ids) =>
+      ids.includes(id) ? ids.filter((targetId) => targetId !== id) : [...ids, id],
+    );
+
+  const applyMassHp = (amount) => {
+    if (selectedTargets.length === 0) {
+      toast('Selecciona al menos un objetivo', 'danger');
+      return;
+    }
+    selectedTargets.forEach((id) => {
+      const entry = encounter.entries.find((item) => item.id === id);
+      if (entry) changeHp(entry, amount);
+    });
+    addCombatLog(`Acción masiva: ${amount > 0 ? 'curó' : 'dañó'} ${Math.abs(amount)} PG a ${selectedTargets.length} objetivo(s)`);
+  };
+
+  const applyMassCondition = () => {
+    if (selectedTargets.length === 0) {
+      toast('Selecciona al menos un objetivo', 'danger');
+      return;
+    }
+    selectedTargets.forEach((id) => toggleCondition(id, massCondition));
+    addCombatLog(`Estado masivo: ${massCondition} aplicado a ${selectedTargets.length} objetivo(s)`);
+  };
+
+  const saveEncounterTemplate = () => {
+    const name = window.prompt('Nombre del encuentro:', `Encuentro ${encounterLibrary.length + 1}`);
+    if (!name?.trim()) return;
+    const template = {
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      savedAt: new Date().toISOString(),
+      entries: encounter.entries
+        .filter((entry) => entry.kind === 'npc')
+        .map((entry) => ({
+          name: entry.name,
+          hp: entry.maxHp,
+          maxHp: entry.maxHp,
+          ac: entry.ac,
+          xp: entry.xp,
+          initBonus: entry.initBonus,
+          atkName: entry.atkName,
+          atkBonus: entry.atkBonus,
+          atkDmg: entry.atkDmg,
+        })),
+    };
+    setEncounterLibrary((items) => [template, ...items].slice(0, 30));
+    toast(`Encuentro guardado: ${template.name}`, 'heal');
+  };
+
+  const loadEncounterTemplate = (template) => {
+    const entries = template.entries.map((entry) => ({
+      ...entry,
+      id: crypto.randomUUID(),
+      kind: 'npc',
+      hp: entry.hp,
+      init: rand(20) + (Number(entry.initBonus) || 0),
+      conditions: [],
+      reactionUsed: false,
+    }));
+    setEncounter((prev) => ({
+      ...prev,
+      entries: [...prev.entries, ...entries],
+      log: [`R${prev.round} · Encuentro cargado: ${template.name}`, ...(prev.log || [])].slice(0, 35),
+    }));
+    toast(`Encuentro cargado: ${template.name}`, 'gold');
+  };
+
   const adjustButtons = [-5, -1, 1, 5];
 
   const npcsInEncounter = encounter.entries.filter((e) => e.kind === 'npc');
@@ -697,6 +803,19 @@ export default function CombatPage() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter">
+        {playerView && (
+          <div className="mb-md flex items-center justify-between gap-sm rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 px-md py-sm">
+            <div className="flex items-center gap-sm">
+              <Icon name="visibility_off" size={16} className="text-semantic-magic" />
+              <span className="text-label-sm text-text-primary font-semibold">
+                Vista para jugadores: se ocultan acciones privadas del DM y notas ocultas.
+              </span>
+            </div>
+            <button type="button" onClick={() => setPlayerView(false)} className="px-sm py-0.5 rounded bg-surface-1 border-subtle text-label-sm text-semantic-magic">
+              Volver al DM
+            </button>
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
           <section
             aria-label="Orden de iniciativa"
@@ -726,6 +845,20 @@ export default function CombatPage() {
                     }`}
                   >
                     <div className="flex items-center gap-md">
+                      <button
+                        type="button"
+                        onClick={() => toggleTarget(entry.id)}
+                        aria-pressed={selectedTargets.includes(entry.id)}
+                        aria-label={`${selectedTargets.includes(entry.id) ? 'Quitar' : 'Seleccionar'} a ${nameOf(entry)} para acciones masivas`}
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border transition-colors ${
+                          selectedTargets.includes(entry.id)
+                            ? 'bg-accent-gold border-accent-gold text-on-accent-gold'
+                            : 'bg-surface-2 border-outline/50 text-text-muted hover:border-accent-gold/60'
+                        }`}
+                        title="Seleccionar objetivo"
+                      >
+                        <Icon name={selectedTargets.includes(entry.id) ? 'check' : 'group'} size={14} />
+                      </button>
                       <span
                         className={`w-8 h-8 rounded-lg flex items-center justify-center font-stat text-stat-lg tabular-data shrink-0 ${
                           active
@@ -1091,8 +1224,66 @@ export default function CombatPage() {
                   <Icon name="skip_next" size={16} />
                 </button>
               </div>
+              {activeEntry && (
+                <div className="grid grid-cols-3 gap-xs">
+                  <button
+                    type="button"
+                    onClick={() => changeHp(activeEntry, -1)}
+                    className="py-xs rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold"
+                  >
+                    -1 PG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeHp(activeEntry, 1)}
+                    className="py-xs rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold"
+                  >
+                    +1 PG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleReaction(activeEntry.id)}
+                    className="py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
+                  >
+                    {activeEntry.reactionUsed ? 'Reacción usada' : 'Reacción libre'}
+                  </button>
+                </div>
+              )}
+
+              <div className="pt-sm border-t border-outline/30 flex flex-wrap items-end gap-xs">
+                <label className="flex-1 min-w-24 flex flex-col gap-xs">
+                  <span className="text-label-sm text-text-secondary">Objetivos</span>
+                  <span className="text-label-sm text-accent-gold font-semibold">{selectedTargets.length} seleccionados</span>
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={massAmount}
+                  onChange={(e) => setMassAmount(Math.max(1, Number(e.target.value) || 1))}
+                  aria-label="Cantidad masiva de puntos de golpe"
+                  className="w-16 px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary tabular-data"
+                />
+                <button type="button" onClick={() => applyMassHp(-massAmount)} className="px-sm py-xs rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold">
+                  Dañar
+                </button>
+                <button type="button" onClick={() => applyMassHp(massAmount)} className="px-sm py-xs rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold">
+                  Curar
+                </button>
+                <select
+                  value={massCondition}
+                  onChange={(e) => setMassCondition(e.target.value)}
+                  aria-label="Estado masivo"
+                  className="px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
+                >
+                  {CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}
+                </select>
+                <button type="button" onClick={applyMassCondition} className="px-sm py-xs rounded bg-semantic-warning/15 border border-semantic-warning/40 text-semantic-warning text-label-sm font-semibold">
+                  Aplicar
+                </button>
+              </div>
+
               <p className="text-label-sm text-text-secondary">
-                Toca una fila para poner su turno. Siguiente pasa al último y suma una ronda.
+                Selecciona filas con el icono de grupo. Espacio: siguiente turno · Flechas: cambiar turno · R: reglas · V: vista jugadores.
               </p>
 
               <div className="pt-sm border-t border-outline/30 flex items-center justify-between gap-sm">
@@ -1198,6 +1389,34 @@ export default function CombatPage() {
                   + Guarida (20)
                 </button>
               </div>
+              <div className="flex items-center gap-xs">
+                <button
+                  type="button"
+                  onClick={saveEncounterTemplate}
+                  className="px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold"
+                >
+                  Guardar encuentro
+                </button>
+              </div>
+              {encounterLibrary.length > 0 && (
+                <div className="flex flex-wrap gap-xs">
+                  {encounterLibrary.map((template) => (
+                    <div key={template.id} className="flex items-center gap-1 rounded bg-surface-2 border-subtle pl-sm pr-xs py-0.5">
+                      <button type="button" onClick={() => loadEncounterTemplate(template)} className="text-label-sm text-text-primary hover:text-accent-gold">
+                        {template.name} ({template.entries.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEncounterLibrary((items) => items.filter((item) => item.id !== template.id))}
+                        aria-label={`Eliminar plantilla ${template.name}`}
+                        className="text-text-muted hover:text-semantic-danger"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center gap-xs">
                 <select
                   value={encounterEnv}
