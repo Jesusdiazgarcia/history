@@ -94,23 +94,46 @@ export default function DmPage() {
     syncStatus,
     campaignState,
     updateCampaignState,
+    privateCampaignState,
+    updatePrivateCampaignState,
   } = useGame();
   const topicsKey = `dd5e-dm-topics-${activeCampaign?.id || 'baldur'}`;
 
   const [topicsByCampaign, setTopicsByCampaign] = useState(() => ({
     [topicsKey]: loadTopics(topicsKey),
   }));
-  const topics = normalizeTopics(
-    campaignState.dmTopics || topicsByCampaign[topicsKey] || loadTopics(topicsKey),
-  );
+  const localTopics = topicsByCampaign[topicsKey] || loadTopics(topicsKey);
+  const savedPrivateTopics = privateCampaignState.dmTopics;
+  const privateTopics = savedPrivateTopics && Object.keys(savedPrivateTopics).length > 0
+    ? savedPrivateTopics
+    : localTopics;
+  const topics = normalizeTopics({
+    ...privateTopics,
+    ...campaignState.playerInfo,
+  });
   const setTopics = useCallback((updater) => {
-    const previous = normalizeTopics(
-      campaignState.dmTopics || topicsByCampaign[topicsKey] || loadTopics(topicsKey),
-    );
+    const storedPrivateTopics = privateCampaignState.dmTopics;
+    const storedTopics = storedPrivateTopics && Object.keys(storedPrivateTopics).length > 0
+      ? storedPrivateTopics
+      : topicsByCampaign[topicsKey] || loadTopics(topicsKey);
+    const previous = normalizeTopics({ ...storedTopics, ...campaignState.playerInfo });
     const next = normalizeTopics(typeof updater === 'function' ? updater(previous) : updater);
     setTopicsByCampaign((current) => ({ ...current, [topicsKey]: next }));
-    if (!isCloudSync || syncStatus !== 'syncing') updateCampaignState({ dmTopics: next });
-  }, [campaignState.dmTopics, isCloudSync, syncStatus, topicsByCampaign, topicsKey, updateCampaignState]);
+    if (!isCloudSync || syncStatus !== 'syncing') {
+      const { attendance, playerRecap, playerBoard, ...privateTopicState } = next;
+      updatePrivateCampaignState({ dmTopics: privateTopicState });
+      updateCampaignState({ playerInfo: { attendance, playerRecap, playerBoard } });
+    }
+  }, [
+    campaignState.playerInfo,
+    isCloudSync,
+    privateCampaignState.dmTopics,
+    syncStatus,
+    topicsByCampaign,
+    topicsKey,
+    updateCampaignState,
+    updatePrivateCampaignState,
+  ]);
   const [tab, setTab] = useState('quests');
   const [prepStep, setPrepStep] = useState(0);
   const [sessionText, setSessionText] = useState({ objective: '', clue: '', npc: '' });
@@ -176,8 +199,19 @@ export default function DmPage() {
 
   useEffect(() => {
     if (isCloudSync && syncStatus === 'syncing') return;
-    if (!campaignState.dmTopics) updateCampaignState({ dmTopics: topics });
-  }, [campaignState.dmTopics, isCloudSync, syncStatus, topics, updateCampaignState]);
+    if (!privateCampaignState.dmTopics || Object.keys(privateCampaignState.dmTopics).length === 0) {
+      const { attendance, playerRecap, playerBoard, ...privateTopicState } = topics;
+      updatePrivateCampaignState({ dmTopics: privateTopicState });
+      updateCampaignState({ playerInfo: { attendance, playerRecap, playerBoard } });
+    }
+  }, [
+    isCloudSync,
+    privateCampaignState.dmTopics,
+    syncStatus,
+    topics,
+    updateCampaignState,
+    updatePrivateCampaignState,
+  ]);
 
   const adjustHeroHp = (hero, amount) => {
     const next = Math.max(0, Math.min(hero.hp.max, hero.hp.current + amount));
@@ -340,6 +374,26 @@ export default function DmPage() {
     toast(`Lugar añadido: ${name}`, 'gold');
   };
 
+  if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
+    return (
+      <main className="min-h-screen bg-canvas text-text-primary flex items-center justify-center p-md">
+        <section className="max-w-md rounded-lg border-ornate bg-surface-1 p-lg text-center">
+          <h1 className="epic-heading text-title-lg text-accent-gold">Zona privada del DM</h1>
+          <p className="mt-sm text-body-sm text-text-secondary">
+            En esta campaña, solo el DM puede abrir notas y herramientas privadas.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('/mesa')}
+            className="mt-md px-md py-sm rounded bg-accent-gold text-on-accent-gold font-semibold"
+          >
+            Volver a la mesa
+          </button>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
@@ -353,9 +407,9 @@ export default function DmPage() {
                 Mesa del DM
               </h1>
               <p className="text-body-sm text-text-secondary truncate">
-                {activeCampaign?.name || 'Campaña'} · Sala:{' '}
-                <strong className="text-accent-gold">{(activeCampaign?.id || 'baldur').toUpperCase()}</strong>
-                {isCloudSync ? (
+                {activeCampaign?.name || 'Campaña'} ·{' '}
+                {activeCampaign?.isRemote ? 'Campaña compartida' : 'Solo en este dispositivo'}
+                {isCloudSync && activeCampaign?.isRemote ? (
                   <span
                     className={`ml-2 px-1.5 py-0.5 rounded-full text-[11px] font-semibold ${
                       syncStatus === 'error'
@@ -381,6 +435,22 @@ export default function DmPage() {
           </button>
 
           <div className="flex flex-wrap items-center gap-sm">
+            {activeCampaign?.role === 'owner' && activeCampaign.inviteCode && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(activeCampaign.inviteCode);
+                    toast('Invitación copiada. Compártela solo con tu party.', 'gold');
+                  } catch {
+                    toast(`Invitación: ${activeCampaign.inviteCode}`, 'gold');
+                  }
+                }}
+                className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-accent-gold"
+              >
+                Copiar invitación
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -1263,8 +1333,8 @@ export default function DmPage() {
           activeCampaign={activeCampaign}
           toast={toast}
           onOpenCombat={() => navigate('/combate')}
-          campaignState={campaignState}
-          updateCampaignState={updateCampaignState}
+          privateCampaignState={privateCampaignState}
+          updatePrivateCampaignState={updatePrivateCampaignState}
           isCloudSync={isCloudSync}
           syncStatus={syncStatus}
         />

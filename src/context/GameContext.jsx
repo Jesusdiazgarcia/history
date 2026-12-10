@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { DEFAULT_CHARACTERS, LYRA_PORTRAIT, PORTRAIT } from '../data/dndData';
 import { applyRest, toMetricCharacter } from '../utils/character';
+import { separateCampaignData, stripPrivateCampaignData } from '../utils/campaignState';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 const STORAGE_KEY = 'dd5e-characters-v1';
@@ -9,13 +10,16 @@ const ACTIVE_CAMPAIGN_KEY = 'dd5e-active-campaign-v1';
 const SOUND_KEY = 'dd5e-sound-v1';
 const BEGINNER_MODE_KEY = 'dd5e-beginner-mode-v1';
 const EMPTY_CAMPAIGN_STATE = {};
+const EMPTY_PRIVATE_CAMPAIGN_STATE = {};
 const GameContext = createContext(null);
 
 const storageKeyForCampaign = (campaignId) =>
   !campaignId || campaignId === 'baldur' ? STORAGE_KEY : `dd5e-characters-${campaignId}`;
 const campaignStateKeyFor = (campaignId) => `dd5e-campaign-state-${campaignId || 'baldur'}`;
+const privateCampaignStateKeyFor = (campaignId) =>
+  `dd5e-campaign-private-state-${campaignId || 'baldur'}`;
 
-const loadCampaignState = (campaignId) => {
+const readStoredCampaignState = (campaignId) => {
   try {
     const parsed = JSON.parse(localStorage.getItem(campaignStateKeyFor(campaignId)) || 'null');
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -25,6 +29,24 @@ const loadCampaignState = (campaignId) => {
     return EMPTY_CAMPAIGN_STATE;
   }
 };
+
+const readStoredPrivateCampaignState = (campaignId) => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(privateCampaignStateKeyFor(campaignId)) || 'null');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const loadCampaignData = (campaignId) =>
+  separateCampaignData(
+    readStoredCampaignState(campaignId),
+    readStoredPrivateCampaignState(campaignId),
+  );
+
+const loadCampaignState = (campaignId) => loadCampaignData(campaignId).shared;
+const loadPrivateCampaignState = (campaignId) => loadCampaignData(campaignId).privateState;
 
 const hasLegacyMeasurements = (characters) =>
   Array.isArray(characters) &&
@@ -97,13 +119,26 @@ export function GameProvider({ children }) {
   const [campaignStates, setCampaignStates] = useState(() => ({
     [activeCampaignId]: loadCampaignState(activeCampaignId),
   }));
+  const [privateCampaignStates, setPrivateCampaignStates] = useState(() => ({
+    [activeCampaignId]: loadPrivateCampaignState(activeCampaignId),
+  }));
+  const activeCampaign = campaigns.find((campaign) => campaign.id === activeCampaignId) || campaigns[0];
   const [partyChecks, setPartyChecks] = useState({});
   const partyCheckChannelRef = useRef(null);
   const partyCheck = partyChecks[activeCampaignId] || null;
   const campaignState = campaignStates[activeCampaignId] || EMPTY_CAMPAIGN_STATE;
+  const privateCampaignState =
+    privateCampaignStates[activeCampaignId] || EMPTY_PRIVATE_CAMPAIGN_STATE;
   const setCampaignState = useCallback((updater) => {
     setCampaignStates((current) => {
       const previous = current[activeCampaignId] || EMPTY_CAMPAIGN_STATE;
+      const next = typeof updater === 'function' ? updater(previous) : updater;
+      return { ...current, [activeCampaignId]: next };
+    });
+  }, [activeCampaignId]);
+  const setPrivateCampaignState = useCallback((updater) => {
+    setPrivateCampaignStates((current) => {
+      const previous = current[activeCampaignId] || {};
       const next = typeof updater === 'function' ? updater(previous) : updater;
       return { ...current, [activeCampaignId]: next };
     });
@@ -129,11 +164,15 @@ export function GameProvider({ children }) {
   });
   const timers = useRef({});
   const skipRemotePush = useRef(false);
+  const skipRemotePrivatePush = useRef(false);
   const channelRef = useRef(null);
   const toastRef = useRef(null);
   const lastCloudError = useRef('');
   const [onlineCount, setOnlineCount] = useState(1);
-  const [syncStatus, setSyncStatus] = useState(isSupabaseConfigured ? 'syncing' : 'local');
+  const [syncStatus, setSyncStatus] = useState(() =>
+    isSupabaseConfigured && activeCampaign?.isRemote ? 'syncing' : 'local',
+  );
+  const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
 
   const updateCampaignState = useCallback((patch) => {
@@ -142,6 +181,12 @@ export function GameProvider({ children }) {
       return { ...current, ...updates };
     });
   }, [setCampaignState]);
+  const updatePrivateCampaignState = useCallback((patch) => {
+    setPrivateCampaignState((current) => {
+      const updates = typeof patch === 'function' ? patch(current) : patch;
+      return { ...current, ...updates };
+    });
+  }, [setPrivateCampaignState]);
 
   const applyPartyCheckEvent = useCallback((event) => {
     if (!event || event.campaignId !== activeCampaignId) return;
@@ -186,13 +231,41 @@ export function GameProvider({ children }) {
   const reportCloudError = useCallback((error) => {
     const message =
       error?.code === '42501'
-        ? 'Supabase no tiene permisos para campaigns. Ejecuta supabase_schema.sql en el SQL Editor del proyecto.'
-        : error?.message || 'No se pudo sincronizar con Supabase.';
+        ? 'Supabase denegó el acceso. Ejecuta la versión actual de supabase_schema.sql en el SQL Editor.'
+        : error?.code === 'anonymous_provider_disabled'
+          ? 'Activa los inicios de sesión anónimos en Supabase Auth.'
+          : error?.message || 'No se pudo sincronizar con Supabase.';
     setSyncStatus('error');
     if (lastCloudError.current === message) return;
     lastCloudError.current = message;
     toastRef.current?.(message, 'danger');
   }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return undefined;
+    let cancelled = false;
+    const initializeAnonymousSession = async () => {
+      const { data, error } = await supabase.auth.getSession();
+      if (error) {
+        reportCloudError(error);
+        return;
+      }
+      if (data.session) {
+        if (!cancelled) setAuthReady(true);
+        return;
+      }
+      const { error: signInError } = await supabase.auth.signInAnonymously();
+      if (signInError) {
+        reportCloudError(signInError);
+        return;
+      }
+      if (!cancelled) setAuthReady(true);
+    };
+    initializeAnonymousSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [reportCloudError]);
 
   const toggleSound = useCallback(() => {
     setSoundEnabled((prev) => {
@@ -212,26 +285,22 @@ export function GameProvider({ children }) {
     } catch {
       /* storage unavailable */
     }
-    if (!isSupabaseConfigured || !supabase) return;
+    if (!isSupabaseConfigured || !supabase || !activeCampaign?.isRemote || !authReady) return;
     if (remoteLoadedCampaignId !== activeCampaignId) return;
     if (skipRemotePush.current) {
       skipRemotePush.current = false;
       return;
     }
-    const campName =
-      campaigns.find((c) => c.id === activeCampaignId)?.name || 'Campaña';
     supabase
       .from('campaigns')
-      .upsert(
+      .update(
         {
-          id: activeCampaignId,
-          name: campName,
           characters,
-          state: campaignState,
+          state: stripPrivateCampaignData(campaignState),
           updated_at: new Date().toISOString(),
         },
-        { onConflict: 'id' },
       )
+      .eq('id', activeCampaignId)
       .then(({ error }) => {
         if (error) {
           reportCloudError(error);
@@ -241,7 +310,15 @@ export function GameProvider({ children }) {
         setSyncStatus('synced');
         setLastSyncedAt(new Date());
       });
-  }, [characters, campaignState, activeCampaignId, campaigns, reportCloudError, remoteLoadedCampaignId]);
+  }, [
+    characters,
+    campaignState,
+    activeCampaignId,
+    activeCampaign?.isRemote,
+    authReady,
+    reportCloudError,
+    remoteLoadedCampaignId,
+  ]);
 
   useEffect(() => {
     try {
@@ -253,22 +330,36 @@ export function GameProvider({ children }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(BEGINNER_MODE_KEY, String(beginnerMode));
+      localStorage.setItem(
+        privateCampaignStateKeyFor(activeCampaignId),
+        JSON.stringify(privateCampaignState),
+      );
     } catch {
       /* storage unavailable */
     }
-  }, [beginnerMode]);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) return undefined;
-    let cancelled = false;
+    if (
+      !isSupabaseConfigured ||
+      !supabase ||
+      !authReady ||
+      !activeCampaign?.isRemote ||
+      activeCampaign.role !== 'owner' ||
+      remoteLoadedCampaignId !== activeCampaignId
+    ) return;
+    if (skipRemotePrivatePush.current) {
+      skipRemotePrivatePush.current = false;
+      return;
+    }
     supabase
-      .from('campaigns')
-      .select('characters, state')
-      .eq('id', activeCampaignId)
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (cancelled) return;
+      .from('campaign_private_state')
+      .upsert(
+        {
+          campaign_id: activeCampaignId,
+          state: privateCampaignState,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'campaign_id' },
+      )
+      .then(({ error }) => {
         if (error) {
           reportCloudError(error);
           return;
@@ -276,19 +367,83 @@ export function GameProvider({ children }) {
         lastCloudError.current = '';
         setSyncStatus('synced');
         setLastSyncedAt(new Date());
-        setRemoteLoadedCampaignId(activeCampaignId);
-        if (data) {
-          if (Array.isArray(data.characters)) {
-            setCharacters(data.characters.map(toMetricCharacter));
-          } else {
-            skipRemotePush.current = false;
-          }
-          if (data.state && typeof data.state === 'object') {
-            const localState = loadCampaignState(activeCampaignId);
-            setCampaignState({ ...localState, ...data.state });
-          }
-        }
       });
+  }, [
+    privateCampaignState,
+    activeCampaignId,
+    activeCampaign?.isRemote,
+    activeCampaign?.role,
+    authReady,
+    remoteLoadedCampaignId,
+    reportCloudError,
+  ]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BEGINNER_MODE_KEY, String(beginnerMode));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [beginnerMode]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !activeCampaign?.isRemote) {
+      return undefined;
+    }
+    if (!authReady) return undefined;
+
+    let cancelled = false;
+    const loadRemoteCampaign = async () => {
+      const { data, error } = await supabase
+        .from('campaigns')
+        .select('characters, state')
+        .eq('id', activeCampaignId)
+        .maybeSingle();
+      if (cancelled) return;
+      if (error) {
+        reportCloudError(error);
+        return;
+      }
+      if (!data) {
+        reportCloudError(new Error('No se encontró la campaña o tu invitación ya no tiene acceso.'));
+        return;
+      }
+
+      let privateData = null;
+      if (activeCampaign.role === 'owner') {
+        const privateResult = await supabase
+          .from('campaign_private_state')
+          .select('state')
+          .eq('campaign_id', activeCampaignId)
+          .maybeSingle();
+        if (cancelled) return;
+        if (privateResult.error) {
+          reportCloudError(privateResult.error);
+          return;
+        }
+        privateData = privateResult.data;
+      }
+
+      if (Array.isArray(data.characters)) {
+        skipRemotePush.current = !hasLegacyMeasurements(data.characters);
+        setCharacters(data.characters.map(toMetricCharacter));
+      }
+      skipRemotePrivatePush.current = true;
+      setCampaignState({
+        ...loadCampaignState(activeCampaignId),
+        ...stripPrivateCampaignData(data.state),
+      });
+      setPrivateCampaignState(
+        activeCampaign.role === 'owner'
+          ? privateData?.state || loadPrivateCampaignState(activeCampaignId)
+          : {},
+      );
+      setRemoteLoadedCampaignId(activeCampaignId);
+      lastCloudError.current = '';
+      setSyncStatus('synced');
+      setLastSyncedAt(new Date());
+    };
+    loadRemoteCampaign();
 
     const channel = supabase
       .channel(`campaign-${activeCampaignId}`)
@@ -310,7 +465,25 @@ export function GameProvider({ children }) {
           if (nextState && typeof nextState === 'object') {
             if (!Array.isArray(nextChars)) skipRemotePush.current = true;
             setRemoteLoadedCampaignId(activeCampaignId);
-            setCampaignState((current) => ({ ...current, ...nextState }));
+            setCampaignState((current) => ({
+              ...current,
+              ...stripPrivateCampaignData(nextState),
+            }));
+          }
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'campaign_private_state',
+          filter: `campaign_id=eq.${activeCampaignId}`,
+        },
+        (payload) => {
+          if (activeCampaign.role === 'owner' && payload.new?.state) {
+            skipRemotePrivatePush.current = true;
+            setPrivateCampaignState(payload.new.state);
           }
         },
       )
@@ -339,7 +512,16 @@ export function GameProvider({ children }) {
       channelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [activeCampaignId, applyPartyCheckEvent, reportCloudError, setCampaignState]);
+  }, [
+    activeCampaignId,
+    activeCampaign?.isRemote,
+    activeCampaign?.role,
+    applyPartyCheckEvent,
+    authReady,
+    reportCloudError,
+    setCampaignState,
+    setPrivateCampaignState,
+  ]);
 
   useEffect(() => {
     try {
@@ -351,55 +533,152 @@ export function GameProvider({ children }) {
   }, [campaigns, activeCampaignId]);
 
   const switchCampaign = useCallback((id) => {
+    const targetCampaign = campaigns.find((campaign) => campaign.id === id);
+    setSyncStatus(targetCampaign?.isRemote ? 'syncing' : 'local');
     setCampaignStates((current) => (
       current[id] ? current : { ...current, [id]: loadCampaignState(id) }
     ));
+    setPrivateCampaignStates((current) => (
+      current[id] ? current : { ...current, [id]: loadPrivateCampaignState(id) }
+    ));
+    setRemoteLoadedCampaignId(null);
     setActiveCampaignId(id);
     setCharacters(loadCharacters(id));
-  }, []);
+  }, [campaigns]);
 
-  const createCampaign = useCallback((name) => {
+  const createCampaign = useCallback(async (name) => {
     const trimmed = name.trim();
     if (!trimmed) return null;
-    const id = crypto.randomUUID().slice(0, 8);
-    const next = { id, name: trimmed };
+    if (isSupabaseConfigured && (!supabase || !authReady)) {
+      toastRef.current?.(
+        'La sesión segura todavía no está lista. Inténtalo de nuevo en unos segundos.',
+        'danger',
+      );
+      return null;
+    }
+
+    if (!isSupabaseConfigured || !supabase) {
+      const next = {
+        id: crypto.randomUUID(),
+        name: trimmed,
+        role: 'local',
+        isRemote: false,
+      };
+      setCampaigns((list) => [...list, next]);
+      setCampaignStates((current) => ({ ...current, [next.id]: EMPTY_CAMPAIGN_STATE }));
+      setPrivateCampaignStates((current) => ({ ...current, [next.id]: {} }));
+      setRemoteLoadedCampaignId(next.id);
+      setActiveCampaignId(next.id);
+      setCharacters([]);
+      return next;
+    }
+
+    const id = crypto.randomUUID();
+    const inviteCode = crypto.randomUUID().replace(/-/g, '');
+    const { data, error } = await supabase.rpc('create_campaign_with_invite', {
+      p_campaign_id: id,
+      p_campaign_name: trimmed,
+      p_characters: [],
+      p_state: {},
+      p_private_state: {},
+      p_invite_code: inviteCode,
+    });
+    if (error) {
+      reportCloudError(error);
+      return null;
+    }
+    const created = Array.isArray(data) ? data[0] : data;
+    if (!created) {
+      reportCloudError(new Error('Supabase no devolvió la campaña creada.'));
+      return null;
+    }
+    const next = {
+      id: created.campaign_id,
+      name: created.campaign_name,
+      role: 'owner',
+      isRemote: true,
+      inviteCode,
+    };
     setCampaigns((list) => [...list, next]);
-    setCampaignStates((current) => ({ ...current, [id]: EMPTY_CAMPAIGN_STATE }));
-    setActiveCampaignId(id);
+    setCampaignStates((current) => ({
+      ...current,
+      [next.id]: stripPrivateCampaignData(created.campaign_state),
+    }));
+    setPrivateCampaignStates((current) => ({ ...current, [next.id]: {} }));
+    skipRemotePush.current = true;
+    skipRemotePrivatePush.current = true;
+    setRemoteLoadedCampaignId(next.id);
+    setActiveCampaignId(next.id);
     setCharacters([]);
+    setSyncStatus('synced');
+    setLastSyncedAt(new Date());
     return next;
-  }, []);
+  }, [authReady, reportCloudError]);
 
   const joinCampaignByCode = useCallback(async (rawCode) => {
-    const code = String(rawCode || '').trim().toLowerCase();
+    const code = String(rawCode || '').trim().replace(/[\s-]/g, '').toLowerCase();
     if (!code) return null;
     if (!isSupabaseConfigured || !supabase) {
       toastRef.current?.('Configura Supabase para unirte a salas remotas', 'danger');
       return null;
     }
-    const { data, error } = await supabase
-      .from('campaigns')
-      .select('id, name, characters')
-      .eq('id', code)
-      .maybeSingle();
-    if (error || !data) {
-      toastRef.current?.(`No se encontró la sala "${code.toUpperCase()}"`, 'danger');
+    if (!authReady) {
+      toastRef.current?.(
+        'La sesión segura todavía no está lista. Inténtalo de nuevo en unos segundos.',
+        'danger',
+      );
       return null;
     }
+    if (!/^[a-f0-9]{32}$/.test(code)) {
+      toastRef.current?.('El código de invitación debe tener 32 caracteres hexadecimales.', 'danger');
+      return null;
+    }
+    const { data, error } = await supabase.rpc('join_campaign_by_invite', {
+      p_invite_code: code,
+    });
+    if (error) {
+      if (error.message?.includes('invalid_invitation_code')) {
+        toastRef.current?.('Código de invitación no válido.', 'danger');
+      } else {
+        reportCloudError(error);
+      }
+      return null;
+    }
+    const joined = Array.isArray(data) ? data[0] : data;
+    if (!joined) {
+      toastRef.current?.('No se encontró una campaña para ese código.', 'danger');
+      return null;
+    }
+    const next = {
+      id: joined.campaign_id,
+      name: joined.campaign_name,
+      role: joined.campaign_role === 'owner' ? 'owner' : 'member',
+      isRemote: true,
+    };
+    if (next.role === 'owner') next.inviteCode = code;
     setCampaigns((list) =>
-      list.some((c) => c.id === data.id) ? list : [...list, { id: data.id, name: data.name }],
+      list.some((campaign) => campaign.id === next.id)
+        ? list.map((campaign) => campaign.id === next.id ? next : campaign)
+        : [...list, next],
     );
-    setCampaignStates((current) => (
-      current[data.id] ? current : { ...current, [data.id]: loadCampaignState(data.id) }
-    ));
-    skipRemotePush.current = !hasLegacyMeasurements(data.characters || []);
-    setActiveCampaignId(data.id);
+    setCampaignStates((current) => ({
+      ...current,
+      [next.id]: stripPrivateCampaignData(joined.campaign_state),
+    }));
+    setPrivateCampaignStates((current) => ({ ...current, [next.id]: {} }));
+    skipRemotePush.current = true;
+    skipRemotePrivatePush.current = true;
+    setRemoteLoadedCampaignId(null);
+    setSyncStatus('syncing');
+    setActiveCampaignId(next.id);
     setCharacters(
-      Array.isArray(data.characters) ? data.characters.map(toMetricCharacter) : [],
+      Array.isArray(joined.campaign_characters)
+        ? joined.campaign_characters.map(toMetricCharacter)
+        : [],
     );
-    toastRef.current?.(`Conectado a sala: ${data.name}`, 'heal');
-    return data;
-  }, []);
+    toastRef.current?.(`Te uniste a la campaña: ${next.name}`, 'heal');
+    return next;
+  }, [authReady, reportCloudError]);
 
   const broadcastRoll = useCallback((payload) => {
     if (channelRef.current) {
@@ -486,8 +765,6 @@ export function GameProvider({ children }) {
     setCharacters((list) => list.map((c) => applyRest(c, type)));
   }, []);
 
-  const activeCampaign = campaigns.find((c) => c.id === activeCampaignId) || campaigns[0];
-
   const value = {
     characters,
     updateCharacter,
@@ -514,6 +791,8 @@ export function GameProvider({ children }) {
     clearPartyCheck,
     campaignState,
     updateCampaignState,
+    privateCampaignState,
+    updatePrivateCampaignState,
     onlineCount,
     syncStatus,
     lastSyncedAt,

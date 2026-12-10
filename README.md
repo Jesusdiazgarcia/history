@@ -1,16 +1,30 @@
-# React + Vite
+# Crónicas de Obsidiana
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Aplicación mobile-first para gestionar personajes y dirigir una campaña de D&D. Puede usarse en modo local o sincronizar una mesa entre teléfonos mediante Supabase.
 
-Currently, two official plugins are available:
+## Desarrollo local
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+1. Instala las dependencias con `npm install`.
+2. Copia `.env.example` como `.env` y completa `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` desde la configuración de API de tu proyecto Supabase. La clave publicable (o la antigua clave `anon`) puede estar en el cliente; nunca uses `service_role`.
+3. En Supabase Auth, activa **Allow anonymous sign-ins**.
+4. Ejecuta `supabase_schema.sql` en el SQL Editor de Supabase.
+5. Inicia la aplicación con `npm run dev`.
 
-## React Compiler
+Si no configuras Supabase, las campañas se guardan solo en ese navegador.
 
-The React Compiler is currently not compatible with SWC. See [this issue](https://github.com/vitejs/vite-plugin-react/issues/428) for tracking the progress.
+## Sincronizar una party
 
-## Expanding the ESLint configuration
+- El DM crea una campaña compartida y copia el código de invitación para enviarlo a los jugadores.
+- Cada jugador abre la aplicación en su teléfono y elige **Unirse a campaña** para introducir el código.
+- La aplicación crea una identidad anónima en cada dispositivo: no pide email ni contraseña.
+- Los datos publicados para jugadores se sincronizan en `campaigns`. Las notas, tramas, herramientas y secretos del DM se guardan por separado en `campaign_private_state`, cuya política permite leerlos y modificarlos solo a la identidad propietaria.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Una identidad anónima vive en el almacenamiento local del navegador. Si se borran sus datos o se cambia de dispositivo, ese dispositivo obtiene otra identidad y debe volver a unirse con la invitación. El DM debe conservar el navegador original y exportar periódicamente un respaldo completo: sin una cuenta recuperable, perder la identidad propietaria también impide volver a abrir sus notas privadas.
+
+El esquema nuevo cierra el acceso público que usaba el sistema anterior. Si ya hay campañas remotas creadas con el esquema antiguo, expórtalas antes de migrar; los registros antiguos sin miembros no se asignan automáticamente a una identidad y quedarán inaccesibles desde la app hasta una recuperación manual.
+
+## Comprobaciones
+
+- `npm run lint`
+- `npm test`
+- `npm run build`

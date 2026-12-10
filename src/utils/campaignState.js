@@ -1,0 +1,47 @@
+const asObject = (value) =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+
+const PUBLISHED_TOPIC_KEYS = ['attendance', 'playerRecap', 'playerBoard'];
+
+export const separateCampaignData = (campaignState, storedPrivateState = {}) => {
+  const source = asObject(campaignState);
+  const storedPrivate = asObject(storedPrivateState);
+  const legacyTopics = asObject(source.dmTopics);
+  const storedTopics = asObject(storedPrivate.dmTopics);
+  const playerInfo = {
+    ...PUBLISHED_TOPIC_KEYS.reduce((published, key) => {
+      if (Object.prototype.hasOwnProperty.call(legacyTopics, key)) {
+        published[key] = legacyTopics[key];
+      }
+      return published;
+    }, {}),
+    ...asObject(source.playerInfo),
+  };
+  const privateTopics = { ...legacyTopics, ...storedTopics };
+
+  PUBLISHED_TOPIC_KEYS.forEach((key) => delete privateTopics[key]);
+
+  const shared = { ...source };
+  delete shared.dmTopics;
+  delete shared.dmTools;
+  delete shared.privateState;
+  if (Object.keys(playerInfo).length > 0) shared.playerInfo = playerInfo;
+  else delete shared.playerInfo;
+
+  const privateState = { ...storedPrivate };
+  if (
+    Object.keys(privateTopics).length > 0 ||
+    Object.prototype.hasOwnProperty.call(storedPrivate, 'dmTopics') ||
+    Object.prototype.hasOwnProperty.call(source, 'dmTopics')
+  ) {
+    privateState.dmTopics = privateTopics;
+  }
+  if (!Object.prototype.hasOwnProperty.call(storedPrivate, 'dmTools') && source.dmTools) {
+    privateState.dmTools = source.dmTools;
+  }
+
+  return { shared, privateState };
+};
+
+export const stripPrivateCampaignData = (campaignState) =>
+  separateCampaignData(campaignState).shared;

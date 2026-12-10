@@ -21,6 +21,7 @@ import {
 } from '../utils/character';
 import { SKILLS } from '../data/dndData';
 import { normalizeCharacter, encodeCharacterCode, decodeCharacterCode } from '../utils/importCharacter';
+import { separateCampaignData } from '../utils/campaignState';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 
 const NOTES_KEY = 'dd5e-campaign-notes-v1';
@@ -66,6 +67,8 @@ export default function RosterPage() {
     beginnerMode,
     campaignState,
     updateCampaignState,
+    privateCampaignState,
+    updatePrivateCampaignState,
   } = useGame();
   const navigate = useNavigate();
   const [filter, setFilter] = useState('');
@@ -180,7 +183,9 @@ export default function RosterPage() {
       partyLoot,
       journalEntries,
       campaignNotes,
-      dmTopics: campaignState.dmTopics || null,
+      playerInfo: campaignState.playerInfo || null,
+      dmTopics: privateCampaignState.dmTopics || null,
+      dmTools: privateCampaignState.dmTools || null,
       playerPoll: campaignState.playerPoll || null,
       liveTable: campaignState.liveTable || null,
     };
@@ -208,8 +213,18 @@ export default function RosterPage() {
             if (parsed.partyLoot) setPartyLoot(parsed.partyLoot);
             if (Array.isArray(parsed.journalEntries)) setJournalEntries(parsed.journalEntries);
             if (typeof parsed.campaignNotes === 'string') setCampaignNotes(parsed.campaignNotes);
+            const importedData = separateCampaignData({
+              dmTopics: parsed.dmTopics,
+              dmTools: parsed.dmTools,
+              playerInfo: parsed.playerInfo,
+            }, parsed.privateState);
+            if (Object.keys(importedData.shared).length) {
+              updateCampaignState(importedData.shared);
+            }
+            if (Object.keys(importedData.privateState).length) {
+              updatePrivateCampaignState(importedData.privateState);
+            }
             const importedState = {};
-            if (parsed.dmTopics && typeof parsed.dmTopics === 'object') importedState.dmTopics = parsed.dmTopics;
             if (Object.prototype.hasOwnProperty.call(parsed, 'playerPoll')) importedState.playerPoll = parsed.playerPoll;
             if (Object.prototype.hasOwnProperty.call(parsed, 'liveTable')) importedState.liveTable = parsed.liveTable;
             if (Object.keys(importedState).length) updateCampaignState(importedState);
@@ -264,7 +279,7 @@ export default function RosterPage() {
       (c) => c.name.toLowerCase().includes(q) || c.classLine.toLowerCase().includes(q),
     );
   }, [characters, filter]);
-  const playerRecap = campaignState.dmTopics?.playerRecap || {};
+  const playerRecap = campaignState.playerInfo?.playerRecap || {};
 
   const avgLevel = characters.length
     ? Math.round(characters.reduce((sum, c) => sum + c.level, 0) / characters.length)
@@ -401,13 +416,18 @@ export default function RosterPage() {
                 </select>
                 {creatingCampaign ? (
                   <form
-                    onSubmit={(e) => {
+                    onSubmit={async (e) => {
                       e.preventDefault();
-                      const created = createCampaign(newCampaignName);
+                      const created = await createCampaign(newCampaignName);
                       if (created) {
                         setNewCampaignName('');
                         setCreatingCampaign(false);
-                        toast(`Campaña creada: ${created.name}`, 'heal');
+                        toast(
+                          created.isRemote
+                            ? 'Campaña compartida creada. Copia la invitación para tu party.'
+                            : `Campaña local creada: ${created.name}`,
+                          'heal',
+                        );
                       }
                     }}
                     className="inline-flex items-center gap-xs"
@@ -441,49 +461,56 @@ export default function RosterPage() {
                     + Nueva
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const code = activeCampaign?.id || 'baldur';
-                    try {
-                      await navigator.clipboard.writeText(code);
-                      toast(`Código de sala copiado: ${code.toUpperCase()}`, 'gold');
-                    } catch {
-                      toast(`Código de sala: ${code.toUpperCase()}`, 'gold');
-                    }
-                  }}
-                  title="Copiar código de la campaña"
-                  className="px-xs py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50"
-                >
-                  Sala: {(activeCampaign?.id || 'baldur').toUpperCase()}
-                </button>
+                {activeCampaign?.role === 'owner' && activeCampaign.inviteCode && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(activeCampaign.inviteCode);
+                        toast('Invitación copiada. Compártela solo con tu party.', 'gold');
+                      } catch {
+                        toast(`Invitación: ${activeCampaign.inviteCode}`, 'gold');
+                      }
+                    }}
+                    title="Copiar invitación privada"
+                    className="px-xs py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50"
+                  >
+                    Copiar invitación
+                  </button>
+                )}
                 {isCloudSync ? (
                   <>
                     <button
                       type="button"
                       onClick={() => {
-                        const code = window.prompt('Código de sala:');
+                        const code = window.prompt('Código de invitación (32 caracteres):');
                         if (code) joinCampaignByCode(code);
                       }}
                       className="px-xs py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50"
                     >
-                      Unirse a Sala
+                      Unirse a campaña
                     </button>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                        syncStatus === 'error'
-                          ? 'bg-semantic-danger/15 text-semantic-danger'
+                    {activeCampaign?.isRemote ? (
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                          syncStatus === 'error'
+                            ? 'bg-semantic-danger/15 text-semantic-danger'
+                            : syncStatus === 'syncing'
+                              ? 'bg-semantic-warning/15 text-semantic-warning'
+                              : 'bg-semantic-hp/15 text-semantic-hp'
+                        }`}
+                      >
+                        {syncStatus === 'error'
+                          ? '● Error de sincronización'
                           : syncStatus === 'syncing'
-                            ? 'bg-semantic-warning/15 text-semantic-warning'
-                            : 'bg-semantic-hp/15 text-semantic-hp'
-                      }`}
-                    >
-                      {syncStatus === 'error'
-                        ? '● Error de sincronización'
-                        : syncStatus === 'syncing'
-                          ? '● Guardando…'
-                          : `● Guardado · ${onlineCount} en línea`}
-                    </span>
+                            ? '● Conectando…'
+                            : `● Sincronizada · ${onlineCount} en línea`}
+                      </span>
+                    ) : (
+                      <span className="px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-[11px] font-semibold">
+                        ● Solo local
+                      </span>
+                    )}
                   </>
                 ) : (
                   <span className="px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-[11px] font-semibold">

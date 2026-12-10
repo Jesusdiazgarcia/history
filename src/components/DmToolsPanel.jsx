@@ -60,8 +60,8 @@ export default function DmToolsPanel({
   activeCampaign,
   toast,
   onOpenCombat,
-  campaignState,
-  updateCampaignState,
+  privateCampaignState,
+  updatePrivateCampaignState,
   isCloudSync,
   syncStatus,
 }) {
@@ -70,7 +70,9 @@ export default function DmToolsPanel({
   const [dataByCampaign, setDataByCampaign] = useState(() => ({
     [storageKey]: loadData(storageKey),
   }));
-  const data = normalizeData(campaignState?.dmTools || dataByCampaign[storageKey] || loadData(storageKey));
+  const data = normalizeData(
+    privateCampaignState?.dmTools || dataByCampaign[storageKey] || loadData(storageKey),
+  );
   const [tab, setTab] = useState('notas');
   const [newMarker, setNewMarker] = useState('');
   const [secretForm, setSecretForm] = useState({ title: '', text: '' });
@@ -94,8 +96,8 @@ export default function DmToolsPanel({
 
   useEffect(() => {
     if (isCloudSync && syncStatus === 'syncing') return;
-    if (!campaignState?.dmTools) updateCampaignState?.({ dmTools: data });
-  }, [campaignState?.dmTools, data, isCloudSync, syncStatus, updateCampaignState]);
+    if (!privateCampaignState?.dmTools) updatePrivateCampaignState?.({ dmTools: data });
+  }, [data, isCloudSync, privateCampaignState?.dmTools, syncStatus, updatePrivateCampaignState]);
 
   useEffect(() => {
     if (!sceneRunning) return undefined;
@@ -123,8 +125,8 @@ export default function DmToolsPanel({
       ...current,
       [storageKey]: next,
     }));
-    if (!isCloudSync || syncStatus !== 'syncing') updateCampaignState?.({ dmTools: next });
-  }, [data, storageKey, isCloudSync, syncStatus, updateCampaignState]);
+    if (!isCloudSync || syncStatus !== 'syncing') updatePrivateCampaignState?.({ dmTools: next });
+  }, [data, storageKey, isCloudSync, syncStatus, updatePrivateCampaignState]);
   const updateTravel = (patch) =>
     update({ travel: { ...EMPTY_DATA.travel, ...data.travel, ...patch } });
 

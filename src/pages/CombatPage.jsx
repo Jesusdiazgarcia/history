@@ -137,6 +137,7 @@ export default function CombatPage() {
     toast,
     activeCampaign,
     campaignState,
+    privateCampaignState,
     partyCheck,
     requestPartyCheck,
     submitPartyCheckResult,
@@ -239,9 +240,9 @@ export default function CombatPage() {
   useEffect(() => {
     setPlayerDisplaySettings({
       ...DEFAULT_PLAYER_DISPLAY,
-      ...(campaignState.dmTools?.playerDisplay || loadPlayerDisplay(campaignId)),
+      ...(privateCampaignState.dmTools?.playerDisplay || loadPlayerDisplay(campaignId)),
     });
-  }, [campaignId, campaignState.dmTools?.playerDisplay]);
+  }, [campaignId, privateCampaignState.dmTools?.playerDisplay]);
 
   const togglePlayerView = () => {
     const next = !playerView;
@@ -354,10 +355,10 @@ export default function CombatPage() {
   );
   const presentCharacters = useMemo(
     () => {
-      const attendance = campaignState.dmTopics?.attendance || {};
+      const attendance = campaignState.playerInfo?.attendance || {};
       return characters.filter((character) => attendance[character.id] !== false);
     },
-    [campaignState.dmTopics?.attendance, characters],
+    [campaignState.playerInfo?.attendance, characters],
   );
   const presentCharacterIds = useMemo(
     () => new Set(presentCharacters.map((character) => character.id)),

@@ -55,15 +55,15 @@ export default function TablePage() {
 
   const presentCharacters = useMemo(
     () => characters.filter(
-      (character) => campaignState.dmTopics?.attendance?.[character.id] !== false,
+      (character) => campaignState.playerInfo?.attendance?.[character.id] !== false,
     ),
-    [campaignState.dmTopics?.attendance, characters],
+    [campaignState.playerInfo?.attendance, characters],
   );
   const selectedCharacter = presentCharacters.find(
     (character) => character.id === selectedCharacterId,
   ) || presentCharacters[0] || null;
-  const recap = campaignState.dmTopics?.playerRecap || {};
-  const board = campaignState.dmTopics?.playerBoard || {};
+  const recap = campaignState.playerInfo?.playerRecap || {};
+  const board = campaignState.playerInfo?.playerBoard || {};
   const liveTable = campaignState.liveTable;
   const liveTurns = Array.isArray(liveTable?.turns)
     ? liveTable.turns
@@ -105,7 +105,7 @@ export default function TablePage() {
   const sharedNotes = typeof campaignState.sharedNotes === 'string' ? campaignState.sharedNotes : '';
   const showHealth = liveTable?.showHealth !== false;
   const showConditions = liveTable?.showConditions !== false;
-  const syncLabel = !isCloudSync
+  const syncLabel = !isCloudSync || !activeCampaign?.isRemote
     ? 'Solo este dispositivo'
     : syncStatus === 'synced'
       ? `${onlineCount} en línea`
