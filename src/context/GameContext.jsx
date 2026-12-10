@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { DEFAULT_CHARACTERS, LYRA_PORTRAIT, PORTRAIT } from '../data/dndData';
 import { applyRest, toMetricCharacter } from '../utils/character';
+import { removeDemoCharacters } from '../utils/demoCharacters';
 import { separateCampaignData, stripPrivateCampaignData } from '../utils/campaignState';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
@@ -88,10 +89,13 @@ const PORTRAIT_MIGRATIONS = { kaelen: PORTRAIT, lyra: LYRA_PORTRAIT };
 const loadCharacters = (campaignId = 'baldur') => {
   try {
     const raw = localStorage.getItem(storageKeyForCampaign(campaignId));
-    if (!raw) return campaignId === 'baldur' ? DEFAULT_CHARACTERS : [];
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return campaignId === 'baldur' ? DEFAULT_CHARACTERS : [];
-    return parsed.map((c) => {
+    if (!Array.isArray(parsed)) {
+      console.error(`Los personajes guardados de ${campaignId} no tienen el formato esperado.`);
+      return [];
+    }
+    const characters = parsed.map((c) => {
       const localPortrait = PORTRAIT_MIGRATIONS[c.id];
       const isExternal = typeof c.portrait === 'string' && c.portrait.startsWith('https://lh3.googleusercontent.com');
       const withPortrait = localPortrait && (!c.portrait || isExternal) ? { ...c, portrait: localPortrait } : c;
@@ -101,8 +105,12 @@ const loadCharacters = (campaignId = 'baldur') => {
       }
       return metricCharacter;
     });
-  } catch {
-    return campaignId === 'baldur' ? DEFAULT_CHARACTERS : [];
+    return campaignId === 'baldur'
+      ? removeDemoCharacters(characters, DEFAULT_CHARACTERS)
+      : characters;
+  } catch (error) {
+    console.error(`No se pudieron cargar los personajes guardados de ${campaignId}.`, error);
+    return [];
   }
 };
 

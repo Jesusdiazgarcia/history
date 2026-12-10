@@ -3,14 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
 import ConfirmDialog from '../components/ConfirmDialog';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
-import BeginnerTip from '../components/BeginnerTip';
+import WelcomeTutorial from '../components/WelcomeTutorial';
 import { useGame } from '../context/GameContext';
 import {
   hpTextClass,
   hpPct,
   mod,
   signed,
-  formatCharacterSummary,
   passivePerception,
   passiveInvestigation,
   passiveInsight,
@@ -20,11 +19,12 @@ import {
   getCharExp,
 } from '../utils/character';
 import { SKILLS } from '../data/dndData';
-import { normalizeCharacter, encodeCharacterCode, decodeCharacterCode } from '../utils/importCharacter';
+import { normalizeCharacter, decodeCharacterCode } from '../utils/importCharacter';
 import { separateCampaignData } from '../utils/campaignState';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 
 const NOTES_KEY = 'dd5e-campaign-notes-v1';
+const WELCOME_TUTORIAL_KEY = 'dd5e-welcome-tutorial-v1';
 const EMPTY_PARTY_LOOT = { po: 0, pp: 0, pc: 0, items: [] };
 
 const readLocalValue = (key, fallback) => {
@@ -50,7 +50,6 @@ export default function RosterPage() {
     characters,
     addCharacter,
     updateCharacter,
-    removeCharacter,
     replaceCharacters,
     restParty,
     toast,
@@ -72,8 +71,15 @@ export default function RosterPage() {
   } = useGame();
   const navigate = useNavigate();
   const [filter, setFilter] = useState('');
-  const [pendingDelete, setPendingDelete] = useState(null);
   const [pendingImport, setPendingImport] = useState(null);
+  const [welcomeTutorialOpen, setWelcomeTutorialOpen] = useState(() => {
+    try {
+      return localStorage.getItem(WELCOME_TUTORIAL_KEY) !== 'complete';
+    } catch (error) {
+      console.error('No se pudo comprobar si la guía rápida ya se mostró.', error);
+      return true;
+    }
+  });
   const [creatingCampaign, setCreatingCampaign] = useState(false);
   const [newCampaignName, setNewCampaignName] = useState('');
   const [groupCheck, setGroupCheck] = useState({ kind: 'sigilo', dc: 12, results: null });
@@ -120,6 +126,34 @@ export default function RosterPage() {
   const setCampaignNotes = (notes) => updateCampaignState({ sharedNotes: notes });
   const importRef = useRef(null);
   const searchRef = useRef(null);
+  const campaignMenuRef = useRef(null);
+  const moreMenuRef = useRef(null);
+
+  const finishWelcomeTutorial = () => {
+    setWelcomeTutorialOpen(false);
+    try {
+      localStorage.setItem(WELCOME_TUTORIAL_KEY, 'complete');
+    } catch (error) {
+      console.error('No se pudo guardar que la guía rápida ya se completó.', error);
+      toast('No se pudo guardar esta preferencia; la guía podría volver a aparecer.', 'danger');
+    }
+  };
+
+  const openWelcomeTutorial = () => {
+    if (moreMenuRef.current) moreMenuRef.current.open = false;
+    setWelcomeTutorialOpen(true);
+  };
+
+  useEffect(() => {
+    const closeMenusOnOutsidePointer = (event) => {
+      [campaignMenuRef, moreMenuRef].forEach((menuRef) => {
+        const menu = menuRef.current;
+        if (menu?.open && !menu.contains(event.target)) menu.open = false;
+      });
+    };
+    document.addEventListener('pointerdown', closeMenusOnOutsidePointer);
+    return () => document.removeEventListener('pointerdown', closeMenusOnOutsidePointer);
+  }, []);
 
   useEffect(() => {
     if (isCloudSync && syncStatus === 'syncing') return;
@@ -285,35 +319,6 @@ export default function RosterPage() {
     ? Math.round(characters.reduce((sum, c) => sum + c.level, 0) / characters.length)
     : 1;
 
-  const exportSingleCharacter = (hero) => {
-    const blob = new Blob([JSON.stringify(hero, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `${hero.name.toLowerCase().replace(/\s+/g, '-')}.json`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast(`Ficha exportada: ${hero.name}`, 'gold');
-  };
-
-  const copyHeroSummary = async (hero) => {
-    try {
-      await navigator.clipboard.writeText(formatCharacterSummary(hero));
-      toast(`Resumen copiado: ${hero.name}`, 'heal');
-    } catch {
-      toast('No se pudo copiar al portapapeles', 'danger');
-    }
-  };
-
-  const copyHeroCode = async (hero) => {
-    try {
-      await navigator.clipboard.writeText(encodeCharacterCode(hero));
-      toast(`Código copiado: ${hero.name}`, 'gold');
-    } catch {
-      toast('No se pudo copiar el código', 'danger');
-    }
-  };
-
   const importHeroCode = async () => {
     const code = window.prompt('Pega el código del personaje:');
     if (!code) return;
@@ -371,21 +376,10 @@ export default function RosterPage() {
     }
   };
 
-  const confirmDelete = () => {
-    if (!pendingDelete) return;
-    const deleted = pendingDelete;
-    removeCharacter(deleted.id);
-    toast(`Ficha de ${deleted.name} eliminada`, 'danger', {
-      label: 'Deshacer',
-      onClick: () => addCharacter(deleted),
-    });
-    setPendingDelete(null);
-  };
-
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
-        <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-sm px-md py-md sm:px-lg">
           <div className="flex items-center gap-md">
             <button
               onClick={() => navigate('/')}
@@ -395,223 +389,245 @@ export default function RosterPage() {
               <Icon name="swords" size={22} />
             </button>
             <div>
-              <h1 className="epic-heading font-display text-headline-lg text-text-primary">
+              <h1 className="epic-heading font-display text-headline-lg-mobile leading-[1.4] text-text-primary sm:text-headline-lg">
                 Crónicas de Obsidiana
               </h1>
-              <div className="flex items-center gap-xs flex-wrap text-body-sm text-text-secondary">
-                <span>Campaña:</span>
-                <select
-                  aria-label="Seleccionar campaña"
-                  value={activeCampaign?.id || 'baldur'}
-                  onChange={(e) => {
-                    switchCampaign(e.target.value);
+              <div className="mt-1">
+                <details
+                  ref={campaignMenuRef}
+                  className="relative"
+                  onBlur={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget)) {
+                      event.currentTarget.open = false;
+                    }
                   }}
-                  className="bg-surface-2 border-subtle rounded px-xs py-0.5 text-label-sm text-accent-gold focus:outline-none"
                 >
-                  {campaigns.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                {creatingCampaign ? (
-                  <form
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const created = await createCampaign(newCampaignName);
-                      if (created) {
-                        setNewCampaignName('');
-                        setCreatingCampaign(false);
-                        toast(
-                          created.isRemote
-                            ? 'Campaña compartida creada. Copia la invitación para tu party.'
-                            : `Campaña local creada: ${created.name}`,
-                          'heal',
-                        );
-                      }
-                    }}
-                    className="inline-flex items-center gap-xs"
+                  <summary
+                    aria-label={`Elegir campaña: ${activeCampaign?.name || 'Campaña'}`}
+                    className="inline-flex min-h-11 max-w-60 cursor-pointer list-none items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm font-semibold text-accent-gold hover:border-accent-gold/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-gold"
                   >
-                    <input
-                      type="text"
-                      autoFocus
-                      value={newCampaignName}
-                      onChange={(e) => setNewCampaignName(e.target.value)}
-                      placeholder="Nombre..."
-                      className="px-xs py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-text-primary w-28"
-                    />
-                    <button type="submit" className="text-label-sm text-semantic-hp font-semibold">
-                      Crear
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCreatingCampaign(false)}
-                      className="text-label-sm text-text-muted"
-                    >
-                      ×
-                    </button>
-                  </form>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setCreatingCampaign(true)}
-                    title="Nueva campaña"
-                    className="px-xs py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-text-secondary hover:text-accent-gold"
-                  >
-                    + Nueva
-                  </button>
-                )}
-                {activeCampaign?.role === 'owner' && activeCampaign.inviteCode && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(activeCampaign.inviteCode);
-                        toast('Invitación copiada. Compártela solo con tu party.', 'gold');
-                      } catch {
-                        toast(`Invitación: ${activeCampaign.inviteCode}`, 'gold');
-                      }
-                    }}
-                    title="Copiar invitación privada"
-                    className="px-xs py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50"
-                  >
-                    Copiar invitación
-                  </button>
-                )}
-                {isCloudSync ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const code = window.prompt('Código de invitación (32 caracteres):');
-                        if (code) joinCampaignByCode(code);
-                      }}
-                      className="px-xs py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50"
-                    >
-                      Unirse a campaña
-                    </button>
-                    {activeCampaign?.isRemote ? (
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                          syncStatus === 'error'
-                            ? 'bg-semantic-danger/15 text-semantic-danger'
-                            : syncStatus === 'syncing'
-                              ? 'bg-semantic-warning/15 text-semantic-warning'
-                              : 'bg-semantic-hp/15 text-semantic-hp'
-                        }`}
-                      >
-                        {syncStatus === 'error'
-                          ? '● Error de sincronización'
+                    <span className="truncate">{activeCampaign?.name || 'Seleccionar campaña'}</span>
+                    <Icon name="expand_more" size={18} className="shrink-0" />
+                  </summary>
+                  <div className="absolute left-0 top-full z-50 mt-xs flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-xs rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
+                    <span className="text-body-sm text-text-secondary" role="status">
+                      {isCloudSync && activeCampaign?.isRemote
+                        ? syncStatus === 'error'
+                          ? 'Error de sincronización'
                           : syncStatus === 'syncing'
-                            ? '● Conectando…'
-                            : `● Sincronizada · ${onlineCount} en línea`}
-                      </span>
-                    ) : (
-                      <span className="px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-[11px] font-semibold">
-                        ● Solo local
-                      </span>
+                            ? 'Conectando con la campaña…'
+                            : `Sincronizada · ${onlineCount} en línea`
+                        : 'Guardada en este dispositivo'}
+                    </span>
+                    {campaigns.length > 0 && (
+                      <>
+                        <div className="my-xs border-t border-outline/30" />
+                        <span className="px-sm text-label-lg font-semibold text-text-secondary">
+                          Cambiar campaña
+                        </span>
+                        <div className="flex max-h-48 flex-col gap-xs overflow-y-auto">
+                          {campaigns.map((campaign) => (
+                            <button
+                              key={campaign.id}
+                              type="button"
+                              aria-pressed={campaign.id === activeCampaign?.id}
+                              onClick={(event) => {
+                                event.currentTarget.closest('details').open = false;
+                                switchCampaign(campaign.id);
+                              }}
+                              className={`inline-flex min-h-11 items-center justify-between gap-sm rounded px-sm text-left text-body-sm hover:bg-surface-2 ${
+                                campaign.id === activeCampaign?.id
+                                  ? 'bg-surface-2 font-semibold text-accent-gold'
+                                  : 'text-text-primary'
+                              }`}
+                            >
+                              <span className="truncate">{campaign.name}</span>
+                              {campaign.id === activeCampaign?.id && (
+                                <Icon name="check" size={18} className="shrink-0" />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="my-xs border-t border-outline/30" />
+                      </>
                     )}
-                  </>
-                ) : (
-                  <span className="px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-[11px] font-semibold">
-                    ● Solo local
-                  </span>
-                )}
+                    {creatingCampaign ? (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const created = await createCampaign(newCampaignName);
+                          if (created) {
+                            setNewCampaignName('');
+                            setCreatingCampaign(false);
+                            toast(
+                              created.isRemote
+                                ? 'Campaña compartida creada. Copia la invitación para tu party.'
+                                : `Campaña local creada: ${created.name}`,
+                              'heal',
+                            );
+                          }
+                        }}
+                        className="flex flex-col gap-xs"
+                      >
+                        <label htmlFor="new-campaign-name" className="text-body-sm text-text-secondary">
+                          Nombre de campaña
+                        </label>
+                        <input
+                          id="new-campaign-name"
+                          type="text"
+                          autoFocus
+                          value={newCampaignName}
+                          onChange={(e) => setNewCampaignName(e.target.value)}
+                          className="min-h-11 w-full rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                        />
+                        <div className="flex gap-xs">
+                          <button
+                            type="submit"
+                            className="min-h-11 flex-1 rounded bg-accent-gold px-sm text-body-sm font-semibold text-on-accent-gold"
+                          >
+                            Crear campaña
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCreatingCampaign(false);
+                              setNewCampaignName('');
+                            }}
+                            className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-secondary"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setCreatingCampaign(true)}
+                        className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                      >
+                        <Icon name="add" size={18} />
+                        Crear campaña
+                      </button>
+                    )}
+                    {activeCampaign?.role === 'owner' && activeCampaign.inviteCode && (
+                      <button
+                        type="button"
+                        onClick={async (event) => {
+                          event.currentTarget.closest('details').open = false;
+                          try {
+                            await navigator.clipboard.writeText(activeCampaign.inviteCode);
+                            toast('Invitación copiada. Compártela solo con tu party.', 'gold');
+                          } catch {
+                            toast(`Invitación: ${activeCampaign.inviteCode}`, 'gold');
+                          }
+                        }}
+                        className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-accent-gold hover:bg-surface-2"
+                      >
+                        <Icon name="content_copy" size={18} />
+                        Copiar invitación
+                      </button>
+                    )}
+                    {isCloudSync && (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.currentTarget.closest('details').open = false;
+                          const code = window.prompt('Código de invitación (32 caracteres):');
+                          if (code) joinCampaignByCode(code);
+                        }}
+                        className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                      >
+                        <Icon name="group_add" size={18} />
+                        Unirse a una campaña
+                      </button>
+                    )}
+                  </div>
+                </details>
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-sm">
-            <input
-              ref={searchRef}
-              type="search"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder="Filtrar héroes... (/)"
-              aria-label="Filtrar héroes"
-              className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={toggleSound}
-              aria-label={soundEnabled ? 'Silenciar sonidos' : 'Activar sonidos'}
-              title={soundEnabled ? 'Sonidos activados' : 'Sonidos silenciados'}
-              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center transition-colors"
-            >
-              <Icon name={soundEnabled ? 'volume_up' : 'volume_off'} size={18} />
-            </button>
-            <BeginnerModeToggle />
-            <button
-              type="button"
-              onClick={() => navigate('/aprender')}
-              aria-label="Abrir tutorial para aprender a jugar"
-              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border-subtle px-sm text-label-sm text-text-secondary hover:text-accent-gold"
-            >
-              <Icon name="school" size={16} />
-              <span className="hidden sm:inline">Aprender</span>
-            </button>
+          <div className="relative z-[60] ml-auto flex w-full items-center justify-end gap-sm sm:w-auto">
             <button
               type="button"
               onClick={() => navigate('/mesa')}
-              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border-subtle px-md text-label-lg text-text-primary hover:text-accent-gold"
+              className="inline-flex min-h-11 items-center justify-center rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold"
             >
-              <Icon name="groups" size={18} />
-              <span>Mesa</span>
+              Mesa
             </button>
-            <button
-              onClick={() => navigate('/dm')}
-              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border border-semantic-magic/50 px-md text-semantic-magic hover:bg-surface-hover text-label-lg font-semibold transition-colors"
-            >
-              <Icon name="shield_person" size={18} />
-              <span>Mesa DM</span>
-            </button>
-            <button
-              onClick={() => navigate('/combate')}
-              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border border-accent-gold/50 px-md text-accent-gold hover:bg-surface-hover text-label-lg font-semibold transition-colors"
-            >
-              <Icon name="swords" size={18} />
-              <span>Combate</span>
-            </button>
-            <div className="hidden items-center gap-sm sm:flex">
-              <button
-                onClick={exportCharacters}
-                className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-lg transition-colors"
-              >
-                <Icon name="download" size={18} />
-                <span>Exportar</span>
-              </button>
-              <button
-                onClick={() => importRef.current?.click()}
-                className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-lg transition-colors"
-              >
-                <Icon name="upload" size={18} />
-                <span>Importar</span>
-              </button>
-              <button
-                type="button"
-                onClick={importHeroCode}
-                title="Importar personaje por código"
-                className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-lg transition-colors"
-              >
-                <Icon name="qr_code" size={18} />
-                <span>Código</span>
-              </button>
-            </div>
             <details
-              className="relative sm:hidden"
+              ref={moreMenuRef}
+              className="relative"
               onClick={(event) => {
                 if (event.target.closest('button')) event.currentTarget.open = false;
               }}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                  event.currentTarget.open = false;
+                }
+              }}
             >
-              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-xs rounded bg-surface-2 border-subtle px-sm text-label-sm text-text-secondary">
-                Más
-                <Icon name="expand_more" size={16} />
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold">
+                Menú
+                <Icon name="expand_more" size={18} />
               </summary>
-              <div className="absolute right-0 top-full z-50 mt-xs flex w-48 flex-col gap-xs rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
+              <div className="absolute right-0 top-full z-50 mt-xs flex w-60 max-w-[calc(100vw-2rem)] flex-col gap-xs rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
+                <button
+                  type="button"
+                  onClick={openWelcomeTutorial}
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name="auto_stories" size={18} />
+                  Cómo empezar
+                </button>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.currentTarget.closest('details').open = false;
+                    navigate('/aprender');
+                  }}
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name="school" size={18} />
+                  Guía para principiantes
+                </button>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.currentTarget.closest('details').open = false;
+                    navigate('/dm');
+                  }}
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name="shield_person" size={18} />
+                  Mesa del DM
+                </button>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.currentTarget.closest('details').open = false;
+                    navigate('/combate');
+                  }}
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name="swords" size={18} />
+                  Combate
+                </button>
+                <BeginnerModeToggle className="w-full justify-start" showLabel />
+                <button
+                  type="button"
+                  onClick={toggleSound}
+                  aria-label={soundEnabled ? 'Silenciar sonidos' : 'Activar sonidos'}
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name={soundEnabled ? 'volume_up' : 'volume_off'} size={18} />
+                  {soundEnabled ? 'Silenciar sonidos' : 'Activar sonidos'}
+                </button>
+                <div className="my-xs border-t border-outline/30" />
                 <button
                   type="button"
                   onClick={exportCharacters}
-                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-primary hover:bg-surface-2"
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
                 >
                   <Icon name="download" size={18} />
                   Exportar personajes
@@ -619,7 +635,7 @@ export default function RosterPage() {
                 <button
                   type="button"
                   onClick={() => importRef.current?.click()}
-                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-primary hover:bg-surface-2"
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
                 >
                   <Icon name="upload" size={18} />
                   Importar archivo
@@ -627,7 +643,7 @@ export default function RosterPage() {
                 <button
                   type="button"
                   onClick={importHeroCode}
-                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-primary hover:bg-surface-2"
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
                 >
                   <Icon name="qr_code" size={18} />
                   Importar por código
@@ -641,13 +657,6 @@ export default function RosterPage() {
               className="hidden"
               onChange={importCharacters}
             />
-            <button
-              onClick={() => navigate('/forja')}
-              className="inline-flex items-center gap-xs px-lg py-sm rounded bg-accent-gold text-on-accent-gold font-semibold hover:brightness-110 text-label-lg"
-            >
-              <Icon name="person_add" size={18} />
-              <span>Nuevo Personaje</span>
-            </button>
           </div>
         </div>
       </header>
@@ -656,13 +665,13 @@ export default function RosterPage() {
         <section aria-labelledby="campaign-title" className="relative overflow-hidden rounded-lg border border-outline/60">
           <img
             src={campaignBanner}
-            alt="La ciudad de Baldur bajo el eclipse de obsidiana, con veleros en el puerto"
+            alt="Ilustración de una ciudad portuaria fantástica"
             className="absolute inset-0 w-full h-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-canvas via-canvas/55 to-canvas/5" />
           <div className="absolute inset-0 bg-gradient-to-r from-canvas/70 via-transparent to-transparent" />
           <div className="relative flex flex-col justify-end gap-sm p-lg md:p-xl min-h-[230px] md:min-h-[300px]">
-            <span className="inline-flex items-center gap-xs text-label-sm uppercase tracking-[0.25em] text-accent-gold">
+            <span className="inline-flex items-center gap-xs text-label-sm text-accent-gold">
               <Icon name="auto_awesome" size={14} />
               Campaña activa
             </span>
@@ -670,17 +679,17 @@ export default function RosterPage() {
               id="campaign-title"
               className="epic-heading font-display text-[clamp(26px,4vw,44px)] leading-tight tracking-[2px] text-text-primary drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]"
             >
-              La Caída de Baldur
+              {activeCampaign?.name || 'Tu campaña'}
             </h2>
             <p className="max-w-[36rem] text-body-md text-text-secondary">
-              Bajo el eclipse de obsidiana, el sello robado en las catacumbas marca una
-              cuenta atrás. Cada héroe cuenta para lo que viene.
+              {characters.length
+                ? 'Abre una ficha para continuar o consulta los datos de tu grupo.'
+                : 'Crea tu primer personaje para empezar a preparar la partida.'}
             </p>
             <div className="flex flex-wrap gap-sm pt-xs">
               {[
-                ['event', 'Sesión #14'],
-                ['groups', `${characters.length} héroes`],
-                ['trending_up', `Nivel medio ${avgLevel}`],
+                ['groups', `${characters.length} ${characters.length === 1 ? 'personaje' : 'personajes'}`],
+                ...(characters.length ? [['trending_up', `Nivel medio ${avgLevel}`]] : []),
               ].map(([icon, label]) => (
                 <span
                   key={label}
@@ -691,21 +700,38 @@ export default function RosterPage() {
                 </span>
               ))}
             </div>
+            <div className="flex flex-wrap items-center gap-sm pt-xs">
+              {characters.length ? (
+                <a
+                  href="#personajes"
+                  className="inline-flex min-h-11 items-center gap-xs rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold hover:brightness-110"
+                >
+                  <Icon name="groups" size={18} />
+                  Ver personajes
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => navigate('/forja')}
+                  className="inline-flex min-h-11 items-center gap-xs rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold hover:brightness-110"
+                >
+                  <Icon name="person_add" size={18} />
+                  Crear personaje
+                </button>
+              )}
+              {beginnerMode && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/aprender')}
+                  className="inline-flex min-h-11 items-center gap-xs rounded bg-canvas/70 px-md text-label-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name="school" size={18} />
+                  Ver guía para principiantes
+                </button>
+              )}
+            </div>
           </div>
         </section>
-
-        {beginnerMode && (
-          <BeginnerTip
-            title={characters.length ? `Continúa con ${characters[0].name}` : 'Empieza por tu personaje'}
-            action={characters.length
-              ? { label: 'Abrir su ficha', onClick: () => navigate(`/hoja/${characters[0].id}`) }
-              : { label: 'Crear personaje', onClick: () => navigate('/forja') }}
-          >
-            {characters.length
-              ? 'Consulta sus opciones y pulsa una tirada cuando el DM te lo pida.'
-              : 'Crea tu primer héroe. Después podrás consultar sus opciones y tirar dados desde su ficha.'}
-          </BeginnerTip>
-        )}
 
         {(playerRecap.summary || playerRecap.objective || playerRecap.nextLead || playerRecap.knownNames) && (
           <section className="rounded-lg border border-semantic-magic/35 bg-surface-1 p-md">
@@ -734,16 +760,40 @@ export default function RosterPage() {
           </section>
         )}
 
-        <section aria-labelledby="roster-heading" className="flex flex-col gap-md">
-          <div className="flex flex-wrap items-center justify-between gap-sm">
+        <section id="personajes" aria-labelledby="roster-heading" className="flex flex-col gap-md">
+          <div className="flex flex-col gap-sm sm:flex-row sm:items-center sm:justify-between">
             <h2 id="roster-heading" className="epic-heading text-headline-lg text-accent-gold">
-              Grupo de Aventureros ({heroes.length})
+              Personajes ({heroes.length}{filter ? ` de ${characters.length}` : ''})
             </h2>
-            <span className="text-body-sm text-text-secondary">
-              {filter ? `Filtrando por «${filter}»` : 'Selecciona una ficha para abrir su hoja'}
-            </span>
+            <div className="flex flex-col gap-xs sm:items-end">
+              {characters.length > 0 && (
+                <input
+                  ref={searchRef}
+                  type="search"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  placeholder="Buscar personaje... (/)"
+                  aria-label="Buscar personajes por nombre o clase"
+                  className="min-h-11 w-full rounded bg-surface-2 px-md text-body-sm text-text-primary focus:border-accent-gold focus:outline-none sm:w-64"
+                />
+              )}
+              {characters.length > 0 && (
+                <span className="text-body-sm text-text-secondary">
+                  {filter ? `Resultados para «${filter}»` : 'Selecciona una ficha para abrirla'}
+                </span>
+              )}
+            </div>
           </div>
 
+          {characters.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-outline/60 bg-surface-1 p-lg text-body-sm text-text-secondary">
+              Aún no hay personajes en esta campaña. Usa «Crear personaje» para empezar.
+            </p>
+          ) : heroes.length === 0 ? (
+            <p className="rounded-lg border border-dashed border-outline/60 bg-surface-1 p-lg text-body-sm text-text-secondary">
+              No hay personajes que coincidan con «{filter}».
+            </p>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-lg items-stretch">
             {heroes.map((hero) => (
               <article
@@ -752,79 +802,36 @@ export default function RosterPage() {
                 tabIndex={0}
                 onClick={() => navigate(`/hoja/${hero.id}`)}
                 onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && navigate(`/hoja/${hero.id}`)}
-                className="group relative bg-surface-1 border-subtle rounded-lg overflow-hidden flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:border-accent-gold/50 hover:shadow-[0_16px_40px_rgba(0,0,0,0.5)] focus-visible:border-accent-gold"
+                className="group relative bg-surface-1 border-subtle rounded-lg flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:border-accent-gold/50 hover:shadow-[0_16px_40px_rgba(0,0,0,0.5)] focus-visible:border-accent-gold"
               >
-                <div className="relative h-44 md:h-48 shrink-0">
-                  {hero.portrait ? (
-                    <img
-                      src={hero.portrait}
-                      alt={`Retrato de ${hero.name}`}
-                      className="absolute inset-0 w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
-                    />
-                  ) : (
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_15%,#242c40,#0d1119_72%)] flex items-center justify-center">
-                      <Icon
-                        name={hero.icon || 'shield_person'}
-                        size={64}
-                        className="text-accent-gold/25"
+                <div className="relative h-44 shrink-0 rounded-t-lg md:h-48">
+                  <div className="absolute inset-0 overflow-hidden rounded-t-lg">
+                    {hero.portrait ? (
+                      <img
+                        src={hero.portrait}
+                        alt={`Retrato de ${hero.name}`}
+                        className="absolute inset-0 h-full w-full rounded-t-lg object-cover object-top transition-transform duration-500 group-hover:scale-105"
                       />
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-surface-1 via-surface-1/35 to-transparent" />
-                  <div className="absolute top-sm right-sm z-10 flex items-center gap-xs opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        copyHeroCode(hero);
-                      }}
-                      aria-label={`Copiar código de ${hero.name}`}
-                      title="Copiar código para compartir"
-                      className="w-8 h-8 rounded-full bg-canvas/70 backdrop-blur border border-outline/60 text-text-secondary hover:text-accent-gold hover:border-accent-gold/60 flex items-center justify-center transition-colors"
-                    >
-                      <Icon name="share" size={16} />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        copyHeroSummary(hero);
-                      }}
-                      aria-label={`Copiar resumen de ${hero.name}`}
-                      title="Copiar resumen"
-                      className="w-8 h-8 rounded-full bg-canvas/70 backdrop-blur border border-outline/60 text-text-secondary hover:text-accent-gold hover:border-accent-gold/60 flex items-center justify-center transition-colors"
-                    >
-                      <Icon name="content_copy" size={16} />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        exportSingleCharacter(hero);
-                      }}
-                      aria-label={`Exportar ficha de ${hero.name}`}
-                      title="Exportar ficha JSON"
-                      className="w-8 h-8 rounded-full bg-canvas/70 backdrop-blur border border-outline/60 text-text-secondary hover:text-accent-gold hover:border-accent-gold/60 flex items-center justify-center transition-colors"
-                    >
-                      <Icon name="download" size={16} />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPendingDelete(hero);
-                      }}
-                      aria-label={`Eliminar a ${hero.name}`}
-                      className="w-8 h-8 rounded-full bg-canvas/70 backdrop-blur border border-outline/60 text-text-secondary hover:text-semantic-danger hover:border-semantic-danger/60 flex items-center justify-center transition-colors"
-                    >
-                      <Icon name="delete" size={16} />
-                    </button>
-                  </div>
-                  <div className="absolute inset-x-0 bottom-0 p-md flex items-end justify-between gap-sm">
-                    <div className="min-w-0">
-                      <span className="inline-block px-sm py-0.5 rounded-full bg-accent-gold/15 backdrop-blur border border-accent-gold/30 text-accent-gold text-label-sm font-bold tabular-data">
-                        Nivel {hero.level}
-                      </span>
-                      <h3 className="epic-heading text-headline-lg text-text-primary mt-xs truncate drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
-                        {hero.name}
-                      </h3>
-                      <p className="text-body-sm text-text-secondary truncate">{hero.classLine}</p>
+                    ) : (
+                      <div className="absolute inset-0 flex items-center justify-center rounded-t-lg bg-[radial-gradient(circle_at_30%_15%,#242c40,#0d1119_72%)]">
+                        <Icon
+                          name={hero.icon || 'shield_person'}
+                          size={64}
+                          className="text-accent-gold/25"
+                        />
+                      </div>
+                    )}
+                    <div className="absolute inset-0 rounded-t-lg bg-gradient-to-t from-surface-1 via-surface-1/35 to-transparent" />
+                    <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-sm p-md">
+                      <div className="min-w-0">
+                        <span className="inline-block rounded-full border border-accent-gold/30 bg-accent-gold/15 px-sm py-0.5 text-label-sm font-bold text-accent-gold backdrop-blur tabular-data">
+                          Nivel {hero.level}
+                        </span>
+                        <h3 className="epic-heading mt-xs truncate text-headline-lg text-text-primary drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
+                          {hero.name}
+                        </h3>
+                        <p className="truncate text-body-sm text-text-secondary">{hero.classLine}</p>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -870,7 +877,7 @@ export default function RosterPage() {
                         e.stopPropagation();
                         navigate(`/hoja/${hero.id}`);
                       }}
-                      className="flex-1 py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg hover:brightness-110"
+                      className="min-h-11 flex-1 rounded bg-accent-gold py-sm text-label-lg font-semibold text-on-accent-gold hover:brightness-110"
                     >
                       Abrir Hoja
                     </button>
@@ -881,7 +888,7 @@ export default function RosterPage() {
                           Object.keys(hero.slots || {}).length ? `/grimorio/${hero.id}` : `/hoja/${hero.id}`,
                         );
                       }}
-                      className="px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
+                      className="min-h-11 rounded border-subtle bg-surface-2 px-md py-sm text-label-lg text-text-secondary hover:text-text-primary"
                     >
                       {Object.keys(hero.slots || {}).length ? 'Grimorio' : 'Equipo'}
                     </button>
@@ -895,21 +902,42 @@ export default function RosterPage() {
                 <Icon name="add" size={28} />
               </div>
               <div>
-                <h3 className="epic-heading text-title-md text-accent-gold">Forjar Nuevo Héroe</h3>
+                <h3 className="epic-heading text-title-md text-accent-gold">Añadir personaje</h3>
                 <p className="text-body-sm text-text-secondary mt-xs max-w-[20rem]">
-                  Asistente progresivo paso a paso: Linaje, Clase, Atributos y Equipo inicial.
+                  Crea otra ficha para esta campaña.
                 </p>
               </div>
               <button
                 onClick={() => navigate('/forja')}
-                className="px-lg py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold font-semibold text-label-lg hover:bg-surface-hover"
+                className="min-h-11 rounded border border-accent-gold/50 bg-surface-2 px-lg py-sm text-label-lg font-semibold text-accent-gold hover:bg-surface-hover"
               >
-                Iniciar Creación
+                Crear personaje
               </button>
             </article>
           </div>
+          )}
         </section>
 
+        <details className="bg-surface-1 border-subtle rounded-lg p-md group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-sm">
+            <span className="flex items-center gap-sm">
+              <Icon name="settings" size={18} className="text-accent-gold" />
+              <span>
+                <span className="epic-heading block text-title-md text-accent-gold">
+                  Herramientas de campaña
+                </span>
+                <span className="text-body-sm text-text-secondary">
+                  Descansos, tiradas, botín y diario
+                </span>
+              </span>
+            </span>
+            <Icon
+              name="expand_more"
+              size={18}
+              className="shrink-0 text-text-secondary transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-md flex flex-col gap-sm">
         <details className="bg-surface-1 border-subtle rounded-lg p-md group">
           <summary className="flex items-center justify-between cursor-pointer list-none">
             <span className="flex items-center gap-sm">
@@ -1260,15 +1288,14 @@ export default function RosterPage() {
             />
           </div>
         </details>
+          </div>
+        </details>
       </main>
 
-      <ConfirmDialog
-        open={Boolean(pendingDelete)}
-        title={`¿Eliminar a ${pendingDelete?.name || ''}?`}
-        message="La ficha y todo su progreso se borrarán de este dispositivo. Esta acción no se puede deshacer."
-        confirmLabel="Eliminar Ficha"
-        onConfirm={confirmDelete}
-        onCancel={() => setPendingDelete(null)}
+      <WelcomeTutorial
+        open={welcomeTutorialOpen}
+        onFinish={finishWelcomeTutorial}
+        onPractice={() => navigate('/aprender')}
       />
 
       <ConfirmDialog
