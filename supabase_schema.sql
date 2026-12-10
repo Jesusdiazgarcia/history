@@ -209,7 +209,7 @@ begin
 
   insert into public.campaign_members (campaign_id, user_id, role)
   values (matched_campaign_id, auth.uid(), 'member')
-  on conflict (campaign_id, user_id) do nothing;
+  on conflict on constraint campaign_members_pkey do nothing;
 
   return query
   select
