@@ -1,0 +1,239 @@
+import Icon from '../Icon';
+import { ATTRS, CLASSES, FEATS, SUBCLASSES } from '../../data/dndData';
+import { mod, signed } from '../../utils/character';
+
+export default function LevelUpModal({
+  open,
+  onClose,
+  onConfirm,
+  char,
+  nextLvl,
+  isAsiLevel,
+  hitDieSides,
+  form,
+  setForm,
+  rand,
+}) {
+  if (!open) return null;
+
+  const activeDieSides = form.multiclass
+    ? CLASSES.find((c) => c.name === form.multiClassName)?.die || hitDieSides
+    : hitDieSides;
+
+  const conMod = mod(char.stats.con);
+  const matchedClass = Object.keys(SUBCLASSES).find((cName) =>
+    (char.classLine || '').includes(cName),
+  );
+  const showSubclass = !form.multiclass && nextLvl === 3 && Boolean(matchedClass);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="levelup-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-lg bg-canvas/80 backdrop-blur-md"
+    >
+      <div className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[29rem] max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="flex items-center justify-between border-b border-outline/40 pb-md mb-md">
+          <h2 id="levelup-modal-title" className="epic-heading text-headline-lg text-accent-gold">
+            Subir a Nivel {nextLvl}
+          </h2>
+          <button
+            onClick={onClose}
+            aria-label="Cerrar asistente de nivel"
+            className="p-xs rounded text-text-secondary hover:text-accent-gold"
+          >
+            <Icon name="close" size={20} />
+          </button>
+        </div>
+
+        <form onSubmit={onConfirm} className="flex flex-col gap-md">
+          <div className="flex flex-col gap-xs">
+            <label className="inline-flex items-center gap-xs text-body-sm text-text-primary">
+              <input
+                type="checkbox"
+                checked={form.multiclass}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    multiclass: e.target.checked,
+                    rolledDie: null,
+                  }))
+                }
+              />
+              <span>Subir en otra clase (Multiclase)</span>
+            </label>
+            {form.multiclass && (
+              <select
+                value={form.multiClassName}
+                onChange={(e) =>
+                  setForm((f) => ({
+                    ...f,
+                    multiClassName: e.target.value,
+                    rolledDie: null,
+                  }))
+                }
+                className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+              >
+                {CLASSES.map((cls) => (
+                  <option key={cls.name} value={cls.name}>
+                    {cls.name} (d{cls.die})
+                  </option>
+                ))}
+              </select>
+            )}
+            {showSubclass && (
+              <div className="flex flex-col gap-xs pt-xs">
+                <span className="text-label-sm text-accent-gold uppercase">
+                  Subclase ({matchedClass})
+                </span>
+                <select
+                  value={form.subclass || SUBCLASSES[matchedClass][0]}
+                  onChange={(e) => setForm((f) => ({ ...f, subclass: e.target.value }))}
+                  className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                >
+                  {SUBCLASSES[matchedClass].map((sc) => (
+                    <option key={sc} value={sc}>
+                      {sc}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-xs">
+            <span className="text-label-sm text-text-secondary uppercase">
+              Puntos de Golpe (1d{activeDieSides} {signed(conMod)} CON)
+            </span>
+            <div className="grid grid-cols-2 gap-sm">
+              <button
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, hpMode: 'avg' }))}
+                className={`p-sm rounded border text-left text-body-sm ${
+                  form.hpMode === 'avg'
+                    ? 'bg-accent-gold/15 border-accent-gold text-text-primary'
+                    : 'bg-surface-2 border-subtle text-text-secondary'
+                }`}
+              >
+                <strong className="block text-accent-gold">Valor fijo</strong>
+                +{Math.max(1, Math.floor(activeDieSides / 2) + 1 + conMod)} PG
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setForm((f) => ({
+                    ...f,
+                    hpMode: 'roll',
+                    rolledDie: f.rolledDie ?? rand(activeDieSides),
+                  }))
+                }
+                className={`p-sm rounded border text-left text-body-sm ${
+                  form.hpMode === 'roll'
+                    ? 'bg-accent-gold/15 border-accent-gold text-text-primary'
+                    : 'bg-surface-2 border-subtle text-text-secondary'
+                }`}
+              >
+                <strong className="block text-accent-gold">Tirar d{activeDieSides}</strong>
+                {form.rolledDie
+                  ? `Dado: ${form.rolledDie} (+${Math.max(1, form.rolledDie + conMod)} PG)`
+                  : 'Tirar al confirmar'}
+              </button>
+            </div>
+          </div>
+
+          {isAsiLevel && (
+            <div className="flex flex-col gap-xs pt-sm border-t border-outline/30">
+              <span className="text-label-sm text-accent-gold uppercase">
+                Mejora de Característica o Dote (Nivel {nextLvl})
+              </span>
+              <div className="grid grid-cols-4 gap-xs">
+                {[
+                  ['+2', '+2 uno'],
+                  ['+1+1', '+1 dos'],
+                  ['feat', 'Dote'],
+                  ['none', 'Omitir'],
+                ].map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, asiMode: val }))}
+                    className={`py-xs px-xs rounded border text-label-sm font-semibold ${
+                      form.asiMode === val
+                        ? 'bg-accent-gold text-on-accent-gold border-accent-gold'
+                        : 'bg-surface-2 border-subtle text-text-secondary'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {(form.asiMode === '+2' || form.asiMode === '+1+1') && (
+                <div className="grid grid-cols-2 gap-sm mt-xs">
+                  <select
+                    value={form.attr1}
+                    onChange={(e) => setForm((f) => ({ ...f, attr1: e.target.value }))}
+                    className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                  >
+                    {ATTRS.map((a) => (
+                      <option key={a.key} value={a.key}>
+                        {a.label} ({char.stats[a.key]})
+                      </option>
+                    ))}
+                  </select>
+                  {form.asiMode === '+1+1' && (
+                    <select
+                      value={form.attr2}
+                      onChange={(e) => setForm((f) => ({ ...f, attr2: e.target.value }))}
+                      className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    >
+                      {ATTRS.map((a) => (
+                        <option key={a.key} value={a.key}>
+                          {a.label} ({char.stats[a.key]})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+              {form.asiMode === 'feat' && (
+                <div className="flex flex-col gap-xs mt-xs">
+                  <select
+                    value={form.featId || FEATS[0].id}
+                    onChange={(e) => setForm((f) => ({ ...f, featId: e.target.value }))}
+                    className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                  >
+                    {FEATS.map((ft) => (
+                      <option key={ft.id} value={ft.id}>
+                        {ft.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-label-sm text-text-secondary">
+                    {(FEATS.find((ft) => ft.id === (form.featId || FEATS[0].id)) || FEATS[0]).desc}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-sm pt-sm border-t border-outline/40">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-md py-sm rounded bg-surface-2 text-text-secondary hover:text-text-primary text-label-lg"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-lg py-sm rounded bg-semantic-hp text-on-semantic-hp font-semibold hover:brightness-110 text-label-lg"
+            >
+              Confirmar Nivel {nextLvl}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,2004 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import Icon from '../components/Icon';
+import ConfirmDialog from '../components/ConfirmDialog';
+import RulesModal from '../components/RulesModal';
+import DiceTray from '../components/sheet/DiceTray';
+import LevelUpModal from '../components/sheet/LevelUpModal';
+import InventoryPanel from '../components/sheet/InventoryPanel';
+import { useGame } from '../context/GameContext';
+import { ATTRS, CLASS_RESOURCE_PRESETS, FEATS, SKILLS } from '../data/dndData';
+import {
+  mod,
+  profBonus,
+  signed,
+  skillTotal,
+  saveTotal,
+  passivePerception,
+  hpPct,
+  hpBadge,
+  hpBarClass,
+  inventoryWeight,
+  carryingCapacity,
+  MAX_LEVEL,
+  xpForLevel,
+  nextLevelXpFor,
+  getCharExp,
+  nextSlotsForLevel,
+  parseAndRollFormula,
+  formatCharacterSummary,
+  effectiveMaxHp,
+  effectiveSpeedMeters,
+  computeArmorAc,
+  rollDamageFormula,
+  applyRest,
+  spendCoins,
+  jumpDistances,
+} from '../utils/character';
+
+const rand = (sides) => Math.floor(Math.random() * sides) + 1;
+
+const profClass = (prof) =>
+  prof === 2 ? 'prof-expertise' : prof === 1 ? 'prof-proficient' : 'prof-none';
+
+const COINS = [
+  { key: 'pc', label: 'PC', dot: 'bg-semantic-warning/60 border-semantic-warning' },
+  { key: 'pp', label: 'PP', dot: 'bg-text-secondary/50 border-text-primary' },
+  { key: 'pe', label: 'PE', dot: 'bg-semantic-hp/50 border-semantic-hp' },
+  { key: 'po', label: 'PO', dot: 'bg-accent-gold border-text-primary', ornate: true },
+  { key: 'ppt', label: 'PPT', dot: 'bg-text-primary/80 border-accent-gold' },
+];
+
+const SKILL_HINTS = {
+  atletismo: 'Trepar, saltar, nadar, empujar o agarrar.',
+  acrobacias: 'Equilibrio, volteretas o escapar de un agarre.',
+  sigilo: 'Moverte sin ser visto ni oído.',
+  percepcion: 'Notar peligros, ruidos o detalles con tus sentidos.',
+  investigación: 'Buscar pistas ocultas o deducir cómo funciona algo.',
+  perspicacia: 'Detectar si alguien miente o cuáles son sus intenciones.',
+  persuasión: 'Convencer con diplomacia o encanto.',
+  engaño: 'Mentir o disfrazar tus intenciones.',
+  intimidación: 'Coaccionar mediante amenazas.',
+};
+
+export default function SheetPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { characters, updateCharacter, removeCharacter, toast, broadcastRoll } = useGame();
+  const char = characters.find((c) => c.id === id);
+  const [tab, setTab] = useState('combate');
+  const [log, setLog] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(`dd5e-log-${id}`) || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [trayOpen, setTrayOpen] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingIndex, setEditingIndex] = useState(null);
+  const [itemForm, setItemForm] = useState({ name: '', weight: 1 });
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [formulaInput, setFormulaInput] = useState('2d6+4');
+  const [spendForm, setSpendForm] = useState({ amount: 10, unit: 'po' });
+  const [resourcePreset, setResourcePreset] = useState(CLASS_RESOURCE_PRESETS[0].name);
+  const [levelUpOpen, setLevelUpOpen] = useState(false);
+  const [levelUpForm, setLevelUpForm] = useState({
+    hpMode: 'avg',
+    rolledDie: null,
+    asiMode: 'none',
+    attr1: 'fue',
+    attr2: 'con',
+    featId: FEATS[0].id,
+    multiclass: false,
+    multiClassName: 'Guerrero',
+  });
+  const [delta, setDelta] = useState(8);
+  const [rollMode, setRollMode] = useState('normal');
+  const [flash, setFlash] = useState(null);
+  const [form, setForm] = useState({ name: '', bonus: 7, dmg: '1d6+4', type: 'Perforante' });
+  const flashTimer = useRef(null);
+
+  const nextLevelXp = useMemo(() => nextLevelXpFor(char?.level), [char?.level]);
+
+  const hitDieMatchAll = [...(char?.hitDice || '').matchAll(/(\d+)d(\d+)/g)];
+
+  const totalHitDice = hitDieMatchAll.reduce(
+    (sum, match) => sum + Number(match[1]),
+    0,
+  );
+  const dieOptions = [...new Set(hitDieMatchAll.map((m) => Number(m[2])))].sort((a, b) => b - a);
+  const firstDieSides = dieOptions.length ? dieOptions[0] : 8;
+  const hitDieSides = Number((char?.hitDice || '').match(/d(\d+)/)?.[1] || firstDieSides);
+
+  const [chosenDieSides, setChosenDieSides] = useState(firstDieSides);
+
+  const chooseDie = (sides) => setChosenDieSides(sides);
+
+  useEffect(() => {
+    setChosenDieSides(firstDieSides);
+  }, [firstDieSides]);
+
+  useEffect(() => {
+    if (!modalOpen) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setModalOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modalOpen]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`dd5e-log-${id}`, JSON.stringify(log));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [log, id]);
+
+  if (!char) return <Navigate to="/" replace />;
+
+  const update = (updater) => updateCharacter(char.id, updater);
+
+  const confirmDelete = () => {
+    removeCharacter(char.id);
+    toast(`Ficha de ${char.name} eliminada`, 'danger');
+    navigate('/');
+  };
+
+  const desMod = mod(char.stats.des) + (char.initBonus || 0);
+  const prof = profBonus(char.level);
+  const badge = hpBadge(char);
+  const capacity = carryingCapacity(char);
+  const weight = inventoryWeight(char);
+
+  const addLog = (entry) =>
+    setLog((list) => [{ id: crypto.randomUUID(), ...entry }, ...list].slice(0, 40));
+
+  const triggerFlash = (type) => {
+    clearTimeout(flashTimer.current);
+    setFlash(type);
+    flashTimer.current = setTimeout(() => setFlash(null), 600);
+  };
+
+  const rollDamage = (name, formula, critical = false) => {
+    const res = rollDamageFormula(formula, critical);
+    if (!res) return;
+    const tag = critical ? ' (CRÍTICO)' : '';
+    addLog({
+      kind: critical ? 'crit' : 'normal',
+      label: `Daño${tag}: ${name}`,
+      total: res.total,
+      detail: res.diceExpr,
+    });
+    toast(`Daño ${name}${tag}: ${res.total} (${res.diceExpr})`, critical ? 'heal' : 'gold');
+  };
+
+  const rollCheck = (label, bonus, checkKind = 'ability', critDmgFormula = null) => {
+    const ex = char.exhaustion || 0;
+    const conds = char.conditions || [];
+    const condDis =
+      ((conds.includes('Envenenado') || conds.includes('Asustado')) &&
+        (checkKind === 'ability' || checkKind === 'attack')) ||
+      (ex >= 1 && checkKind === 'ability') ||
+      (ex >= 3 && (checkKind === 'attack' || checkKind === 'save'));
+    const effectiveMode =
+      rollMode === 'adv' && condDis ? 'normal' : condDis ? 'dis' : rollMode;
+    const r1 = rand(20);
+    const r2 = effectiveMode === 'normal' ? r1 : rand(20);
+    const d20 = effectiveMode === 'adv' ? Math.max(r1, r2) : effectiveMode === 'dis' ? Math.min(r1, r2) : r1;
+    const total = d20 + bonus;
+    const modeTag = effectiveMode === 'adv' ? ' [Ventaja]' : effectiveMode === 'dis' ? ' [Desventaja]' : '';
+    const rollDetail = effectiveMode === 'normal' ? `${d20}` : `${r1}/${r2}→${d20}`;
+    if (d20 === 20) {
+      toast(
+        `${label}${modeTag}: ¡CRÍTICO NATURAL! (${total})`,
+        'heal',
+        critDmgFormula
+          ? { label: 'Daño Crítico', onClick: () => rollDamage(label, critDmgFormula, true) }
+          : null,
+      );
+    } else if (d20 === 1) {
+      toast(`${label}${modeTag}: ¡PIFIA! (${total})`, 'danger');
+    } else {
+      toast(`${label}${modeTag}: ${total} (d20: ${rollDetail}${signed(bonus)})`, 'gold');
+    }
+    addLog({
+      kind: d20 === 20 ? 'crit' : d20 === 1 ? 'fumble' : 'normal',
+      label: `${label}${modeTag}`,
+      total,
+      detail: `${rollDetail}${signed(bonus)}`,
+    });
+    broadcastRoll?.({
+      player: char.name,
+      label: `${label}${modeTag}`,
+      total,
+      detail: `${rollDetail}${signed(bonus)}`,
+    });
+  };
+
+  const rollDie = (sides) => {
+    const value = rand(sides);
+    addLog({
+      kind: sides === 20 && value === 20 ? 'crit' : sides === 20 && value === 1 ? 'fumble' : 'normal',
+      label: `Dado d${sides}`,
+      total: value,
+      detail: `1d${sides}`,
+    });
+    toast(
+      `d${sides}: ${value}`,
+      sides === 20 && value === 20 ? 'heal' : sides === 20 && value === 1 ? 'danger' : 'gold',
+    );
+  };
+
+  const modifyHp = (mode, mult = 1) => {
+    const raw = Math.max(0, Number(delta) || 0);
+    const amount = Math.max(0, Math.floor(raw * mult));
+    if (!amount) return;
+    if (mode === 'damage') {
+      const nextHp = Math.max(0, char.hp.current - amount);
+      const concSpell = char.concentration;
+      update((c) => ({
+        ...c,
+        hp: { ...c.hp, current: Math.max(0, c.hp.current - amount) },
+        concentration: nextHp === 0 ? '' : c.concentration,
+      }));
+      triggerFlash('damage');
+      if (concSpell && nextHp === 0) {
+        toast(`-${amount} PG · Concentración perdida en ${concSpell} (0 PG)`, 'danger');
+      } else if (concSpell) {
+        const dc = Math.max(10, Math.floor(amount / 2));
+        const conSaveBonus = saveTotal(char, 'con');
+        toast(`-${amount} PG · Concentración CD ${dc}`, 'danger', {
+          label: `Tirar CON (CD ${dc})`,
+          onClick: () => {
+            const hasWarCaster = (char.traits || []).some((t) =>
+              t.name.includes('Conjurador de Guerra'),
+            );
+            const d20 = hasWarCaster ? Math.max(rand(20), rand(20)) : rand(20);
+            const total = d20 + conSaveBonus;
+            const ok = total >= dc;
+            addLog({
+              kind: d20 === 20 ? 'crit' : d20 === 1 ? 'fumble' : 'normal',
+              label: `Concentración (${concSpell})${hasWarCaster ? ' [Ventaja]' : ''}`,
+              total,
+              detail: `${d20}${signed(conSaveBonus)} vs CD ${dc}`,
+            });
+            if (!ok) {
+              update((c) => ({ ...c, concentration: '' }));
+              toast(`Fallo (${total} vs CD ${dc}): Concentración perdida`, 'danger');
+            } else {
+              toast(
+                `Éxito (${total} vs CD ${dc}): Mantienes ${concSpell}${hasWarCaster ? ' (Conjurador)' : ''}`,
+                'heal',
+              );
+            }
+          },
+        });
+      } else {
+        toast(`-${amount} PG de daño recibido`, 'danger');
+      }
+    } else {
+      const maxCap = effectiveMaxHp(char);
+      update((c) => ({
+        ...c,
+        hp: { ...c.hp, current: Math.min(maxCap, c.hp.current + amount) },
+      }));
+      triggerFlash('heal');
+      toast(`+${amount} PG curados`, 'heal');
+    }
+  };
+
+  const performRest = (type) => {
+    update((c) => applyRest(c, type));
+    if (type === 'short') {
+      toast('Descanso corto completado: recursos y ranuras de pacto recuperados', 'gold');
+    } else {
+      triggerFlash('heal');
+      toast('Descanso largo completado: PG, Conjuros y Rasgos al máximo', 'heal');
+    }
+  };
+
+  const cycleSkill = (key) =>
+    update((c) => ({
+      ...c,
+      skills: { ...c.skills, [key]: ((c.skills?.[key] || 0) + 1) % 3 },
+    }));
+
+  const toggleInspiration = () =>
+    update((c) => ({ ...c, inspiration: !c.inspiration }));
+
+  const toggleSlot = (level, idx) =>
+    update((c) => {
+      const arr = [...(c.slots?.[level] || [])];
+      arr[idx] = !arr[idx];
+      return { ...c, slots: { ...c.slots, [level]: arr } };
+    });
+
+  const openAttackModal = (index = null) => {
+    if (index === null) {
+      setEditingIndex(null);
+      setForm({ name: '', bonus: 7, dmg: '1d6+4', type: 'Perforante' });
+    } else {
+      const atk = char.attacks[index];
+      setEditingIndex(index);
+      setForm({ name: atk.name, bonus: atk.bonus, dmg: atk.dmg, type: atk.type });
+    }
+    setModalOpen(true);
+  };
+
+  const saveAttack = (e) => {
+    e.preventDefault();
+    const name = form.name.trim();
+    if (!name) return;
+    const attack = {
+      name,
+      bonus: parseInt(form.bonus, 10) || 0,
+      dmg: form.dmg.trim() || '1d6',
+      type: form.type.trim() || '—',
+    };
+    update((c) => {
+      const list = [...(c.attacks || [])];
+      if (editingIndex === null) list.push(attack);
+      else list[editingIndex] = attack;
+      return { ...c, attacks: list };
+    });
+    setModalOpen(false);
+    setEditingIndex(null);
+    setForm({ name: '', bonus: 7, dmg: '1d6+4', type: 'Perforante' });
+    toast(
+      editingIndex === null ? `Ataque añadido: ${name}` : `Ataque actualizado: ${name}`,
+      'gold',
+    );
+  };
+
+  const deleteAttack = (index) => {
+    const removed = attacks[index];
+    update((c) => ({ ...c, attacks: c.attacks.filter((_, i) => i !== index) }));
+    toast(`Ataque eliminado: ${removed?.name || ''}`, 'danger', removed ? {
+      label: 'Deshacer',
+      onClick: () => update((c) => {
+        const list = [...(c.attacks || [])];
+        list.splice(index, 0, removed);
+        return { ...c, attacks: list };
+      }),
+    } : null);
+  };
+
+  const addItem = (e) => {
+    e.preventDefault();
+    const name = itemForm.name.trim();
+    if (!name) return;
+    const weight = Math.max(0, Number(itemForm.weight) || 0);
+    update((c) => ({ ...c, inventory: [...(c.inventory || []), { name, weight }] }));
+    setItemForm({ name: '', weight: 1 });
+    toast(`Objeto añadido: ${name}`, 'gold');
+  };
+
+  const removeItem = (index) => {
+    const removed = (char.inventory || [])[index];
+    update((c) => ({ ...c, inventory: c.inventory.filter((_, i) => i !== index) }));
+    if (removed) {
+      toast(`Objeto eliminado: ${removed.name}`, 'danger', {
+        label: 'Deshacer',
+        onClick: () => update((c) => {
+          const list = [...(c.inventory || [])];
+          list.splice(index, 0, removed);
+          return { ...c, inventory: list };
+        }),
+      });
+    }
+  };
+
+  const toggleEquip = (index) => {
+    const nextInv = (char.inventory || []).map((item, i) =>
+      i === index ? { ...item, equipped: !item.equipped } : item,
+    );
+    const autoAc = computeArmorAc({ ...char, inventory: nextInv });
+    update((c) => ({
+      ...c,
+      inventory: nextInv,
+      ac: autoAc !== null ? autoAc : c.ac,
+    }));
+    if (autoAc !== null && autoAc !== char.ac) {
+      toast(`CA actualizada a ${autoAc} según equipo`, 'gold');
+    }
+  };
+
+  const adjustTraitUses = (index, deltaUses) =>
+    update((c) => ({
+      ...c,
+      traits: (c.traits || []).map((t, i) => {
+        if (i !== index) return t;
+        const max = t.maxUses || 1;
+        const cur = t.uses ?? max;
+        return { ...t, uses: Math.max(0, Math.min(max, cur + deltaUses)) };
+      }),
+    }));
+
+  const enableTraitUses = (index) =>
+    update((c) => ({
+      ...c,
+      traits: (c.traits || []).map((t, i) =>
+        i === index ? { ...t, maxUses: 1, uses: 1, resetOn: 'long' } : t,
+      ),
+    }));
+
+  const attunedCount = (char.inventory || []).filter((item) => item.attuned).length;
+
+  const toggleAttune = (index) => {
+    const item = (char.inventory || [])[index];
+    if (!item) return;
+    if (!item.attuned && attunedCount >= 3) {
+      toast('Máximo 3 objetos sintonizados (regla D&D 5e)', 'danger');
+      return;
+    }
+    update((c) => ({
+      ...c,
+      inventory: c.inventory.map((it, i) =>
+        i === index ? { ...it, attuned: !it.attuned } : it,
+      ),
+    }));
+  };
+
+  const copySummary = async () => {
+    const text = formatCharacterSummary(char);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Resumen copiado al portapapeles', 'heal');
+    } catch {
+      toast('No se pudo copiar al portapapeles', 'danger');
+    }
+  };
+
+  const rollCustomFormula = (e) => {
+    e.preventDefault();
+    const res = parseAndRollFormula(formulaInput);
+    if (!res) {
+      toast('Fórmula inválida (ej. 2d6+4 o 1d20+1d4)', 'danger');
+      return;
+    }
+    addLog({ kind: 'normal', label: `Fórmula ${formulaInput}`, total: res.total, detail: res.detail });
+    toast(`${formulaInput}: ${res.total} (${res.detail})`, 'gold');
+  };
+
+  const setItemWeight = (index, value) =>
+    update((c) => ({
+      ...c,
+      inventory: c.inventory.map((item, i) =>
+        i === index ? { ...item, weight: Math.max(0, Number(value) || 0) } : item,
+      ),
+    }));
+
+  const toggleSaveProf = (key) =>
+    update((c) => ({
+      ...c,
+      savesProf: { ...c.savesProf, [key]: !c.savesProf?.[key] },
+    }));
+
+  const spendHitDie = () => {
+    if ((char.hitDiceSpent || 0) >= totalHitDice) {
+      toast('No quedan dados de golpe: descansa para recuperarlos', 'danger');
+      return;
+    }
+    const roll = rand(chosenDieSides);
+    const heal = Math.max(1, roll + mod(char.stats.con));
+    update((c) => ({
+      ...c,
+      hp: { ...c.hp, current: Math.min(c.hp.max, c.hp.current + heal) },
+      hitDiceSpent: (c.hitDiceSpent || 0) + 1,
+    }));
+    triggerFlash('heal');
+    toast(`Dado de golpe: +${heal} PG (d${chosenDieSides}: ${roll})`, 'heal');
+  };
+
+  const currentExp = getCharExp(char);
+  const currentLevelXp = xpForLevel(char.level);
+  const isMaxLevel = char.level >= MAX_LEVEL;
+  const canLevelUp = !isMaxLevel && currentExp >= nextLevelXp;
+  const xpProgress = isMaxLevel
+    ? 100
+    : Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(
+            ((currentExp - currentLevelXp) / Math.max(1, nextLevelXp - currentLevelXp)) * 100,
+          ),
+        ),
+      );
+
+  const nextLvl = char.level + 1;
+  const isAsiLevel = [4, 8, 12, 16, 19].includes(nextLvl);
+
+  const levelUp = () => {
+    if (isMaxLevel) {
+      toast('Nivel máximo alcanzado (20)', 'gold');
+      return;
+    }
+    if (currentExp < nextLevelXp) {
+      toast(
+        `Necesitas ${nextLevelXp.toLocaleString('es-ES')} PX para subir a nivel ${nextLvl}`,
+        'danger',
+      );
+      return;
+    }
+    setLevelUpForm({
+      hpMode: 'avg',
+      rolledDie: null,
+      asiMode: isAsiLevel ? '+2' : 'none',
+      attr1: 'fue',
+      attr2: 'con',
+      featId: FEATS[0].id,
+      multiclass: false,
+      multiClassName: 'Guerrero',
+    });
+    setLevelUpOpen(true);
+  };
+
+  const confirmLevelUp = (e) => {
+    e.preventDefault();
+    const multiDieMap = { Bárbaro: 12, Guerrero: 10, Paladín: 10, Explorador: 10, Mago: 6, Hechicero: 6 };
+    const activeDieSides = levelUpForm.multiclass
+      ? multiDieMap[levelUpForm.multiClassName] || 8
+      : hitDieSides;
+    const conMod = mod(char.stats.con);
+    const dieResult =
+      levelUpForm.hpMode === 'roll'
+        ? levelUpForm.rolledDie ?? rand(activeDieSides)
+        : Math.floor(activeDieSides / 2) + 1;
+    const hasToughAlready = (char.traits || []).some((t) => t.name.includes('Duro'));
+    const chosenFeat =
+      isAsiLevel && levelUpForm.asiMode === 'feat'
+        ? FEATS.find((ft) => ft.id === (levelUpForm.featId || FEATS[0].id)) || FEATS[0]
+        : null;
+    const toughBonus = chosenFeat?.id === 'duro' ? (char.level + 1) * 2 : hasToughAlready ? 2 : 0;
+    const gain = Math.max(1, dieResult + conMod) + toughBonus;
+
+    update((c) => {
+      let dice = c.hitDice || '';
+      const diePattern = new RegExp(`(\\d+)d${activeDieSides}\\b`);
+      if (diePattern.test(dice)) {
+        dice = dice.replace(diePattern, (m0, count) => `${Number(count) + 1}d${activeDieSides}`);
+      } else {
+        dice = dice ? `${dice} + 1d${activeDieSides}` : `1d${activeDieSides}`;
+      }
+      const updatedStats = { ...c.stats };
+      if (isAsiLevel && levelUpForm.asiMode === '+2') {
+        updatedStats[levelUpForm.attr1] = Math.min(20, updatedStats[levelUpForm.attr1] + 2);
+      } else if (isAsiLevel && levelUpForm.asiMode === '+1+1') {
+        updatedStats[levelUpForm.attr1] = Math.min(20, updatedStats[levelUpForm.attr1] + 1);
+        updatedStats[levelUpForm.attr2] = Math.min(20, updatedStats[levelUpForm.attr2] + 1);
+      }
+      const targetLevel = c.level + 1;
+      let updatedClassLine = c.classLine || '';
+      if (levelUpForm.multiclass) {
+        const mcRegex = new RegExp(`(${levelUpForm.multiClassName}\\s+)(\\d+)`);
+        if (mcRegex.test(updatedClassLine)) {
+          updatedClassLine = updatedClassLine.replace(mcRegex, (m0, p1, n) => `${p1}${Number(n) + 1}`);
+        } else {
+          updatedClassLine = `${updatedClassLine} / ${levelUpForm.multiClassName} 1`;
+        }
+      } else if (
+        typeof updatedClassLine === 'string' &&
+        updatedClassLine.endsWith(` ${c.level}`) &&
+        !updatedClassLine.includes('/')
+      ) {
+        updatedClassLine = `${updatedClassLine.slice(0, -String(c.level).length)}${targetLevel}`;
+      }
+      const nextTraits = chosenFeat
+        ? [
+            ...(c.traits || []),
+            {
+              name: `Dote: ${chosenFeat.name}`,
+              desc: chosenFeat.desc,
+              ...(chosenFeat.maxUses
+                ? { maxUses: chosenFeat.maxUses, uses: chosenFeat.maxUses, resetOn: chosenFeat.resetOn }
+                : {}),
+            },
+          ]
+        : c.traits;
+      return {
+        ...c,
+        level: targetLevel,
+        stats: updatedStats,
+        hp: { ...c.hp, max: c.hp.max + gain, current: c.hp.current + gain },
+        hitDice: dice,
+        classLine: updatedClassLine,
+        traits: nextTraits,
+        initBonus: chosenFeat?.id === 'alerta' ? (c.initBonus || 0) + 5 : c.initBonus,
+        slots: levelUpForm.multiclass ? c.slots : nextSlotsForLevel(c, targetLevel),
+        pactLevel: !levelUpForm.multiclass && c.pactLevel ? Math.min(5, Math.ceil(targetLevel / 2)) : c.pactLevel,
+        exp: getCharExp(c),
+        levelHistory: [
+          ...(c.levelHistory || []),
+          `Nv. ${targetLevel}: +${gain} PG${
+            chosenFeat
+              ? ` · Dote ${chosenFeat.name}`
+              : isAsiLevel && levelUpForm.asiMode !== 'none'
+                ? ` · Mejora ${levelUpForm.asiMode}`
+                : ''
+          }`,
+        ],
+      };
+    });
+    setLevelUpOpen(false);
+    toast(
+      chosenFeat
+        ? `¡Nivel ${nextLvl}! +${gain} PG máximos · Dote: ${chosenFeat.name}`
+        : `¡Nivel ${nextLvl}! +${gain} PG máximos`,
+      'heal',
+    );
+  };
+
+  const addClassResource = () => {
+    const preset = CLASS_RESOURCE_PRESETS.find((p) => p.name === resourcePreset) || CLASS_RESOURCE_PRESETS[0];
+    const max = preset.maxFn(char.level);
+    update((c) => ({
+      ...c,
+      resources: [...(c.resources || []), { name: preset.name, max, current: max, resetOn: preset.resetOn }],
+    }));
+    toast(`Recurso añadido: ${preset.name} (${max})`, 'gold');
+  };
+
+  const adjustResource = (idx, deltaRes) =>
+    update((c) => ({
+      ...c,
+      resources: (c.resources || []).map((r, i) =>
+        i === idx ? { ...r, current: Math.max(0, Math.min(r.max, r.current + deltaRes)) } : r,
+      ),
+    }));
+
+  const removeResource = (idx) =>
+    update((c) => ({ ...c, resources: (c.resources || []).filter((_, i) => i !== idx) }));
+
+  const addExp = (amount) => {
+    const nextExp = currentExp + amount;
+    update((c) => ({ ...c, exp: Math.max(0, getCharExp(c) + amount) }));
+    toast(`+${amount.toLocaleString('es-ES')} PX (Total: ${nextExp.toLocaleString('es-ES')})`, 'gold');
+  };
+
+  const setStat = (key, value) =>
+    update((c) => ({ ...c, stats: { ...c.stats, [key]: value } }));
+
+  const setHpField = (field, value) =>
+    update((c) => ({ ...c, hp: { ...c.hp, [field]: value } }));
+
+  const setCoin = (key, value) =>
+    update((c) => ({ ...c, coins: { ...c.coins, [key]: value } }));
+
+  const consolidateCoins = () => {
+    update((c) => {
+      const coins = { pc: 0, pp: 0, pe: 0, po: 0, ppt: 0, ...(c.coins || {}) };
+      const extraPp = Math.floor(coins.pc / 10);
+      coins.pc %= 10;
+      coins.pp += extraPp;
+      const extraPoFromPp = Math.floor(coins.pp / 10);
+      coins.pp %= 10;
+      const extraPoFromPe = Math.floor(coins.pe / 2);
+      coins.pe %= 2;
+      coins.po += extraPoFromPp + extraPoFromPe;
+      return { ...c, coins };
+    });
+    toast('Monedas consolidadas a piezas de oro', 'gold');
+  };
+
+  const handleSpendCoins = (e) => {
+    e.preventDefault();
+    const nextCoins = spendCoins(char.coins, spendForm.amount, spendForm.unit);
+    if (!nextCoins) {
+      toast('No tienes suficientes monedas para ese gasto', 'danger');
+      return;
+    }
+    update((c) => ({ ...c, coins: nextCoins }));
+    toast(`Gastado: ${spendForm.amount} ${spendForm.unit.toUpperCase()}`, 'gold');
+  };
+
+  const adjustItemUses = (index, deltaUses) =>
+    update((c) => ({
+      ...c,
+      inventory: (c.inventory || []).map((item, i) => {
+        if (i !== index) return item;
+        const max = item.maxUses || 1;
+        const cur = item.uses ?? max;
+        return { ...item, uses: Math.max(0, Math.min(max, cur + deltaUses)) };
+      }),
+    }));
+
+  const enableItemUses = (index) =>
+    update((c) => ({
+      ...c,
+      inventory: (c.inventory || []).map((item, i) =>
+        i === index ? { ...item, maxUses: 3, uses: 3 } : item,
+      ),
+    }));
+
+  const attacks = char.attacks || [];
+  const slotLevels = Object.keys(char.slots || {});
+  const castingMod = mod(char.stats[char.casting || 'car']);
+  const pactLevel = char.pactLevel;
+  const pactSlotKey = '3';
+
+  const tierLabel = (lvl) =>
+    pactLevel && lvl === pactSlotKey ? `Pacto (Nv. ${pactLevel})` : `Nivel ${lvl}`;
+
+
+  return (
+    <div className="min-h-screen bg-canvas text-text-primary antialiased">
+      {/* Header */}
+      <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
+        <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
+          <button onClick={() => navigate('/')} className="flex items-center gap-md min-w-0 text-left">
+            <div className="relative w-12 h-12 rounded-lg overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold">
+              <Icon name={char.icon || 'shield_person'} size={24} className="absolute" />
+              {char.portrait && (
+                <img
+                  src={char.portrait}
+                  alt={`Retrato de ${char.name}`}
+                  className="relative w-full h-full object-cover"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-sm flex-wrap">
+                <h1 className="epic-heading font-display text-headline-lg text-text-primary truncate">
+                  {char.name}
+                </h1>
+                <span className="px-sm py-xs rounded-full bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm tabular-data">
+                  Nivel {char.level}
+                </span>
+                {(char.conditions || []).map((cond) => (
+                  <span
+                    key={cond}
+                    className="px-sm py-0.5 rounded-full bg-semantic-warning/20 border border-semantic-warning text-semantic-warning text-label-sm font-semibold"
+                  >
+                    {cond}
+                  </span>
+                ))}
+              </div>
+              <p className="text-body-sm text-text-secondary truncate">
+                {char.classLine}
+                {char.alignment ? ` · ${char.alignment}` : ''}
+              </p>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-sm flex-wrap">
+            <div className="hidden sm:flex items-center gap-sm px-md py-xs rounded bg-surface-2 border-subtle">
+              <span className="text-label-sm text-text-secondary uppercase">Competencia</span>
+              <span className="text-label-lg text-accent-gold font-bold tabular-data">+{prof}</span>
+            </div>
+            <button
+              onClick={() => navigate('/combate')}
+              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-primary hover:border-accent-gold/50 text-label-lg transition-colors"
+            >
+              <Icon name="swords" size={16} className="text-accent-gold" />
+              <span className="hidden sm:inline">Combate</span>
+            </button>
+            <button
+              onClick={() => navigate(`/grimorio/${char.id}`)}
+              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-primary hover:border-accent-gold/50 text-label-lg transition-colors"
+            >
+              <Icon name="auto_stories" size={16} className="text-semantic-magic" />
+              <span className="hidden sm:inline">Grimorio</span>
+            </button>
+            <button
+              onClick={() => setRulesOpen(true)}
+              aria-label="Compendio de reglas 5e"
+              title="Compendio rápido D&D 5e"
+              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center transition-colors"
+            >
+              <Icon name="menu_book" size={18} />
+            </button>
+            <button
+              onClick={copySummary}
+              aria-label="Copiar resumen"
+              title="Copiar statblock al portapapeles"
+              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center transition-colors"
+            >
+              <Icon name="content_copy" size={18} />
+            </button>
+            <button
+              onClick={() => window.print()}
+              aria-label="Imprimir hoja"
+              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center transition-colors"
+            >
+              <Icon name="print" size={18} />
+            </button>
+            <button
+              onClick={() => setDeleteOpen(true)}
+              aria-label="Eliminar personaje"
+              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-semantic-danger hover:border-semantic-danger/50 flex items-center justify-center transition-colors"
+            >
+              <Icon name="delete" size={18} />
+            </button>
+            <button
+              onClick={() => performRest('short')}
+              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 text-text-primary border-subtle hover:bg-surface-hover hover:border-accent-gold/50 text-label-lg transition-colors"
+            >
+              <Icon name="hourglass_bottom" size={16} className="text-accent-gold" />
+              <span className="hidden sm:inline">Descanso Corto</span>
+            </button>
+            <button
+              onClick={() => performRest('long')}
+              className="inline-flex items-center gap-xs px-md py-sm rounded bg-accent-gold text-on-accent-gold font-semibold hover:brightness-110 text-label-lg transition-all"
+            >
+              <Icon name="bedtime" size={16} />
+              <span className="hidden sm:inline">Descanso Largo</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile tabs */}
+        <nav aria-label="Secciones de hoja" className="lg:hidden border-t border-outline/30 bg-surface-1/95">
+          <div className="grid grid-cols-4 gap-xs px-sm py-xs">
+            {[
+              ['atributos', 'Atributos'],
+              ['combate', 'Combate'],
+              ['magia', 'Magia'],
+              ['equipo', 'Equipo'],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setTab(key)}
+                className={`py-sm rounded text-label-sm font-semibold transition-colors ${
+                  tab === key
+                    ? 'bg-surface-2 text-accent-gold border border-accent-gold/40'
+                    : 'text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </nav>
+      </header>
+
+      <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter">
+        <div className="grid grid-cols-1 gap-lg lg:grid-cols-[320px_minmax(0,1fr)_340px] items-start">
+          {/* ============ LEFT: ATRIBUTOS / SALVACIONES / HABILIDADES ============ */}
+          <aside
+            className={`${tab === 'atributos' ? 'flex' : 'hidden'} lg:flex flex-col gap-md`}
+          >
+            <section className="bg-surface-1 border-subtle rounded-lg p-md">
+              <div className="flex items-center justify-between mb-sm">
+                <h2 className="epic-heading text-title-md text-accent-gold">Atributos</h2>
+                <span className="text-label-sm text-text-secondary">Clic para tirar</span>
+              </div>
+              <div className="grid grid-cols-3 gap-sm">
+                {ATTRS.map((a) => {
+                  const bonus = mod(char.stats[a.key]);
+                  const beneficial = bonus > 0;
+                  return (
+                    <div
+                      key={a.key}
+                      className="bg-surface-2 border-subtle rounded p-sm flex flex-col items-center text-center gap-xs"
+                    >
+                      <span className="epic-heading text-label-sm text-text-secondary">{a.label}</span>
+                      <button
+                        onClick={() => rollCheck(a.name, bonus)}
+                        className={`roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-1 font-bold text-stat-lg tabular-data border ${
+                          beneficial
+                            ? 'border-accent-gold/40 text-accent-gold'
+                            : 'border-outline/60 text-text-primary'
+                        }`}
+                      >
+                        <span>{signed(bonus)}</span>
+                        <Icon name="casino" size={13} className="opacity-80" />
+                      </button>
+                      <input
+                        type="number"
+                        aria-label={`Puntuación de ${a.name}`}
+                        value={char.stats[a.key]}
+                        min="1"
+                        max="30"
+                        onChange={(e) => setStat(a.key, parseInt(e.target.value, 10) || 10)}
+                        className="inline-editable w-12 text-center text-label-sm text-text-secondary tabular-data py-0 px-1"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="bg-surface-1 border-subtle rounded-lg p-md">
+              <div className="flex items-center justify-between mb-sm">
+                <h2 className="epic-heading text-title-md text-accent-gold">Tiradas de Salvación</h2>
+                <span className="text-label-sm text-text-secondary">Clic para tirar</span>
+              </div>
+              <div className="grid grid-cols-2 gap-xs">
+                {ATTRS.map((a) => {
+                  const proficient = !!char.savesProf?.[a.key];
+                  const total = saveTotal(char, a.key);
+                  return (
+                    <div
+                      key={a.key}
+                      className="flex items-center justify-between gap-xs px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm"
+                    >
+                      <button
+                        onClick={() => toggleSaveProf(a.key)}
+                        aria-label={`Competencia en salvación de ${a.name}`}
+                        aria-pressed={proficient}
+                        className="flex items-center gap-xs min-w-0 text-left hover:text-accent-gold"
+                      >
+                        <span
+                          className={`${proficient ? 'prof-proficient' : 'prof-none'} shrink-0`}
+                          aria-hidden="true"
+                        />
+                        <span className={`${proficient ? 'text-text-primary font-medium' : 'text-text-secondary'}`}>
+                          {a.name}
+                        </span>
+                      </button>
+                      <button
+                        onClick={() => rollCheck(`Salvación ${a.label}`, total)}
+                        className={`roll-pill inline-flex items-center gap-xs px-xs py-0.5 rounded-full tabular-data shrink-0 ${
+                          proficient ? 'text-accent-gold font-bold' : 'text-text-primary font-semibold'
+                        }`}
+                      >
+                        {signed(total)}
+                        <Icon name="casino" size={12} className="opacity-70" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="bg-surface-1 border-subtle rounded-lg p-md">
+              <div className="flex items-center justify-between mb-sm">
+                <h2 className="epic-heading text-title-md text-accent-gold">Habilidades (18)</h2>
+                <div
+                  className="flex items-center gap-sm"
+                  title="Vacío: Sin comp. | Relleno: Competente | Doble anillo: Pericia"
+                >
+                  <span className="prof-none inline-block" />
+                  <span className="prof-proficient inline-block" />
+                  <span className="prof-expertise inline-block" />
+                </div>
+              </div>
+              <div className="flex flex-col divide-y divide-outline/20 max-h-[430px] overflow-y-auto pr-xs">
+                {SKILLS.map((sk) => {
+                  const value = char.skills?.[sk.key] || 0;
+                  const total = skillTotal(char, sk);
+                  return (
+                    <div key={sk.key} className="py-1.5 flex items-center justify-between gap-sm">
+                      <div className="flex items-center gap-sm min-w-0">
+                        <button
+                          onClick={() => cycleSkill(sk.key)}
+                          aria-label={`Cambiar competencia de ${sk.name}`}
+                          className="p-1 rounded hover:bg-surface-hover shrink-0"
+                        >
+                          <span className={`${profClass(value)} block`} />
+                        </button>
+                        <span
+                          className={`text-body-sm truncate ${
+                            value > 0 ? 'text-text-primary font-medium' : 'text-text-secondary'
+                          }`}
+                        >
+                          {sk.name}
+                        </span>
+                        <span className="text-label-sm text-text-secondary shrink-0 uppercase">
+                          {sk.attr}
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => rollCheck(sk.name, total)}
+                        className={`roll-pill inline-flex items-center gap-xs px-sm py-0.5 rounded-full bg-surface-2 border text-label-sm font-semibold tabular-data shrink-0 ${
+                          value > 0
+                            ? 'border-accent-gold/40 text-accent-gold'
+                            : 'border-outline/40 text-text-primary'
+                        }`}
+                      >
+                        <span>{signed(total)}</span>
+                        <Icon name="casino" size={12} className="opacity-75" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </aside>
+
+          {/* ============ CENTER: VITALS / HP / ATTACKS / SPELLS ============ */}
+          <div className="flex flex-col gap-md">
+            <section
+              className={`${tab === 'combate' ? 'flex' : 'hidden'} lg:flex flex-col gap-md`}
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-sm">
+                <div
+                  title="Clase de Armadura: el resultado que debe igualar o superar un ataque para golpearte"
+                  className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col items-center justify-center"
+                >
+                  <div className="heraldic-shield bg-surface-2 border border-accent-gold/60 w-14 h-16 flex flex-col items-center justify-center">
+                    <span className="text-label-sm text-accent-gold uppercase tracking-wider leading-none">
+                      CA
+                    </span>
+                    <span className="font-stat text-stat-xl text-text-primary tabular-data leading-tight">
+                      {char.ac}
+                    </span>
+                  </div>
+                  <span className="text-label-sm text-text-secondary mt-xs">Armadura</span>
+                </div>
+
+                <button
+                  onClick={() => rollCheck('Iniciativa', desMod)}
+                  className="roll-pill bg-surface-1 border-subtle rounded-lg p-md flex flex-col items-center justify-center gap-xs"
+                >
+                  <span className="epic-heading text-label-sm text-text-secondary">Iniciativa</span>
+                  <div className="inline-flex items-center gap-xs text-accent-gold font-bold text-stat-xl tabular-data">
+                    <span>{signed(desMod)}</span>
+                    <Icon name="casino" size={18} />
+                  </div>
+                  <span className="text-label-sm text-text-secondary">Tirar d20</span>
+                </button>
+
+                <div
+                  title="Percepción Pasiva: tu atención automática sin tirar dados (10 + Percepción)"
+                  className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col items-center justify-center gap-xs"
+                >
+                  <span className="epic-heading text-label-sm text-text-secondary">Velocidad</span>
+                  <span className="font-stat text-stat-xl text-text-primary tabular-data">
+                    {effectiveSpeedMeters(char)} m
+                  </span>
+                  <span className="text-label-sm text-text-secondary">
+                    {(char.exhaustion || 0) >= 2 ? 'reducida (agot.)' : 'metros / turno'}
+                  </span>
+                </div>
+
+                <div
+                  title="Percepción Pasiva: tu atención automática sin tirar dados (10 + Percepción)"
+                  className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col items-center justify-center gap-xs"
+                >
+                  <span className="epic-heading text-label-sm text-text-secondary">Perc. Pasiva</span>
+                  <span className="font-stat text-stat-xl text-text-primary tabular-data">
+                    {passivePerception(char)}
+                  </span>
+                  <span className="text-label-sm text-text-secondary">SAB + Comp.</span>
+                </div>
+
+                <button
+                  onClick={toggleInspiration}
+                  aria-pressed={char.inspiration}
+                  className="col-span-2 sm:col-span-1 bg-surface-1 border-subtle rounded-lg p-md flex flex-col items-center justify-center gap-xs hover:bg-surface-hover transition-colors"
+                >
+                  <span className="epic-heading text-label-sm text-text-secondary">Inspiración</span>
+                  <Icon
+                    name="auto_awesome"
+                    size={28}
+                    fill={char.inspiration}
+                    className={char.inspiration ? 'text-semantic-magic' : 'text-text-muted'}
+                  />
+                  <span
+                    className={`text-label-sm font-semibold ${
+                      char.inspiration ? 'text-semantic-magic' : 'text-text-muted'
+                    }`}
+                  >
+                    {char.inspiration ? 'Activa' : 'Usada'}
+                  </span>
+                </button>
+              </div>
+
+              {/* HP card */}
+              <article
+                className={`bg-surface-1 border-ornate rounded-lg p-lg flex flex-col gap-md ${
+                  flash === 'damage' ? 'flash-damage' : flash === 'heal' ? 'flash-heal' : ''
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-md">
+                  <div className="flex items-center gap-md">
+                    <h2 className="epic-heading text-headline-lg text-accent-gold">Puntos de Golpe</h2>
+                    <span
+                      className={`px-sm py-xs rounded-full text-label-sm font-semibold tabular-data ${badge.cls}`}
+                    >
+                      {badge.label}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-md">
+                    <div className="flex items-baseline gap-xs">
+                      <input
+                        type="number"
+                        aria-label="HP Actual"
+                        value={char.hp.current}
+                        min="0"
+                        max={char.hp.max}
+                        onChange={(e) =>
+                          setHpField(
+                            'current',
+                            Math.max(0, Math.min(char.hp.max, parseInt(e.target.value, 10) || 0)),
+                          )
+                        }
+                        className="inline-editable w-16 text-right font-stat text-stat-xl text-text-primary tabular-data p-xs"
+                      />
+                      <span className="text-stat-lg text-text-secondary tabular-data">/</span>
+                      <span className="font-stat text-stat-lg text-text-secondary tabular-data">
+                        {char.hp.max}
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-center px-sm py-xs rounded bg-surface-2 border-subtle">
+                      <span className="text-label-sm text-text-secondary uppercase">Temp</span>
+                      <input
+                        type="number"
+                        aria-label="HP Temporal"
+                        value={char.hp.temp || 0}
+                        min="0"
+                        onChange={(e) =>
+                          setHpField('temp', Math.max(0, parseInt(e.target.value, 10) || 0))
+                        }
+                        className="inline-editable w-10 text-center text-body-md text-semantic-hp font-bold tabular-data p-0"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  className="w-full h-3.5 bg-surface-2 rounded-full overflow-hidden border-subtle"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax={char.hp.max}
+                  aria-valuenow={char.hp.current}
+                >
+                  <div
+                    className={`hp-bar-fill h-full rounded-full ${hpBarClass(char)}`}
+                    style={{ width: `${hpPct(char)}%` }}
+                  />
+                </div>
+
+                {char.hp.current === 0 && (
+                  <p className="text-label-sm text-semantic-danger bg-semantic-danger/10 border border-semantic-danger/40 rounded px-sm py-xs">
+                    <strong>0 PG (Inconsciente):</strong> Al inicio de tu turno tira 1d20 sin bonos.
+                    10+ es éxito (3 = estable), 9 o menos es fallo (3 = muerte). Un 20 te devuelve 1 PG.
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-sm pt-xs">
+                  <div className="flex items-center gap-sm">
+                    <input
+                      type="number"
+                      aria-label="Cantidad de daño o curación"
+                      value={delta}
+                      min="1"
+                      max="999"
+                      onChange={(e) => setDelta(e.target.value)}
+                      className="w-20 px-sm py-xs rounded bg-surface-2 border-subtle text-text-primary text-body-md text-center tabular-data focus:border-accent-gold focus:outline-none"
+                    />
+                    <button
+                      onClick={() => modifyHp('damage')}
+                      className="inline-flex items-center gap-xs px-md py-xs rounded bg-semantic-danger text-on-semantic-danger font-semibold text-label-lg hover:brightness-110 transition-all"
+                    >
+                      <Icon name="swords" size={16} />
+                      <span>Daño</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => modifyHp('damage', 0.5)}
+                      title="Mitad de daño (Resistencia)"
+                      className="px-sm py-xs rounded bg-surface-2 border border-semantic-danger/40 text-semantic-danger font-semibold text-label-sm hover:bg-semantic-danger/15"
+                    >
+                      ½
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => modifyHp('damage', 2)}
+                      title="Doble daño (Vulnerabilidad)"
+                      className="px-sm py-xs rounded bg-surface-2 border border-semantic-danger/40 text-semantic-danger font-semibold text-label-sm hover:bg-semantic-danger/15"
+                    >
+                      ×2
+                    </button>
+                    <button
+                      onClick={() => modifyHp('heal')}
+                      className="inline-flex items-center gap-xs px-md py-xs rounded bg-semantic-hp text-on-semantic-hp font-semibold text-label-lg hover:brightness-110 transition-all"
+                    >
+                      <Icon name="favorite" size={16} />
+                      <span>Curar</span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-md text-body-sm text-text-secondary">
+                    <span className="tabular-data">
+                      Dados de Golpe: <strong className="text-text-primary">{char.hitDice}</strong>
+                      {char.hitDiceSpent ? ` (${char.hitDiceSpent} ${char.hitDiceSpent === 1 ? 'gastado' : 'gastados'})` : ''}
+                    </span>
+                    {dieOptions.length > 1 ? (
+                      <select
+                        value={chosenDieSides}
+                        onChange={(e) => chooseDie(Number(e.target.value))}
+                        className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover"
+                      >
+                        {dieOptions.map((s) => (
+                          <option key={s} value={s}>
+                            d{s}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <button
+                        onClick={spendHitDie}
+                        className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover"
+                      >
+                        <Icon name="casino" size={13} />
+                        Gastar dado (d{hitDieSides})
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </article>
+
+              {/* Attacks */}
+              <article className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+                <div className="flex flex-wrap items-center justify-between gap-sm">
+                  <h2 className="epic-heading text-headline-lg text-accent-gold">
+                    Ataques y Trucos
+                  </h2>
+                  <div className="flex items-center gap-sm">
+                    <button
+                      onClick={() => openAttackModal()}
+                      className="inline-flex items-center gap-xs px-md py-xs rounded bg-surface-2 text-accent-gold border border-accent-gold/40 hover:bg-surface-hover text-label-lg transition-colors"
+                    >
+                      <Icon name="add" size={16} />
+                      <span>Añadir Ataque</span>
+                    </button>
+                  </div>
+                </div>
+
+                {attacks.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-outline/40 text-label-sm text-text-secondary uppercase">
+                          <th className="py-sm pr-sm font-semibold">Arma / Truco</th>
+                          <th className="py-sm px-sm font-semibold text-center">Impacto</th>
+                          <th className="py-sm px-sm font-semibold text-right">Daño</th>
+                          <th className="py-sm pl-sm font-semibold text-right">Tipo</th>
+                          <th className="py-sm pl-sm font-semibold text-right">Acciones</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline/20 text-body-md">
+                        {attacks.map((atk, index) => (
+                          <tr key={`${atk.name}-${index}`} className="hover:bg-surface-2/60 transition-colors">
+                            <td className="py-sm pr-sm font-medium text-text-primary">{atk.name}</td>
+                            <td className="py-sm px-sm text-center">
+                              <button
+                                onClick={() => rollCheck(atk.name, atk.bonus, 'attack', atk.dmg)}
+                                className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border border-accent-gold/45 text-accent-gold font-bold text-label-lg tabular-data"
+                              >
+                                <span>+{atk.bonus}</span>
+                                <Icon name="casino" size={14} />
+                              </button>
+                            </td>
+                            <td className="py-sm px-sm text-right">
+                              <button
+                                onClick={() => rollDamage(atk.name, atk.dmg)}
+                                className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border-subtle text-text-primary font-semibold text-label-lg tabular-data"
+                              >
+                                <span>{atk.dmg}</span>
+                                <Icon name="casino" size={13} className="opacity-70" />
+                              </button>
+                            </td>
+                            <td className="py-sm pl-sm text-right text-body-sm text-text-secondary">
+                              {atk.type}
+                            </td>
+                            <td className="py-sm pl-sm text-right">
+                              <div className="inline-flex items-center gap-xs">
+                                <button
+                                  onClick={() => openAttackModal(index)}
+                                  aria-label={`Editar ${atk.name}`}
+                                  className="w-7 h-7 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
+                                >
+                                  <Icon name="edit" size={14} />
+                                </button>
+                                <button
+                                  onClick={() => deleteAttack(index)}
+                                  aria-label={`Eliminar ${atk.name}`}
+                                  className="w-7 h-7 rounded bg-surface-2 border-subtle text-text-secondary hover:text-semantic-danger flex items-center justify-center"
+                                >
+                                  <Icon name="close" size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="border-2 border-dashed border-outline/60 rounded-lg p-xl text-center flex flex-col items-center gap-sm">
+                    <Icon name="swords" size={32} className="text-text-secondary" />
+                    <p className="text-body-md text-text-secondary">
+                      Sin ataques equipados — Añade tu primera arma o truco
+                    </p>
+                    <button
+                      onClick={() => openAttackModal()}
+                      className="mt-xs inline-flex items-center gap-xs px-md py-xs rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg"
+                    >
+                      Añadir Ataque
+                    </button>
+                  </div>
+                )}
+              </article>
+            </section>
+
+            {/* Spell slots */}
+            <section
+              className={`${tab === 'magia' ? 'flex' : 'hidden'} lg:flex bg-surface-1 border-subtle rounded-lg p-lg flex-col gap-md`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-sm">
+                <h2 className="epic-heading text-headline-lg text-accent-gold">Espacios de Conjuro</h2>
+                <div className="flex items-center gap-md text-body-sm">
+                  <span className="px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-text-secondary tabular-data">
+                    CD Salvación: <strong className="text-text-primary">{8 + prof + castingMod}</strong>
+                  </span>
+                  <button
+                    onClick={() => rollCheck('Ataque de Conjuro', prof + castingMod)}
+                    className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border border-semantic-magic/50 text-text-primary font-semibold tabular-data"
+                  >
+                    <span>Ataque {signed(prof + castingMod)}</span>
+                    <Icon name="casino" size={14} className="text-semantic-magic" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-sm text-body-sm">
+                <button
+                  onClick={() => navigate(`/grimorio/${char.id}`)}
+                  className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
+                >
+                  <Icon name="auto_stories" size={14} />
+                  Abrir Grimorio
+                </button>
+                {char.concentration && (
+                  <span className="inline-flex items-center gap-xs px-sm py-xs rounded bg-semantic-magic/10 border border-semantic-magic/40 text-text-primary text-label-sm">
+                    Concentración: <strong>{char.concentration}</strong>
+                  </span>
+                )}
+              </div>
+
+              {slotLevels.length ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-md">
+                  {slotLevels.map((lvl) => {
+                    const arr = char.slots[lvl];
+                    const available = arr.filter(Boolean).length;
+                    const isPactTier = pactLevel && lvl === pactSlotKey;
+                      return (
+                        <div
+                          key={lvl}
+                          className={`bg-surface-2 rounded p-md flex flex-col gap-sm border ${
+                            isPactTier ? 'border-semantic-magic/40' : 'border-subtle'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="epic-heading text-label-lg text-text-primary">
+                              {tierLabel(lvl)}
+                            </span>
+                            <span className="text-label-sm text-text-secondary tabular-data">
+                              {available} / {arr.length}
+                            </span>
+                          </div>
+                        <div className="flex items-center gap-sm">
+                          {arr.map((filled, idx) => (
+                            <button
+                              key={idx}
+                              onClick={() => toggleSlot(lvl, idx)}
+                              aria-label={`Ranura nivel ${lvl} #${idx + 1}${filled ? '' : ' (gastada)'}`}
+                              className={`w-6 h-6 border flex items-center justify-center transition-all hover:scale-110 hover:border-accent-gold ${
+                                isPactTier ? 'rounded-full' : 'rounded'
+                              } ${
+                                filled
+                                  ? 'border-semantic-magic bg-semantic-magic'
+                                  : 'border-outline/60 bg-surface-1'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-body-sm text-text-secondary">
+                  Este personaje no lanza conjuros.
+                </p>
+              )}
+            </section>
+          </div>
+
+          {/* ============ RIGHT: ECONOMÍA / INVENTARIO / RASGOS / NOTAS ============ */}
+          <aside
+            className={`${tab === 'equipo' ? 'flex' : 'hidden'} lg:flex flex-col gap-md`}
+          >
+            <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+              <h2 className="epic-heading text-title-md text-accent-gold">Progreso</h2>
+              <div className="flex items-center justify-between gap-sm text-body-sm">
+                <label htmlFor="xp-input" className="text-text-secondary">
+                  Experiencia (PX)
+                </label>
+                <input
+                  id="xp-input"
+                  type="number"
+                  min="0"
+                  value={currentExp}
+                  onChange={(e) =>
+                    update((c) => ({ ...c, exp: Math.max(0, parseInt(e.target.value, 10) || 0) }))
+                  }
+                  className="inline-editable w-28 text-right text-text-primary tabular-data p-xs"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <div className="h-2 w-full rounded-full bg-surface-2 overflow-hidden border border-outline/30">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      canLevelUp ? 'bg-semantic-hp' : 'bg-accent-gold'
+                    }`}
+                    style={{ width: `${xpProgress}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-label-sm text-text-muted tabular-data">
+                  <span>{currentExp.toLocaleString('es-ES')} PX</span>
+                  <span>
+                    {isMaxLevel
+                      ? 'Nivel máximo'
+                      : `Sig. nivel: ${nextLevelXp.toLocaleString('es-ES')} PX`}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 flex-wrap">
+                {[100, 250, 500, 1000].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => addExp(amt)}
+                    className="flex-1 min-w-[3.25rem] px-xs py-1 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/60 tabular-data transition-colors"
+                  >
+                    +{amt}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center justify-between gap-sm text-body-sm">
+                <span className="text-text-secondary">
+                  Nivel <strong className="text-text-primary tabular-data">{char.level}</strong>
+                </span>
+                <button
+                  onClick={levelUp}
+                  disabled={isMaxLevel}
+                  className={`inline-flex items-center gap-xs px-sm py-xs rounded text-label-sm font-semibold transition-colors ${
+                    isMaxLevel
+                      ? 'bg-surface-2 border border-outline/30 text-text-muted opacity-50 cursor-not-allowed'
+                      : canLevelUp
+                        ? 'bg-semantic-hp/15 border border-semantic-hp text-semantic-hp hover:bg-semantic-hp/25'
+                        : 'bg-surface-2 border border-outline/40 text-text-secondary hover:bg-surface-hover'
+                  }`}
+                >
+                  <Icon name="trending_up" size={14} />
+                  {isMaxLevel ? 'Nivel máximo' : 'Subir nivel'}
+                </button>
+              </div>
+              <div className="pt-xs border-t border-outline/30 flex items-center justify-between gap-sm text-body-sm">
+                <span className="text-text-secondary">Agotamiento ({char.exhaustion || 0}/6)</span>
+                <div className="flex items-center gap-1">
+                  {[1, 2, 3, 4, 5, 6].map((lvl) => {
+                    const active = (char.exhaustion || 0) >= lvl;
+                    return (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() =>
+                          update((c) => ({
+                            ...c,
+                            exhaustion: (c.exhaustion || 0) === lvl ? lvl - 1 : lvl,
+                          }))
+                        }
+                        aria-label={`Nivel de agotamiento ${lvl}`}
+                        className={`w-4 h-4 rounded-sm border transition-colors ${
+                          active
+                            ? lvl >= 5
+                              ? 'bg-semantic-danger border-semantic-danger'
+                              : lvl >= 3
+                                ? 'bg-semantic-warning border-semantic-warning'
+                                : 'bg-accent-gold border-accent-gold'
+                            : 'bg-surface-2 border-outline/40 hover:border-accent-gold/60'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1 text-body-sm">
+                <span className="text-label-sm text-text-secondary">Resistencias / Inmunidades</span>
+                <input
+                  type="text"
+                  value={char.defenses || ''}
+                  onChange={(e) => update((c) => ({ ...c, defenses: e.target.value }))}
+                  placeholder="Ej. Fuego (Res.), Veneno (Inm.)"
+                  className="inline-editable w-full text-label-sm text-text-primary px-xs py-1 rounded bg-surface-2 border-subtle"
+                />
+              </div>
+              <div className="pt-xs border-t border-outline/30 text-label-sm text-text-secondary flex flex-wrap gap-x-md gap-y-0.5 tabular-data">
+                <span>Salto largo: <strong className="text-text-primary">{jumpDistances(char).longJump} m</strong></span>
+                <span>Alto: <strong className="text-text-primary">{jumpDistances(char).highJump} m</strong></span>
+                <span>Empuje: <strong className="text-text-primary">{jumpDistances(char).pushDragKg} kg</strong></span>
+              </div>
+              {(char.levelHistory || []).length > 0 && (
+                <div className="pt-xs border-t border-outline/30 text-label-sm text-text-muted flex flex-col gap-0.5 max-h-20 overflow-y-auto">
+                  {(char.levelHistory || []).map((h, i) => (
+                    <span key={i}>{h}</span>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="bg-surface-1 border-subtle rounded-lg p-md">
+              <div className="flex items-center justify-between mb-sm">
+                <h2 className="epic-heading text-title-md text-accent-gold">Bolsa de Monedas</h2>
+                <button
+                  type="button"
+                  onClick={consolidateCoins}
+                  className="text-label-sm text-text-secondary hover:text-accent-gold transition-colors"
+                >
+                  Consolidar
+                </button>
+              </div>
+              <div className="grid grid-cols-5 gap-xs">
+                {COINS.map((coin) => (
+                  <div
+                    key={coin.key}
+                    className={`bg-surface-2 rounded p-xs flex flex-col items-center gap-xs ${
+                      coin.ornate ? 'border-ornate' : 'border-subtle'
+                    }`}
+                  >
+                    <span className={`w-4 h-4 rounded-full border inline-block ${coin.dot}`} />
+                    <span
+                      className={`text-label-sm ${
+                        coin.ornate ? 'text-accent-gold font-bold' : 'text-text-secondary'
+                      }`}
+                    >
+                      {coin.label}
+                    </span>
+                    <input
+                      type="number"
+                      aria-label={`Monedas ${coin.label}`}
+                      value={char.coins?.[coin.key] ?? 0}
+                      onChange={(e) =>
+                        setCoin(coin.key, Math.max(0, parseInt(e.target.value, 10) || 0))
+                      }
+                      className={`inline-editable w-full text-center text-body-sm tabular-data p-0 ${
+                        coin.ornate ? 'text-accent-gold font-bold' : 'text-text-primary'
+                      }`}
+                    />
+                  </div>
+                ))}
+              </div>
+              <form onSubmit={handleSpendCoins} className="flex items-center gap-xs mt-sm pt-sm border-t border-outline/20">
+                <input
+                  type="number"
+                  min="1"
+                  value={spendForm.amount}
+                  onChange={(e) => setSpendForm((f) => ({ ...f, amount: e.target.value }))}
+                  aria-label="Cantidad a gastar"
+                  className="w-16 px-xs py-1 rounded bg-surface-2 border-subtle text-label-sm text-text-primary tabular-data"
+                />
+                <select
+                  value={spendForm.unit}
+                  onChange={(e) => setSpendForm((f) => ({ ...f, unit: e.target.value }))}
+                  aria-label="Tipo de moneda"
+                  className="px-xs py-1 rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
+                >
+                  <option value="po">PO</option>
+                  <option value="pp">PP</option>
+                  <option value="pc">PC</option>
+                </select>
+                <button
+                  type="submit"
+                  className="flex-1 py-1 px-sm rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
+                >
+                  Gastar
+                </button>
+              </form>
+            </section>
+
+            <InventoryPanel
+              char={char}
+              weight={weight}
+              capacity={capacity}
+              attunedCount={attunedCount}
+              toggleEquip={toggleEquip}
+              toggleAttune={toggleAttune}
+              setItemWeight={setItemWeight}
+              removeItem={removeItem}
+              itemForm={itemForm}
+              setItemForm={setItemForm}
+              addItem={addItem}
+              toggleCoinWeight={() =>
+                update((c) => ({ ...c, trackCoinWeight: !c.trackCoinWeight }))
+              }
+              adjustItemUses={adjustItemUses}
+              enableItemUses={enableItemUses}
+            />
+
+            <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+              <h2 className="epic-heading text-title-md text-accent-gold">Recursos de Clase</h2>
+              <div className="flex items-center gap-xs">
+                <select
+                  value={resourcePreset}
+                  onChange={(e) => setResourcePreset(e.target.value)}
+                  aria-label="Seleccionar recurso de clase"
+                  className="flex-1 min-w-0 px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
+                >
+                  {CLASS_RESOURCE_PRESETS.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={addClassResource}
+                  className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold hover:brightness-110 shrink-0"
+                >
+                  Añadir
+                </button>
+              </div>
+              {(char.resources || []).length > 0 && (
+                <div className="flex flex-col gap-xs">
+                  {(char.resources || []).map((res, idx) => (
+                    <div
+                      key={`${res.name}-${idx}`}
+                      className="flex items-center justify-between gap-sm p-xs rounded bg-surface-2 border-subtle text-body-sm"
+                    >
+                      <span className="truncate text-text-primary font-medium">{res.name}</span>
+                      <div className="flex items-center gap-1 tabular-data shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => adjustResource(idx, -1)}
+                          className="w-5 h-5 rounded bg-surface-1 border-subtle text-text-primary"
+                        >
+                          −
+                        </button>
+                        <span className="px-1 font-bold text-accent-gold text-label-sm">
+                          {res.current}/{res.max}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => adjustResource(idx, 1)}
+                          className="w-5 h-5 rounded bg-surface-1 border-subtle text-text-primary"
+                        >
+                          +
+                        </button>
+                        <span className="text-label-sm text-text-muted">
+                          {res.resetOn === 'short' ? 'DC' : 'DL'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeResource(idx)}
+                          aria-label={`Quitar ${res.name}`}
+                          className="w-5 h-5 text-text-muted hover:text-semantic-danger"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <details open className="bg-surface-1 border-subtle rounded-lg p-md group">
+              <summary className="epic-heading text-title-md text-accent-gold cursor-pointer list-none flex items-center justify-between">
+                <span>Rasgos y Atributos</span>
+                <Icon
+                  name="expand_more"
+                  size={18}
+                  className="text-text-secondary group-open:rotate-180 transition-transform"
+                />
+              </summary>
+              <div className="mt-sm flex flex-col gap-sm text-body-sm text-text-secondary">
+                {(char.traits || []).map((trait, index) => (
+                  <div key={`${trait.name}-${index}`} className="p-sm rounded bg-surface-2 border-subtle">
+                    <div className="flex items-center justify-between gap-sm">
+                      <p className="text-text-primary font-semibold">{trait.name}</p>
+                      {trait.maxUses ? (
+                        <div className="flex items-center gap-1 text-label-sm tabular-data">
+                          <button
+                            type="button"
+                            onClick={() => adjustTraitUses(index, -1)}
+                            className="w-5 h-5 rounded bg-surface-1 border-subtle text-text-primary"
+                          >
+                            −
+                          </button>
+                          <span className="px-1 font-bold text-accent-gold">
+                            {trait.uses ?? trait.maxUses}/{trait.maxUses}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => adjustTraitUses(index, 1)}
+                            className="w-5 h-5 rounded bg-surface-1 border-subtle text-text-primary"
+                          >
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              update((c) => ({
+                                ...c,
+                                traits: (c.traits || []).map((t, i) =>
+                                  i === index
+                                    ? { ...t, resetOn: t.resetOn === 'short' ? 'long' : 'short' }
+                                    : t,
+                                ),
+                              }))
+                            }
+                            title="Alternar recuperación (Descanso Corto / Largo)"
+                            className="px-1.5 py-0.5 rounded bg-surface-1 border-subtle text-text-muted hover:text-accent-gold"
+                          >
+                            {trait.resetOn === 'short' ? 'DC' : 'DL'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => enableTraitUses(index)}
+                          className="text-label-sm text-text-muted hover:text-accent-gold"
+                        >
+                          + Usos
+                        </button>
+                      )}
+                    </div>
+                    <p className="mt-xs">{trait.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </details>
+
+            <details className="bg-surface-1 border-subtle rounded-lg p-md group">
+              <summary className="epic-heading text-title-md text-accent-gold cursor-pointer list-none flex items-center justify-between">
+                <span>Notas de Campaña</span>
+                <Icon
+                  name="expand_more"
+                  size={18}
+                  className="text-text-secondary group-open:rotate-180 transition-transform"
+                />
+              </summary>
+              <div className="mt-sm">
+                <textarea
+                  aria-label="Notas de campaña"
+                  rows="4"
+                  value={char.notes || ''}
+                  onChange={(e) => update((c) => ({ ...c, notes: e.target.value }))}
+                  className="inline-editable w-full text-body-sm text-text-secondary p-sm rounded bg-surface-2 border-subtle focus:border-accent-gold"
+                />
+              </div>
+            </details>
+
+            <details className="bg-surface-1 border-subtle rounded-lg p-md group">
+              <summary className="epic-heading text-title-md text-accent-gold cursor-pointer list-none flex items-center justify-between">
+                <span>Idiomas, Sentidos y Herramientas</span>
+                <Icon
+                  name="expand_more"
+                  size={18}
+                  className="text-text-secondary group-open:rotate-180 transition-transform"
+                />
+              </summary>
+              <div className="mt-sm">
+                <textarea
+                  aria-label="Idiomas, sentidos y herramientas"
+                  rows="2"
+                  value={char.languages || ''}
+                  onChange={(e) => update((c) => ({ ...c, languages: e.target.value }))}
+                  placeholder="Ej. Común, Élfico · Visión en la oscuridad 18 m · Herramientas de ladrón"
+                  className="inline-editable w-full text-body-sm text-text-secondary p-sm rounded bg-surface-2 border-subtle focus:border-accent-gold"
+                />
+              </div>
+            </details>
+
+            <details className="bg-surface-1 border-subtle rounded-lg p-md group">
+              <summary className="epic-heading text-title-md text-accent-gold cursor-pointer list-none flex items-center justify-between">
+                <span>Familiar / Montura</span>
+                <Icon
+                  name="expand_more"
+                  size={18}
+                  className="text-text-secondary group-open:rotate-180 transition-transform"
+                />
+              </summary>
+              <div className="mt-sm flex flex-col gap-xs text-body-sm">
+                <input
+                  type="text"
+                  placeholder="Nombre (ej. Búho familiar)"
+                  value={char.companion?.name || ''}
+                  onChange={(e) =>
+                    update((c) => ({
+                      ...c,
+                      companion: { ac: 11, hp: 1, maxHp: 1, ...(c.companion || {}), name: e.target.value },
+                    }))
+                  }
+                  className="px-sm py-xs rounded bg-surface-2 border-subtle text-text-primary"
+                />
+                <div className="grid grid-cols-3 gap-xs">
+                  <label className="flex flex-col gap-0.5">
+                    <span className="text-label-sm text-text-secondary">CA</span>
+                    <input
+                      type="number"
+                      value={char.companion?.ac ?? 11}
+                      onChange={(e) =>
+                        update((c) => ({
+                          ...c,
+                          companion: { name: 'Familiar', hp: 1, maxHp: 1, ...(c.companion || {}), ac: Number(e.target.value) || 10 },
+                        }))
+                      }
+                      className="px-xs py-xs rounded bg-surface-2 border-subtle text-text-primary tabular-data"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5">
+                    <span className="text-label-sm text-text-secondary">PG</span>
+                    <input
+                      type="number"
+                      value={char.companion?.hp ?? 1}
+                      onChange={(e) =>
+                        update((c) => ({
+                          ...c,
+                          companion: { name: 'Familiar', ac: 11, maxHp: 1, ...(c.companion || {}), hp: Math.max(0, Number(e.target.value) || 0) },
+                        }))
+                      }
+                      className="px-xs py-xs rounded bg-surface-2 border-subtle text-text-primary tabular-data"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-0.5">
+                    <span className="text-label-sm text-text-secondary">PG Máx</span>
+                    <input
+                      type="number"
+                      min="1"
+                      value={char.companion?.maxHp ?? 1}
+                      onChange={(e) =>
+                        update((c) => ({
+                          ...c,
+                          companion: { name: 'Familiar', ac: 11, hp: 1, ...(c.companion || {}), maxHp: Math.max(1, Number(e.target.value) || 1) },
+                        }))
+                      }
+                      className="px-xs py-xs rounded bg-surface-2 border-subtle text-text-primary tabular-data"
+                    />
+                  </label>
+                </div>
+              </div>
+            </details>
+          </aside>
+        </div>
+      </main>
+
+      <DiceTray
+        trayOpen={trayOpen}
+        setTrayOpen={setTrayOpen}
+        rollMode={rollMode}
+        setRollMode={setRollMode}
+        rollDie={rollDie}
+        formulaInput={formulaInput}
+        setFormulaInput={setFormulaInput}
+        rollCustomFormula={rollCustomFormula}
+        log={log}
+        clearLog={() => setLog([])}
+      />
+
+      {/* Attack modal */}
+      {modalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-title"
+          onClick={() => setModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center p-lg bg-canvas/80 backdrop-blur-md"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[32rem] shadow-2xl flex flex-col gap-md"
+          >
+            <div className="flex items-center justify-between border-b border-outline/40 pb-sm">
+              <h3 id="modal-title" className="epic-heading text-headline-lg text-accent-gold">
+                {editingIndex === null ? 'Nuevo Ataque' : 'Editar Ataque'}
+              </h3>
+              <button
+                onClick={() => setModalOpen(false)}
+                aria-label="Cerrar modal"
+                className="p-xs rounded text-text-secondary hover:text-accent-gold"
+              >
+                <Icon name="close" size={20} />
+              </button>
+            </div>
+            <form onSubmit={saveAttack} className="flex flex-col gap-md">
+              <div className="flex flex-col gap-xs">
+                <label htmlFor="atk-name" className="text-label-lg text-text-secondary">
+                  Nombre del Arma o Truco
+                </label>
+                <input
+                  id="atk-name"
+                  type="text"
+                  required
+                  placeholder="Ej. Daga Plateada"
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  className="px-md py-sm rounded bg-surface-2 border-subtle text-text-primary focus:border-accent-gold focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-md">
+                <div className="flex flex-col gap-xs">
+                  <label htmlFor="atk-bonus" className="text-label-lg text-text-secondary">
+                    Bonificador Impacto
+                  </label>
+                  <input
+                    id="atk-bonus"
+                    type="number"
+                    required
+                    value={form.bonus}
+                    onChange={(e) => setForm({ ...form, bonus: e.target.value })}
+                    className="px-md py-sm rounded bg-surface-2 border-subtle text-text-primary tabular-data focus:border-accent-gold focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-xs">
+                  <label htmlFor="atk-dmg" className="text-label-lg text-text-secondary">
+                    Dados de Daño
+                  </label>
+                  <input
+                    id="atk-dmg"
+                    type="text"
+                    required
+                    value={form.dmg}
+                    onChange={(e) => setForm({ ...form, dmg: e.target.value })}
+                    className="px-md py-sm rounded bg-surface-2 border-subtle text-text-primary tabular-data focus:border-accent-gold focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div className="flex flex-col gap-xs">
+                <label htmlFor="atk-type" className="text-label-lg text-text-secondary">
+                  Tipo de Daño
+                </label>
+                <input
+                  id="atk-type"
+                  type="text"
+                  required
+                  value={form.type}
+                  onChange={(e) => setForm({ ...form, type: e.target.value })}
+                  className="px-md py-sm rounded bg-surface-2 border-subtle text-text-primary focus:border-accent-gold focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-sm pt-sm border-t border-outline/40">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-md py-sm rounded bg-surface-2 text-text-secondary hover:text-text-primary text-label-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-lg py-sm rounded bg-accent-gold text-on-accent-gold font-semibold hover:brightness-110 text-label-lg"
+                >
+                  {editingIndex === null ? 'Guardar Ataque' : 'Guardar Cambios'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <LevelUpModal
+        open={levelUpOpen}
+        onClose={() => setLevelUpOpen(false)}
+        onConfirm={confirmLevelUp}
+        char={char}
+        nextLvl={nextLvl}
+        isAsiLevel={isAsiLevel}
+        hitDieSides={hitDieSides}
+        form={levelUpForm}
+        setForm={setLevelUpForm}
+        rand={rand}
+      />
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title={`¿Eliminar a ${char.name}?`}
+        message="La ficha y todo su progreso se borrarán de este dispositivo. Esta acción no se puede deshacer."
+        confirmLabel="Eliminar Ficha"
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteOpen(false)}
+      />
+
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+    </div>
+  );
+}

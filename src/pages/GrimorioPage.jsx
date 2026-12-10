@@ -1,0 +1,721 @@
+import { useEffect, useRef, useState } from 'react';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import Icon from '../components/Icon';
+import { useGame } from '../context/GameContext';
+import { SPELLS } from '../data/dndData';
+import { spellStats, signed, CASTING_LABEL, mod } from '../utils/character';
+import arcaneParchment from '../assets/art/arcane-parchment.jpg';
+
+const levelLabel = (level) => (level === 0 ? 'Truco' : `Nivel ${level}`);
+
+// Los espacios de Pacto se guardan bajo la clave '3' y su nivel lo define char.pactLevel.
+const PACT_SLOT_KEY = '3';
+const CUSTOM_SPELLS_KEY = 'dd5e-custom-spells-v1';
+
+const loadCustomSpells = () => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CUSTOM_SPELLS_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+function SpellDetails({ spell, onCast, onRitual, showCast = true, availableLevels = [] }) {
+  const [castLevel, setCastLevel] = useState(spell.level);
+
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-sm text-body-sm">
+        {[
+          ['Tiempo de Lanzamiento', spell.time],
+          ['Alcance', spell.range],
+          ['Componentes', spell.comp],
+          ['Duración', spell.dur],
+        ].map(([label, value]) => (
+          <div key={label} className="p-sm rounded bg-surface-2 border-subtle">
+            <span className="text-label-sm text-text-secondary block">{label}</span>
+            <span className="text-text-primary font-medium">{value}</span>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-body-md text-text-secondary leading-relaxed">{spell.desc}</p>
+
+      <div className="p-md rounded bg-surface-2 border-subtle text-body-sm">
+        <span className="epic-heading text-label-sm text-accent-gold block mb-xs">
+          A Niveles Superiores
+        </span>
+        <span className="text-text-secondary">{spell.upcast}</span>
+      </div>
+
+      {showCast && spell.level > 0 && availableLevels.length > 1 && (
+        <div className="flex items-center justify-between gap-sm flex-wrap">
+          <span className="text-label-sm text-text-secondary">Nivel de ranura</span>
+          <div className="flex items-center gap-1 flex-wrap">
+            {availableLevels.map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() => setCastLevel(lvl)}
+                className={`px-sm py-0.5 rounded text-label-sm font-semibold tabular-data ${
+                  castLevel === lvl
+                    ? 'bg-semantic-magic text-on-semantic-magic'
+                    : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Nv. {lvl}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showCast && (
+        <div className="flex flex-col gap-xs">
+          <button
+            onClick={() => onCast(castLevel)}
+            className="w-full py-sm rounded bg-semantic-magic text-on-semantic-magic font-semibold text-label-lg hover:brightness-110"
+          >
+            {spell.level > 0 && castLevel > spell.level
+              ? `Lanzar Conjuro (Nivel ${castLevel})`
+              : 'Lanzar Conjuro'}
+          </button>
+          {spell.ritual && onRitual && (
+            <button
+              type="button"
+              onClick={onRitual}
+              className="w-full py-xs rounded bg-surface-2 border border-accent-gold/50 text-accent-gold font-semibold text-label-sm hover:bg-surface-hover"
+            >
+              Lanzar como Ritual (+10 min, sin ranura)
+            </button>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+export default function GrimorioPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { characters, updateCharacter, toast } = useGame();
+  const [filter, setFilter] = useState('all');
+  const [schoolFilter, setSchoolFilter] = useState('all');
+  const [concOnly, setConcOnly] = useState(false);
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState(2);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [customSpells, setCustomSpells] = useState(loadCustomSpells);
+  const [homebrewOpen, setHomebrewOpen] = useState(false);
+  const [homebrewForm, setHomebrewForm] = useState({
+    name: '',
+    level: 1,
+    school: 'Evocación',
+    time: '1 acción',
+    range: '60 ft',
+    comp: 'V, S',
+    dur: 'Instantáneo',
+    conc: false,
+    ritual: false,
+    desc: '',
+    upcast: 'Sin mejora adicional.',
+  });
+  const searchRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_SPELLS_KEY, JSON.stringify(customSpells));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [customSpells]);
+
+  const char = characters.find((c) => c.id === id);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape' && detailOpen) setDetailOpen(false);
+      if (
+        e.key === '/' &&
+        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+      ) {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [detailOpen]);
+
+  if (!char) return <Navigate to="/" replace />;
+
+  const { dc, attack } = spellStats(char);
+  const preparedIds = char.preparedSpells || [];
+  const isHalfCaster =
+    (char.classLine || '').includes('Paladín') || (char.classLine || '').includes('Explorador');
+  const suggestedPreparedMax = Math.max(
+    1,
+    Math.floor(char.level / (isHalfCaster ? 2 : 1)) + mod(char.stats[char.casting || 'car']),
+  );
+
+  const togglePrepared = (spellId) =>
+    updateCharacter(char.id, (c) => {
+      const current = c.preparedSpells || [];
+      const has = current.includes(spellId);
+      return {
+        ...c,
+        preparedSpells: has ? current.filter((x) => x !== spellId) : [...current, spellId],
+      };
+    });
+
+  const allSpells = [...SPELLS, ...customSpells];
+  const schools = [...new Set(allSpells.map((s) => s.school))].sort((a, b) => a.localeCompare(b, 'es'));
+
+  const spells = allSpells.filter(
+    (s) =>
+      (filter === 'all' ||
+        (filter === 'prepared' ? preparedIds.includes(s.id) : String(s.level) === filter)) &&
+      (schoolFilter === 'all' || s.school === schoolFilter) &&
+      (!concOnly || s.conc) &&
+      s.name.toLowerCase().includes(query.trim().toLowerCase()),
+  );
+
+  const selected = allSpells.find((s) => s.id === selectedId) || allSpells[0];
+  const spellLevels = [...new Set(allSpells.map((s) => s.level))].sort((a, b) => a - b);
+
+  const addHomebrewSpell = (e) => {
+    e.preventDefault();
+    const name = homebrewForm.name.trim();
+    if (!name) return;
+    const spell = {
+      ...homebrewForm,
+      id: `custom-${Date.now()}`,
+      name,
+      level: Number(homebrewForm.level) || 0,
+      custom: true,
+    };
+    setCustomSpells((prev) => [...prev, spell]);
+    setSelectedId(spell.id);
+    setHomebrewOpen(false);
+    setHomebrewForm({
+      name: '',
+      level: 1,
+      school: 'Evocación',
+      time: '1 acción',
+      range: '60 ft',
+      comp: 'V, S',
+      dur: 'Instantáneo',
+      conc: false,
+      desc: '',
+      upcast: 'Sin mejora adicional.',
+    });
+    toast(`Conjuro creado: ${name}`, 'magic');
+  };
+
+  const deleteCustomSpell = (spellId) => {
+    setCustomSpells((prev) => prev.filter((s) => s.id !== spellId));
+    toast('Conjuro personalizado eliminado', 'danger');
+  };
+
+  const spendSlot = (slotKey, idx) =>
+    updateCharacter(char.id, (c) => {
+      const next = [...c.slots[slotKey]];
+      next[idx] = false;
+      return { ...c, slots: { ...c.slots, [slotKey]: next } };
+    });
+
+  const setConcentration = (spell) => {
+    if (spell.conc) {
+      updateCharacter(char.id, (c) => ({ ...c, concentration: spell.name }));
+    }
+  };
+
+  const castRitual = (spell) => {
+    setConcentration(spell);
+    toast(`Ritual lanzado: ${spell.name} (+10 min, sin gastar ranura)`, 'gold');
+  };
+
+  const castSpell = (spell, targetLevel = spell.level) => {
+    if (spell.level === 0) {
+      setConcentration(spell);
+      toast(`Truco lanzado: ${spell.name}`, 'magic');
+      return;
+    }
+    const desired = Math.max(spell.level, Number(targetLevel) || spell.level);
+    const ownSlots = char.slots?.[desired] || [];
+    const ownIdx = ownSlots.findIndex(Boolean);
+    if (ownIdx !== -1 && !(isPact && String(desired) === PACT_SLOT_KEY)) {
+      spendSlot(desired, ownIdx);
+      setConcentration(spell);
+      toast(`Conjuro lanzado: ${spell.name} (ranura nivel ${desired})`, 'magic');
+      return;
+    }
+    if (char.pactLevel && desired <= char.pactLevel) {
+      const pact = char.slots?.[PACT_SLOT_KEY] || [];
+      const pactIdx = pact.findIndex(Boolean);
+      if (pactIdx !== -1) {
+        spendSlot(PACT_SLOT_KEY, pactIdx);
+        setConcentration(spell);
+        toast(`Conjuro lanzado: ${spell.name} (ranura de Pacto)`, 'magic');
+        return;
+      }
+    }
+    toast(`Sin ranuras de nivel ${desired} disponibles`, 'danger');
+  };
+
+  const openDetail = (spell) => {
+    setSelectedId(spell.id);
+    setDetailOpen(true);
+  };
+
+  const pactSlotKey = '3';
+  const isPact = Boolean(char.pactLevel);
+  const tierLabel = (lvl) =>
+    isPact && lvl === pactSlotKey ? `Pacto (Nv. ${char.pactLevel})` : `Nivel ${lvl}`;
+  const slotSummary = Object.keys(char.slots || {}).map((lvl) => {
+    const arr = char.slots[lvl];
+    const isPactTier = isPact && lvl === pactSlotKey;
+    return {
+      lvl,
+      label: tierLabel(lvl),
+      sub: isPactTier ? 'Recupera en Descanso Corto' : 'Recupera en Descanso Largo',
+      available: arr.filter(Boolean).length,
+      total: arr.length,
+      pact: isPactTier,
+    };
+  });
+
+  return (
+    <div className="relative min-h-screen bg-canvas text-text-primary antialiased">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 opacity-[0.12]"
+        style={{
+          backgroundImage: `url(${arcaneParchment})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }}
+      />
+      <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
+        <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
+          <button onClick={() => navigate(`/hoja/${char.id}`)} className="flex items-center gap-md text-left min-w-0">
+            <div className="relative w-11 h-11 rounded-lg overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold">
+              <Icon name={char.icon || 'shield_person'} size={22} className="absolute" />
+              {char.portrait && (
+                <img
+                  src={char.portrait}
+                  alt={`Retrato de ${char.name}`}
+                  className="relative w-full h-full object-cover"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
+              )}
+            </div>
+            <div className="min-w-0">
+              <h1 className="epic-heading font-display text-headline-lg text-text-primary truncate">
+                Grimorio de {char.name}
+              </h1>
+              <p className="text-body-sm text-text-secondary truncate">
+                {char.classLine} · Aptitud Mágica: {CASTING_LABEL[char.casting || 'car']}
+              </p>
+            </div>
+          </button>
+
+          <div className="flex flex-wrap items-center gap-md">
+            <div className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm">
+              <span className="text-label-sm text-text-secondary uppercase">CD Salvación</span>
+              <span className="font-stat text-stat-lg text-text-primary tabular-data">{dc}</span>
+            </div>
+            <div className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm">
+              <span className="text-label-sm text-text-secondary uppercase">Ataque Mágico</span>
+              <span className="font-stat text-stat-lg text-accent-gold tabular-data">{signed(attack)}</span>
+            </div>
+            {char.concentration ? (
+              <button
+                onClick={() => updateCharacter(char.id, (c) => ({ ...c, concentration: null }))}
+                title="Terminar concentración"
+                className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm hover:bg-surface-hover"
+              >
+                <Icon name="flare" size={16} className="text-semantic-magic" />
+                <span className="text-label-sm text-text-primary font-semibold">
+                  Concentración: {char.concentration}
+                </span>
+                <Icon name="close" size={14} className="text-text-secondary" />
+              </button>
+            ) : (
+              <span className="px-md py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-secondary">
+                Sin concentración
+              </span>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="relative z-10 max-w-[1440px] mx-auto px-lg py-lg flex flex-col gap-lg page-enter">
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-md">
+          {slotSummary.map((slot) => (
+            <div
+              key={slot.lvl}
+              className={`bg-surface-1 rounded-lg p-md flex items-center justify-between ${
+                slot.pact ? 'border border-semantic-magic/50' : 'border-subtle'
+              }`}
+            >
+              <div>
+                <span className="epic-heading text-title-md text-text-primary block">{slot.label}</span>
+                <span className="text-label-sm text-text-secondary">{slot.sub}</span>
+              </div>
+              <span
+                className={`font-stat text-stat-lg tabular-data ${
+                  slot.pact ? 'text-text-primary' : 'text-accent-gold'
+                }`}
+              >
+                {slot.available} / {slot.total}
+              </span>
+            </div>
+          ))}
+          {slotSummary.length === 0 && (
+            <div className="md:col-span-3 bg-surface-1 border-subtle rounded-lg p-md text-body-sm text-text-secondary">
+              Este personaje no dispone de espacios de conjuro.
+            </div>
+          )}
+        </section>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
+          <section className="lg:col-span-7 bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+            <div className="flex flex-wrap items-center justify-between gap-sm">
+              <div className="flex items-center gap-xs flex-wrap">
+                {[
+                  ['all', 'Todos'],
+                  ['prepared', `Preparados (${preparedIds.length}/${suggestedPreparedMax})`],
+                  ...spellLevels.map((lvl) => [String(lvl), lvl === 0 ? 'Trucos' : `Nivel ${lvl}`]),
+                ].map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => setFilter(key)}
+                    className={`px-md py-xs rounded-full text-label-sm ${
+                      filter === key
+                        ? 'bg-accent-gold text-on-accent-gold font-semibold'
+                        : 'bg-surface-2 text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-xs flex-wrap">
+                <select
+                  value={schoolFilter}
+                  onChange={(e) => setSchoolFilter(e.target.value)}
+                  aria-label="Filtrar por escuela"
+                  className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary focus:border-accent-gold focus:outline-none"
+                >
+                  <option value="all">Todas las escuelas</option>
+                  {schools.map((sch) => (
+                    <option key={sch} value={sch}>
+                      {sch}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setConcOnly((v) => !v)}
+                  className={`px-sm py-xs rounded text-label-sm font-semibold border ${
+                    concOnly
+                      ? 'bg-semantic-magic/20 border-semantic-magic text-semantic-magic'
+                      : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  Concentración
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHomebrewOpen(true)}
+                  className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
+                >
+                  <Icon name="add" size={14} />
+                  Nuevo
+                </button>
+              </div>
+              <input
+                ref={searchRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar conjuro... (/)"
+                aria-label="Buscar conjuro"
+                className="px-md py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col divide-y divide-outline/20">
+              {spells.map((spell) => (
+                <div
+                  key={spell.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => openDetail(spell)}
+                  onKeyDown={(e) => e.key === 'Enter' && openDetail(spell)}
+                  className={`py-md px-sm flex items-center justify-between gap-md cursor-pointer hover:bg-surface-2 rounded transition-colors ${
+                    selected.id === spell.id ? 'bg-surface-2 border-l-2 border-accent-gold' : ''
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-sm">
+                      <span className="font-semibold text-text-primary text-body-md truncate">
+                        {spell.name}
+                      </span>
+                      {spell.conc && (
+                        <span className="px-xs py-0.5 rounded bg-semantic-magic text-on-semantic-magic text-label-sm font-bold">
+                          C
+                        </span>
+                      )}
+                      {spell.ritual && (
+                        <span className="px-xs py-0.5 rounded bg-accent-gold/20 border border-accent-gold/50 text-accent-gold text-label-sm font-bold">
+                          R
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-label-sm text-text-secondary">
+                      {levelLabel(spell.level)} · {spell.school} · {spell.time}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-xs shrink-0">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        togglePrepared(spell.id);
+                      }}
+                      aria-label={
+                        preparedIds.includes(spell.id)
+                          ? `Quitar ${spell.name} de preparados`
+                          : `Preparar ${spell.name}`
+                      }
+                      className={`w-8 h-8 rounded flex items-center justify-center border transition-colors ${
+                        preparedIds.includes(spell.id)
+                          ? 'bg-accent-gold/15 border-accent-gold text-accent-gold'
+                          : 'bg-surface-2 border-subtle text-text-muted hover:text-accent-gold'
+                      }`}
+                    >
+                      <Icon name={preparedIds.includes(spell.id) ? 'star' : 'star_border'} size={16} />
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        castSpell(spell);
+                      }}
+                      className="px-md py-xs rounded bg-surface-1 border border-accent-gold/40 text-accent-gold hover:bg-surface-hover text-label-sm font-semibold shrink-0"
+                    >
+                      Lanzar
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {spells.length === 0 && (
+                <p className="text-body-sm text-text-secondary py-md">Sin conjuros que coincidan.</p>
+              )}
+            </div>
+          </section>
+
+          <aside className="hidden lg:flex lg:col-span-5 bg-surface-1 border-ornate rounded-lg p-lg flex-col gap-md sticky top-24">
+            <div className="flex items-start justify-between gap-sm border-b border-outline/40 pb-md">
+              <div>
+                <span className="text-label-sm text-accent-gold uppercase tracking-wider">
+                  {levelLabel(selected.level)} · {selected.school}
+                </span>
+                <h2 className="epic-heading text-headline-lg text-text-primary mt-xs">
+                  {selected.name}
+                </h2>
+              </div>
+              {selected.custom && (
+                <button
+                  type="button"
+                  onClick={() => deleteCustomSpell(selected.id)}
+                  aria-label="Eliminar conjuro personalizado"
+                  className="p-xs rounded bg-surface-2 border-subtle text-text-secondary hover:text-semantic-danger"
+                >
+                  <Icon name="delete" size={16} />
+                </button>
+              )}
+            </div>
+
+            <SpellDetails
+              key={selected.id}
+              spell={selected}
+              availableLevels={Object.keys(char.slots || {})
+                .map((lvl) => (isPact && lvl === PACT_SLOT_KEY ? char.pactLevel : Number(lvl)))
+                .filter((lvl) => lvl >= selected.level)
+                .sort((a, b) => a - b)}
+              onCast={(lvl) => castSpell(selected, lvl)}
+              onRitual={() => castRitual(selected)}
+            />
+          </aside>
+
+          {detailOpen && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="spell-detail-title"
+              onClick={() => setDetailOpen(false)}
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-lg bg-canvas/80 backdrop-blur-md lg:hidden"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[28rem] max-h-[85vh] overflow-y-auto flex flex-col gap-md"
+              >
+                <div className="flex items-start justify-between gap-sm border-b border-outline/40 pb-md">
+                  <div>
+                    <span className="text-label-sm text-accent-gold uppercase tracking-wider">
+                      {levelLabel(selected.level)} · {selected.school}
+                    </span>
+                    <h2 id="spell-detail-title" className="epic-heading text-headline-lg text-text-primary mt-xs">
+                      {selected.name}
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => setDetailOpen(false)}
+                    aria-label="Cerrar detalles del conjuro"
+                    className="p-xs rounded text-text-secondary hover:text-accent-gold"
+                  >
+                    <Icon name="close" size={20} />
+                  </button>
+                </div>
+                <SpellDetails
+                  key={selected.id}
+                  spell={selected}
+                  availableLevels={Object.keys(char.slots || {})
+                    .map((lvl) => (isPact && lvl === PACT_SLOT_KEY ? char.pactLevel : Number(lvl)))
+                    .filter((lvl) => lvl >= selected.level)
+                    .sort((a, b) => a - b)}
+                  onCast={(lvl) => {
+                    castSpell(selected, lvl);
+                    setDetailOpen(false);
+                  }}
+                  onRitual={() => {
+                    castRitual(selected);
+                    setDetailOpen(false);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {homebrewOpen && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="homebrew-spell-title"
+              onClick={() => setHomebrewOpen(false)}
+              className="fixed inset-0 z-50 flex items-center justify-center p-lg bg-canvas/80 backdrop-blur-md"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[30rem] max-h-[90vh] overflow-y-auto shadow-2xl"
+              >
+                <div className="flex items-center justify-between border-b border-outline/40 pb-md mb-md">
+                  <h2 id="homebrew-spell-title" className="epic-heading text-headline-lg text-accent-gold">
+                    Nuevo Conjuro Homebrew
+                  </h2>
+                  <button
+                    onClick={() => setHomebrewOpen(false)}
+                    aria-label="Cerrar modal"
+                    className="p-xs rounded text-text-secondary hover:text-accent-gold"
+                  >
+                    <Icon name="close" size={20} />
+                  </button>
+                </div>
+                <form onSubmit={addHomebrewSpell} className="flex flex-col gap-sm">
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nombre del conjuro"
+                    value={homebrewForm.name}
+                    onChange={(e) => setHomebrewForm((f) => ({ ...f, name: e.target.value }))}
+                    className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+                  />
+                  <div className="grid grid-cols-2 gap-sm">
+                    <input
+                      type="number"
+                      min="0"
+                      max="9"
+                      value={homebrewForm.level}
+                      onChange={(e) => setHomebrewForm((f) => ({ ...f, level: e.target.value }))}
+                      aria-label="Nivel del conjuro"
+                      className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Escuela (ej. Evocación)"
+                      value={homebrewForm.school}
+                      onChange={(e) => setHomebrewForm((f) => ({ ...f, school: e.target.value }))}
+                      className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-sm">
+                    <input
+                      type="text"
+                      placeholder="Tiempo (ej. 1 acción)"
+                      value={homebrewForm.time}
+                      onChange={(e) => setHomebrewForm((f) => ({ ...f, time: e.target.value }))}
+                      className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Alcance (ej. 60 ft)"
+                      value={homebrewForm.range}
+                      onChange={(e) => setHomebrewForm((f) => ({ ...f, range: e.target.value }))}
+                      className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    />
+                  </div>
+                  <textarea
+                    rows="3"
+                    required
+                    placeholder="Descripción del conjuro..."
+                    value={homebrewForm.desc}
+                    onChange={(e) => setHomebrewForm((f) => ({ ...f, desc: e.target.value }))}
+                    className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                  />
+                  <div className="flex items-center gap-md">
+                    <label className="inline-flex items-center gap-xs text-body-sm text-text-secondary">
+                      <input
+                        type="checkbox"
+                        checked={homebrewForm.conc}
+                        onChange={(e) => setHomebrewForm((f) => ({ ...f, conc: e.target.checked }))}
+                      />
+                      Concentración
+                    </label>
+                    <label className="inline-flex items-center gap-xs text-body-sm text-text-secondary">
+                      <input
+                        type="checkbox"
+                        checked={homebrewForm.ritual}
+                        onChange={(e) => setHomebrewForm((f) => ({ ...f, ritual: e.target.checked }))}
+                      />
+                      Ritual
+                    </label>
+                  </div>
+                  <div className="flex justify-end gap-sm pt-sm border-t border-outline/40">
+                    <button
+                      type="button"
+                      onClick={() => setHomebrewOpen(false)}
+                      className="px-md py-sm rounded bg-surface-2 text-text-secondary text-label-lg"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-lg py-sm rounded bg-semantic-magic text-on-semantic-magic font-semibold text-label-lg"
+                    >
+                      Guardar Conjuro
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

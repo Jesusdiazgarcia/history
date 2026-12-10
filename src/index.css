@@ -1,0 +1,253 @@
+@import "tailwindcss";
+@config "../tailwind.config.js";
+
+:root {
+  --bg-canvas: #090b10;
+  --bg-surface-1: #11151f;
+  --bg-surface-2: #181e2c;
+  --bg-surface-hover: #21293b;
+  --accent-gold: #e5b567;
+  --accent-gold-glow: rgba(229, 181, 103, 0.18);
+  --semantic-hp: #2dd4bf;
+  --semantic-warning: #f59e0b;
+  --semantic-danger: #f43f5e;
+  --semantic-magic: #a855f7;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-ornate: rgba(229, 181, 103, 0.45);
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+}
+
+.epic-heading {
+  font-family: "Cinzel", serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tabular-data {
+  font-variant-numeric: tabular-nums;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: var(--bg-canvas);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(229, 181, 103, 0.45);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+
+.border-subtle {
+  border: 1px solid var(--border-subtle);
+}
+.border-ornate {
+  border: 1px solid var(--border-ornate);
+}
+
+.glass-panel {
+  background: rgba(17, 21, 31, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+@media print {
+  header,
+  [aria-label="Bandeja de Dados Flotante"] {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+}
+
+@keyframes diceSpin {
+  0% { transform: rotate(0deg) scale(0.85); }
+  50% { transform: rotate(180deg) scale(1.12); }
+  100% { transform: rotate(360deg) scale(1); }
+}
+
+@keyframes turnPulse {
+  0%, 100% { box-shadow: 0 0 14px rgba(229, 181, 103, 0.18); }
+  50% { box-shadow: 0 0 28px rgba(229, 181, 103, 0.42); }
+}
+
+.dice-spin {
+  animation: diceSpin 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.turn-pulse {
+  animation: turnPulse 2.2s ease-in-out infinite;
+}
+
+.arcane-slot-active {
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.35);
+  transition: all 0.2s ease;
+}
+
+.card-lift {
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.card-lift:hover {
+  transform: translateY(-2px);
+}
+
+/* Clickable roll pill affordance */
+.roll-pill {
+  cursor: pointer;
+  transition: transform 0.15s ease-out, background-color 0.15s ease-out, border-color 0.15s ease-out, box-shadow 0.15s ease-out;
+}
+.roll-pill:hover {
+  transform: translateY(-1px);
+  background-color: var(--bg-surface-hover);
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 12px var(--accent-gold-glow);
+}
+.roll-pill:active {
+  transform: translateY(0);
+}
+
+/* Proficiency indicators */
+.prof-none {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--text-muted);
+  background: transparent;
+}
+.prof-proficient {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--accent-gold);
+  background: var(--accent-gold);
+}
+.prof-expertise {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--accent-gold);
+  background: var(--accent-gold);
+  box-shadow: 0 0 0 2px var(--bg-surface-1), 0 0 0 3.5px var(--accent-gold);
+}
+
+/* Heraldic AC shield */
+.heraldic-shield {
+  clip-path: polygon(50% 0%, 96% 14%, 96% 58%, 50% 100%, 4% 58%, 4% 14%);
+}
+
+/* Editable inline field that looks like text until focused */
+.inline-editable {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.inline-editable:hover {
+  background: rgba(24, 30, 44, 0.6);
+  border-color: var(--border-subtle);
+}
+.inline-editable:focus {
+  background: var(--bg-surface-2);
+  border-color: var(--accent-gold);
+  outline: none;
+}
+
+/* HP bar transition and feedback flashes */
+.hp-bar-fill {
+  transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.35s ease;
+}
+@keyframes flashDamage {
+  0% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.7); border-color: var(--semantic-danger); }
+  100% { box-shadow: 0 0 0 12px rgba(244, 63, 94, 0); border-color: var(--border-ornate); }
+}
+@keyframes flashHeal {
+  0% { box-shadow: 0 0 0 0 rgba(45, 212, 191, 0.7); border-color: var(--semantic-hp); }
+  100% { box-shadow: 0 0 0 12px rgba(45, 212, 191, 0); border-color: var(--border-ornate); }
+}
+.flash-damage {
+  animation: flashDamage 0.55s ease-out;
+}
+.flash-heal {
+  animation: flashHeal 0.55s ease-out;
+}
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes logIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+.page-enter {
+  animation: fadeUp 0.35s cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.log-enter {
+  animation: logIn 0.25s ease-out both;
+}
+
+@media print {
+  [aria-label="Bandeja de Dados Flotante"] {
+    display: none !important;
+  }
+  header {
+    position: static !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+  .page-enter,
+  .log-enter {
+    animation: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hp-bar-fill,
+  .roll-pill {
+    transition: none !important;
+  }
+  .page-enter,
+  .log-enter {
+    animation: none !important;
+  }
+}

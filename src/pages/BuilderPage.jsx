@@ -1,0 +1,855 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { v4 as uuidv4 } from 'uuid';
+import Icon from '../components/Icon';
+import { useGame } from '../context/GameContext';
+import {
+  ALIGNMENTS,
+  ATTRS,
+  BACKGROUNDS,
+  CLASSES,
+  LINEAGES,
+  POINT_BUDGET,
+  POINT_COST,
+  SKILLS,
+  SUBCLASSES,
+} from '../data/dndData';
+import { mod, signed, xpForLevel, buildClassSlots } from '../utils/character';
+
+const INITIAL_BASES = { fue: 15, des: 12, con: 14, int: 8, sab: 10, car: 13 };
+const RECOMMENDED_ATTRS = {
+  Guerrero: ['fue', 'con'],
+  Paladín: ['fue', 'car'],
+  Bárbaro: ['fue', 'con'],
+  Pícaro: ['des', 'car'],
+  Explorador: ['des', 'sab'],
+  Monje: ['des', 'sab'],
+  Mago: ['int', 'con'],
+  Clérigo: ['sab', 'con'],
+  Druida: ['sab', 'con'],
+  Bardo: ['car', 'des'],
+  Brujo: ['car', 'con'],
+  Hechicero: ['car', 'con'],
+};
+const RANDOM_NAMES = [
+  'Theron Valerius',
+  'Seraiah Nocturna',
+  'Bramwell Puñoferro',
+  'Elowen Hojabrisa',
+  'Kaelith Ceniza',
+  'Dorian Escudoplata',
+  'Vespera Sombraluna',
+  'Garrick Piedrarroja',
+  'Nyxia Llamafuego',
+  'Aldric Corazónfirme',
+];
+
+function ArtBand({ src, alt, title, selected, badge }) {
+  return (
+    <div className="relative h-24 w-full overflow-hidden rounded-t-[7px] bg-surface-hover">
+      {src && (
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-110"
+        />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-t from-surface-2 via-surface-2/25 to-transparent" />
+      {badge}
+      <span
+        className={`absolute bottom-xs left-md epic-heading text-title-md drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] ${
+          selected ? 'text-accent-gold' : 'text-text-primary'
+        }`}
+      >
+        {title}
+      </span>
+    </div>
+  );
+}
+
+const GOLD = {
+  label: 'Oro Inicial',
+  name: '150 PO',
+  note: 'Fondo de campaña inicial.',
+  weight: 0,
+};
+
+const EQUIPMENT = {
+  Bárbaro: [
+    { label: 'Defensa', name: 'Ropa de Explorador (sin armadura)', note: 'CA Resultante: 14 (10 + DES + CON)', weight: 2, ornate: true },
+    { label: 'Arma Principal', name: 'Hacha Grande + Jabalinas (x4)', note: 'Impacto: +5 · Daño: 1d12+3', weight: 15, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    GOLD,
+  ],
+  Bardo: [
+    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 13, ornate: true },
+    { label: 'Arma Principal', name: 'Estoque + Daga', note: 'Impacto: +5 · Daño: 1d8+3', weight: 5, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Kit de Artista', note: 'Laúd, disfraz, velas, perfume.', weight: 12 },
+    { label: 'Foco', name: 'Componentes y foco arcano', note: 'Necesario para conjuros de bardo.', weight: 1 },
+    GOLD,
+  ],
+  Brujo: [
+    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 13, ornate: true },
+    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +5 · Daño: 1d4+3', weight: 3, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 8 },
+    GOLD,
+  ],
+  Clérigo: [
+    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 47, ornate: true },
+    { label: 'Arma Principal', name: 'Maza + Símbolo Sagrado', note: 'Impacto: +4 · Daño: 1d6+2', weight: 6, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Sacerdote', note: 'Vestiduras, incienso, raciones.', weight: 20 },
+    GOLD,
+  ],
+  Druida: [
+    { label: 'Armadura y Escudo', name: 'Cuero + Escudo de Madera', note: 'CA Resultante: 14 (12 + 2 escudo)', weight: 18, ornate: true },
+    { label: 'Arma Principal', name: 'Bastón + Hoz', note: 'Impacto: +4 · Daño: 1d6+2', weight: 5, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    GOLD,
+  ],
+  Explorador: [
+    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 48, ornate: true },
+    { label: 'Arma Principal', name: 'Arco Largo + Flechas (x20)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 3, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    GOLD,
+  ],
+  Guerrero: [
+    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 65, ornate: true },
+    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 13, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    GOLD,
+  ],
+  Hechicero: [
+    { label: 'Armadura', name: 'Ropa Arcana', note: 'CA Resultante: 12 (10 + DES)', weight: 3, ornate: true },
+    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +4 · Daño: 1d4+2', weight: 3, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Dungeonero', note: 'Palanqueta, púas, cuerda, antorchas.', weight: 12 },
+    GOLD,
+  ],
+  Mago: [
+    { label: 'Armadura', name: 'Ropa de Erudito', note: 'CA Resultante: 12 (10 + DES)', weight: 3, ornate: true },
+    { label: 'Arma Principal', name: 'Bastón + Daga', note: 'Impacto: +4 · Daño: 1d6+2', weight: 5, ornate: true },
+    { label: 'Grimorio', name: 'Grimorio + componentes', note: 'Tus conjuros escritos y foco arcano.', weight: 4 },
+    { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 8 },
+    GOLD,
+  ],
+  Monje: [
+    { label: 'Defensa', name: 'Vestiduras de Monje', note: 'CA Resultante: 15 (10 + DES + SAB)', weight: 3, ornate: true },
+    { label: 'Arma Principal', name: 'Bastón + Dardos (x10)', note: 'Impacto: +4 · Daño: 1d6+2', weight: 5, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    GOLD,
+  ],
+  Paladín: [
+    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo de Templario', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 61, ornate: true },
+    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+2', weight: 13, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    GOLD,
+  ],
+  Pícaro: [
+    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 14', weight: 13, ornate: true },
+    { label: 'Arma Principal', name: 'Dagas (x2) + Ballesta Ligera', note: 'Impacto: +5 · Daño: 1d4+3', weight: 7, ornate: true },
+    { label: 'Herramientas', name: 'Herramientas de Ladrón + Disfraz', note: 'Ganzúas, espejo, cuerdas.', weight: 4 },
+    { label: 'Paquete de Equipo', name: 'Paquete de Granuja', note: 'Mochila, cuerda, campana, yeso.', weight: 10 },
+    GOLD,
+  ],
+  default: [
+    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 13, ornate: true },
+    { label: 'Arma Principal', name: 'Dagas (x2)', note: 'Impacto: +4 · Daño: 1d4+2', weight: 2, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    GOLD,
+  ],
+};
+
+const buildSlots = (classDef, lvl) =>
+  classDef.magic ? buildClassSlots(classDef.caster || 'full', lvl) : { slots: {} };
+
+const STEPS = ['1. Linaje', '2. Clase', '3. Atributos', '4. Equipo'];
+
+export default function BuilderPage() {
+  const navigate = useNavigate();
+  const { addCharacter, toast } = useGame();
+
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState('Nuevo Héroe');
+  const [lineage, setLineage] = useState(LINEAGES[0]);
+  const [background, setBackground] = useState(BACKGROUNDS[0]);
+  const [alignment, setAlignment] = useState(ALIGNMENTS[0]);
+  const [cls, setCls] = useState(CLASSES[0]);
+  const [subclass, setSubclass] = useState('');
+  const [level, setLevel] = useState(1);
+  const [pickedSkills, setPickedSkills] = useState(['atletismo', 'intimidación']);
+  const [bases, setBases] = useState(INITIAL_BASES);
+  const [portrait, setPortrait] = useState(null);
+
+  const inspireCharacter = () => {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    const nextName = pick(RANDOM_NAMES);
+    const nextLineage = pick(LINEAGES);
+    const nextBg = pick(BACKGROUNDS);
+    const nextAlign = pick(ALIGNMENTS);
+    const nextCls = pick(CLASSES);
+    setName(nextName);
+    setLineage(nextLineage);
+    setBackground(nextBg);
+    setAlignment(nextAlign);
+    setCls(nextCls);
+    setPickedSkills(nextCls.skillPool.slice(0, nextCls.skillCount));
+    toast(`Inspiración: ${nextName} (${nextLineage.name} · ${nextCls.name})`, 'gold');
+  };
+
+  const handlePortrait = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast('El archivo debe ser una imagen', 'danger');
+      return;
+    }
+    if (file.size > 600 * 1024) {
+      toast('La imagen debe pesar menos de 600 KB', 'danger');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setPortrait(reader.result);
+    reader.readAsDataURL(file);
+  };
+
+  const spent = useMemo(
+    () => ATTRS.reduce((sum, a) => sum + POINT_COST[bases[a.key]], 0),
+    [bases],
+  );
+  const remaining = POINT_BUDGET - spent;
+
+  const totals = useMemo(
+    () =>
+      Object.fromEntries(
+        ATTRS.map((a) => [a.key, bases[a.key] + (lineage.bonuses[a.key] || 0)]),
+      ),
+    [bases, lineage],
+  );
+
+  const conMod = mod(totals.con);
+  const hpInitial = cls.hpBase + conMod;
+  const hpMax = hpInitial + (level - 1) * (Math.floor(cls.die / 2) + 1 + conMod);
+  const finalAc = cls.ac + (cls.shield ? 2 : 0);
+
+  const stepAttr = (key, delta) => {
+    const next = bases[key] + delta;
+    if (next < 8 || next > 15) return;
+    const newSpent = spent - POINT_COST[bases[key]] + POINT_COST[next];
+    if (newSpent > POINT_BUDGET) {
+      toast('No quedan suficientes puntos (máx. 27)', 'danger');
+      return;
+    }
+    setBases({ ...bases, [key]: next });
+  };
+
+  const skillLimit = cls.skillCount || 2;
+
+  const toggleSkill = (key) => {
+    if (pickedSkills.includes(key)) {
+      setPickedSkills(pickedSkills.filter((k) => k !== key));
+      return;
+    }
+    if (pickedSkills.length >= skillLimit) {
+      toast(`Solo puedes elegir ${skillLimit} habilidades de ${cls.name}`, 'danger');
+      return;
+    }
+    setPickedSkills([...pickedSkills, key]);
+  };
+
+  const chooseClass = (nextCls) => {
+    const limit = nextCls.skillCount || 2;
+    setCls(nextCls);
+    setPickedSkills((prev) => prev.filter((k) => nextCls.skills.includes(k)).slice(0, limit));
+  };
+
+  const resetPoints = () => {
+    setBases(Object.fromEntries(ATTRS.map((a) => [a.key, 8])));
+    toast('Atributos reiniciados a 8', 'gold');
+  };
+
+  const go = (target) => {
+    if (target >= 3 && pickedSkills.length !== skillLimit) {
+      toast(`Elige ${skillLimit} habilidades de clase antes de continuar`, 'danger');
+      return;
+    }
+    setStep(target);
+  };
+
+  const finalize = () => {
+    if (pickedSkills.length !== skillLimit) {
+      toast(`Elige ${skillLimit} habilidades de clase antes de crear la hoja`, 'danger');
+      setStep(2);
+      return;
+    }
+    const id = uuidv4();
+    const skills = {};
+    pickedSkills.forEach((k) => {
+      skills[k] = 1;
+    });
+    background.skills.forEach((k) => {
+      skills[k] = Math.max(1, skills[k] || 0);
+    });
+
+    const { slots, pactLevel } = buildSlots(cls, level);
+
+    const equipment = (EQUIPMENT[cls.name] || EQUIPMENT.default).filter((e) => e.weight > 0);
+
+    const subText = level >= 3 && subclass ? ` (${subclass})` : '';
+    addCharacter({
+      id,
+      name: name.trim() || 'Nuevo Héroe',
+      race: lineage.name,
+      classLine: `${lineage.name} · ${cls.name}${subText} ${level}`,
+      shortClass: `${lineage.name} · ${cls.name} ${level}`,
+      level,
+      portrait,
+      icon: 'shield_person',
+      alignment,
+      stats: totals,
+      savesProf: Object.fromEntries(
+        ATTRS.map((a) => [a.key, cls.saves.includes(a.key)]),
+      ),
+      skills,
+      hp: { current: Math.max(1, hpMax), max: Math.max(1, hpMax), temp: 0 },
+      ac: finalAc,
+      speed: lineage.speed,
+      inspiration: false,
+      hitDice: `${level}d${cls.die}`,
+      exp: xpForLevel(level),
+      attacks: cls.attacks.map((a) => ({ ...a })),
+      slots,
+      casting: cls.casting,
+      pactLevel,
+      coins: { pc: 0, pp: 0, pe: 0, po: 150, ppt: 0 },
+      inventory: equipment.map((e) => ({ name: e.name, weight: e.weight })),
+      traits: [{ name: cls.features, desc: cls.desc }],
+      notes: '',
+    });
+
+    toast(`${name.trim() || 'Nuevo Héroe'} guardado y listo para combate`, 'heal');
+    navigate(`/hoja/${id}`);
+  };
+
+  const equipment = EQUIPMENT[cls.name] || EQUIPMENT.default;
+
+  return (
+    <div className="min-h-screen bg-canvas text-text-primary antialiased">
+      <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
+        <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
+          <button onClick={() => navigate('/')} className="flex items-center gap-md text-left">
+            <div className="w-10 h-10 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
+              <Icon name="shield_person" size={22} />
+            </div>
+            <div>
+              <h1 className="epic-heading font-display text-headline-lg text-text-primary">
+                Forja de Personaje
+              </h1>
+              <p className="text-body-sm text-text-secondary">
+                D&D 5ª Edición · Paso {step} de 4
+              </p>
+            </div>
+          </button>
+
+          <nav aria-label="Pasos de creación" className="hidden md:flex items-center gap-xs">
+            {STEPS.map((label, i) => (
+              <div key={label} className="flex items-center gap-xs">
+                {i > 0 && (
+                  <span className="text-text-secondary" aria-hidden="true">
+                    ›
+                  </span>
+                )}
+                <button
+                  onClick={() => go(i + 1)}
+                  className={`px-md py-xs rounded-full text-label-sm font-semibold transition-colors ${
+                    step === i + 1
+                      ? 'bg-accent-gold text-on-accent-gold font-bold'
+                      : i + 1 < step
+                        ? 'bg-surface-2 border border-accent-gold/40 text-accent-gold'
+                        : 'bg-surface-2 border-subtle text-text-secondary'
+                  }`}
+                >
+                  {label}
+                </button>
+              </div>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-sm">
+            <button
+              type="button"
+              onClick={inspireCharacter}
+              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg"
+            >
+              <Icon name="auto_awesome" size={16} />
+              <span className="hidden sm:inline">Inspiración</span>
+            </button>
+            <button
+              onClick={resetPoints}
+              className="px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
+            >
+              Reiniciar
+            </button>
+            <button
+              onClick={finalize}
+              className="hidden sm:inline-flex items-center gap-xs px-lg py-sm rounded bg-accent-gold text-on-accent-gold font-semibold hover:brightness-110 text-label-lg"
+            >
+              <Icon name="check_circle" size={18} />
+              <span>Crear Hoja</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-[1440px] mx-auto px-lg py-lg pb-28 lg:pb-lg">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
+          <div className="lg:col-span-8">
+            <div key={step} className="page-enter flex flex-col gap-lg">
+            {step === 1 && (
+              <>
+                <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+                  <div className="flex items-center justify-between">
+                    <h2 className="epic-heading text-headline-lg text-accent-gold">
+                      1. Selecciona tu Linaje (Raza)
+                    </h2>
+                    <span className="text-label-sm text-text-secondary">{lineage.bonusLabel}</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
+                    {LINEAGES.map((l) => (
+                      <button
+                        key={l.name}
+                        onClick={() => setLineage(l)}
+                        className={`group p-0 rounded-lg bg-surface-2 text-left flex flex-col overflow-hidden transition-colors ${
+                          lineage.name === l.name
+                            ? 'border-ornate'
+                            : 'border-subtle hover:border-accent-gold/50'
+                        }`}
+                      >
+                        <ArtBand
+                          src={l.art}
+                          alt={`Ilustración de ${l.name}`}
+                          title={l.name}
+                          selected={lineage.name === l.name}
+                        />
+                        <span className="px-md pt-sm flex flex-col gap-xs">
+                          <span className="text-label-sm text-accent-gold font-semibold">
+                            {l.bonusLabel}
+                          </span>
+                          <span className="text-body-sm text-text-secondary pb-md">{l.desc}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+                  <h2 className="epic-heading text-headline-lg text-accent-gold">
+                    2. Elige tu Trasfondo
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
+                    {BACKGROUNDS.map((b) => (
+                      <button
+                        key={b.name}
+                        onClick={() => setBackground(b)}
+                        className={`p-md rounded-lg bg-surface-2 text-left flex flex-col gap-xs transition-colors ${
+                          background.name === b.name
+                            ? 'border-ornate'
+                            : 'border-subtle hover:border-accent-gold/50'
+                        }`}
+                      >
+                        <span className="font-semibold text-text-primary text-body-md">{b.name}</span>
+                        <span
+                          className={`text-label-sm ${
+                            background.name === b.name ? 'text-accent-gold' : 'text-text-secondary'
+                          }`}
+                        >
+                          Habilidades: {b.skillsLabel}
+                        </span>
+                        <span className="text-body-sm text-text-secondary">{b.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              </>
+            )}
+
+            {step === 2 && (
+              <>
+                <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+                  <div className="flex items-center justify-between">
+                    <h2 className="epic-heading text-headline-lg text-accent-gold">Clase Principal</h2>
+                    <div className="flex items-center gap-sm">
+                      <label htmlFor="lvl-select" className="text-label-sm text-text-secondary uppercase">
+                        Nivel Inicial
+                      </label>
+                      <select
+                        id="lvl-select"
+                        value={level}
+                        onChange={(e) => setLevel(parseInt(e.target.value, 10))}
+                        className="bg-surface-2 border-subtle rounded px-sm py-xs text-body-sm text-accent-gold font-bold tabular-data focus:border-accent-gold focus:outline-none"
+                      >
+                        {Array.from({ length: 20 }, (_, i) => i + 1).map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            Nivel {lvl}
+                          </option>
+                        ))}
+                      </select>
+                      {level >= 3 && SUBCLASSES[cls.name] && (
+                        <select
+                          aria-label="Subclase"
+                          value={subclass || SUBCLASSES[cls.name][0]}
+                          onChange={(e) => setSubclass(e.target.value)}
+                          className="bg-surface-2 border-subtle rounded px-sm py-xs text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+                        >
+                          {SUBCLASSES[cls.name].map((sc) => (
+                            <option key={sc} value={sc}>
+                              {sc}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
+                    {CLASSES.map((c) => (
+                      <button
+                        key={c.name}
+                        onClick={() => chooseClass(c)}
+                        className={`group p-0 rounded-lg bg-surface-2 text-left flex flex-col overflow-hidden transition-colors ${
+                          cls.name === c.name
+                            ? 'border-ornate'
+                            : 'border-subtle hover:border-accent-gold/50'
+                        }`}
+                      >
+                        <ArtBand
+                          src={c.art}
+                          alt={`Ilustración de ${c.name}`}
+                          title={c.name}
+                          selected={cls.name === c.name}
+                          badge={
+                            <span
+                              className={`absolute top-xs right-sm px-xs py-[1px] rounded bg-canvas/70 backdrop-blur text-label-sm font-bold tabular-data ${
+                                cls.name === c.name ? 'text-accent-gold' : 'text-text-secondary'
+                              }`}
+                            >
+                              d{c.die}
+                            </span>
+                          }
+                        />
+                        <span className="px-md py-md text-body-sm text-text-secondary">{c.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+                  <div className="flex items-center justify-between gap-sm flex-wrap">
+                    <h2 className="epic-heading text-headline-lg text-accent-gold">
+                      Elige {skillLimit} Habilidades de {cls.name}
+                    </h2>
+                    <span className="px-sm py-xs rounded-full bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-bold tabular-data">
+                      {pickedSkills.length} / {skillLimit} elegidas
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-sm">
+                    {cls.skills.map((key) => {
+                      const checked = pickedSkills.includes(key);
+                      const sk = SKILLS.find((s) => s.key === key);
+                      if (!sk) return null;
+                      return (
+                        <label
+                          key={key}
+                          className={`flex items-center gap-sm p-sm rounded bg-surface-2 cursor-pointer transition-colors ${
+                            checked ? 'border-ornate' : 'border-subtle hover:border-accent-gold/40'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleSkill(key)}
+                            className="rounded bg-canvas border accent-[#e5b567]"
+                          />
+                          <span
+                            className={`text-body-sm ${
+                              checked ? 'text-text-primary font-medium' : 'text-text-secondary'
+                            }`}
+                          >
+                            {sk.name} ({ATTRS.find((a) => a.key === sk.attr)?.label})
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </section>
+              </>
+            )}
+
+            {step === 3 && (
+              <section className="bg-surface-1 border-ornate rounded-lg p-lg flex flex-col gap-md">
+                <div className="flex flex-wrap items-center justify-between gap-sm border-b border-outline/40 pb-md">
+                  <div>
+                    <h2 className="epic-heading text-headline-lg text-accent-gold">
+                      Asignación de Atributos (Point Buy)
+                    </h2>
+                    <p className="text-body-sm text-text-secondary">
+                      Ajusta los valores base entre 8 y 15. Los bonos raciales se suman automáticamente.
+                    </p>
+                  </div>
+                  <div className="px-md py-sm rounded-lg bg-surface-2 border border-accent-gold/45 flex items-center gap-sm">
+                    <span className="text-label-sm text-text-secondary uppercase">Puntos Restantes</span>
+                    <span
+                      className={`font-stat text-stat-lg tabular-data ${
+                        remaining < 0 ? 'text-semantic-danger' : 'text-accent-gold'
+                      }`}
+                    >
+                      {remaining} / {POINT_BUDGET}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-md">
+                  {ATTRS.map((a) => {
+                    const racial = lineage.bonuses[a.key] || 0;
+                    const total = totals[a.key];
+                    return (
+                      <div
+                        key={a.key}
+                        className="bg-surface-2 border-subtle rounded-lg p-md flex flex-col items-center gap-sm"
+                      >
+                        <div className="w-full flex items-center justify-between">
+                          <span className="epic-heading text-title-md text-text-secondary inline-flex items-center gap-1">
+                            {a.label}
+                            {(RECOMMENDED_ATTRS[cls.name] || []).includes(a.key) && (
+                              <span
+                                title="Atributo recomendado para tu clase"
+                                className="px-1 py-0.5 rounded bg-semantic-hp/15 text-semantic-hp text-[10px] font-bold normal-case tracking-normal"
+                              >
+                                ★ Rec.
+                              </span>
+                            )}
+                          </span>
+                          {racial > 0 ? (
+                            <span className="px-xs py-0.5 rounded bg-accent-gold/15 text-accent-gold text-label-sm font-semibold tabular-data">
+                              +{racial} Raza
+                            </span>
+                          ) : (
+                            <span className="text-label-sm text-text-secondary">Base</span>
+                          )}
+                        </div>
+                        <span className="font-stat text-stat-xl text-accent-gold tabular-data">
+                          {signed(mod(total))}
+                        </span>
+                        <div className="flex items-center gap-md">
+                          <button
+                            onClick={() => stepAttr(a.key, -1)}
+                            aria-label={`Reducir ${a.name}`}
+                            className="w-8 h-8 rounded bg-surface-1 border-subtle text-text-primary hover:border-accent-gold flex items-center justify-center font-bold"
+                          >
+                            -
+                          </button>
+                          <span className="font-stat text-stat-lg text-text-primary tabular-data w-8 text-center">
+                            {total}
+                          </span>
+                          <button
+                            onClick={() => stepAttr(a.key, 1)}
+                            aria-label={`Aumentar ${a.name}`}
+                            className="w-8 h-8 rounded bg-surface-1 border-subtle text-text-primary hover:border-accent-gold flex items-center justify-center font-bold"
+                          >
+                            +
+                          </button>
+                        </div>
+                        <span className="text-label-sm text-text-secondary tabular-data">
+                          Coste: {POINT_COST[bases[a.key]]} pts
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {step === 4 && (
+              <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+                <h2 className="epic-heading text-headline-lg text-accent-gold">
+                  Equipamiento Inicial de Clase
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
+                  {equipment.map((item) => (
+                    <div
+                      key={item.label}
+                      className={`p-md rounded-lg bg-surface-2 flex flex-col gap-xs ${
+                        item.ornate ? 'border-ornate' : 'border-subtle'
+                      }`}
+                    >
+                      <span
+                        className={`text-label-sm uppercase font-bold ${
+                          item.ornate ? 'text-accent-gold' : 'text-text-secondary'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                      <span className="text-body-md font-semibold text-text-primary">{item.name}</span>
+                      <span className="text-body-sm text-text-secondary">{item.note}</span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            </div>
+          </div>
+
+          {/* Live preview / inspector */}
+          <aside className="lg:col-span-4 bg-surface-1 border-ornate rounded-lg p-lg flex flex-col gap-md lg:sticky lg:top-24">
+            <div className="flex items-center gap-md border-b border-outline/40 pb-md">
+              <div className="relative w-16 h-16 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0 overflow-hidden">
+                <Icon name="shield_person" size={30} />
+                {portrait && (
+                  <img
+                    src={portrait}
+                    alt="Retrato del nuevo personaje"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <input
+                  type="text"
+                  aria-label="Nombre del personaje"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full bg-surface-2 border-subtle rounded px-sm py-xs epic-heading text-title-md text-text-primary focus:border-accent-gold focus:outline-none"
+                />
+                <p className="text-body-sm text-text-secondary mt-xs truncate">
+                  {lineage.name} · {cls.name} Nivel {level}
+                </p>
+                <label className="mt-xs inline-flex items-center gap-xs text-label-sm text-accent-gold cursor-pointer hover:underline">
+                  <Icon name="photo_camera" size={14} />
+                  <span>{portrait ? 'Cambiar retrato' : 'Subir retrato'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handlePortrait}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-sm text-center">
+              <div className="bg-surface-2 border-subtle rounded p-sm">
+                <span className="text-label-sm text-text-secondary block">PG Inicial</span>
+                <span className="font-stat text-stat-lg text-semantic-hp tabular-data">
+                  {step === 4 ? Math.max(1, hpMax) : Math.max(1, hpInitial)}
+                </span>
+              </div>
+              <div className="bg-surface-2 border-subtle rounded p-sm">
+                <span className="text-label-sm text-text-secondary block">CA Base</span>
+                <span className="font-stat text-stat-lg text-accent-gold tabular-data">
+                  {step === 4 ? finalAc : cls.ac}
+                </span>
+              </div>
+              <div className="bg-surface-2 border-subtle rounded p-sm">
+                <span className="text-label-sm text-text-secondary block">Velocidad</span>
+                <span className="font-stat text-stat-lg text-text-primary tabular-data">
+                  {lineage.speed} ft
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-xs text-body-sm">
+              <h3 className="epic-heading text-title-md text-accent-gold">Competencias y Rasgos</h3>
+              <div className="p-sm rounded bg-surface-2 border-subtle flex justify-between gap-sm">
+                <span className="text-text-secondary">Salvaciones</span>
+                <span className="text-text-primary font-medium text-right">
+                  {cls.saves.map((s) => ATTRS.find((a) => a.key === s).name).join(', ')}
+                </span>
+              </div>
+              <div className="p-sm rounded bg-surface-2 border-subtle flex justify-between gap-sm">
+                <span className="text-text-secondary">Sentidos</span>
+                <span className="text-text-primary font-medium text-right">{lineage.short}</span>
+              </div>
+              <div className="p-sm rounded bg-surface-2 border-subtle flex justify-between gap-sm">
+                <span className="text-text-secondary">Trasfondo</span>
+                <span className="text-text-primary font-medium text-right">{background.name}</span>
+              </div>
+              <div className="p-sm rounded bg-surface-2 border-subtle flex justify-between gap-sm items-center">
+                <span className="text-text-secondary">Alineamiento</span>
+                <select
+                  aria-label="Alineamiento"
+                  value={alignment}
+                  onChange={(e) => setAlignment(e.target.value)}
+                  className="bg-canvas border-subtle rounded px-xs py-xxs text-text-primary text-body-sm focus:border-accent-gold focus:outline-none"
+                >
+                  {ALIGNMENTS.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="p-sm rounded bg-surface-2 border-subtle">
+                <span className="text-label-sm text-text-secondary block mb-xs">
+                  Habilidades de clase
+                </span>
+                <span className="text-text-primary font-medium">
+                  {pickedSkills
+                    .map((k) => SKILLS.find((s) => s.key === k)?.name)
+                    .join(', ')}
+                </span>
+              </div>
+            </div>
+
+            <div className="p-md rounded bg-surface-2 border-subtle text-body-sm">
+              <span className="epic-heading text-label-sm text-accent-gold block mb-xs">
+                Rasgos de Clase
+              </span>
+              <p className="text-text-secondary">{cls.features} · {cls.desc}</p>
+            </div>
+
+            {step < 4 ? (
+              <button
+                onClick={() => go(step + 1)}
+                className="w-full py-sm rounded bg-accent-gold text-on-accent-gold font-semibold hover:brightness-110 text-label-lg"
+              >
+                Continuar a Paso {step + 1} →
+              </button>
+            ) : (
+              <button
+                onClick={finalize}
+                className="w-full py-sm rounded bg-semantic-hp text-on-semantic-hp font-bold hover:brightness-110 text-label-lg"
+              >
+                Confirmar y Abrir Hoja de Combate
+              </button>
+            )}
+          </aside>
+        </div>
+      </main>
+
+      {/* Mobile step footer */}
+      <footer className="lg:hidden fixed bottom-0 inset-x-0 glass-panel border-t border-outline/40 p-md flex items-center gap-sm">
+        <button
+          onClick={() => go(Math.max(1, step - 1))}
+          disabled={step === 1}
+          className="flex-1 py-sm rounded bg-surface-2 border-subtle text-text-secondary font-semibold text-label-lg disabled:opacity-40"
+        >
+          Anterior
+        </button>
+        {step < 4 ? (
+          <button
+            onClick={() => go(step + 1)}
+            className="flex-1 py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg"
+          >
+            Siguiente
+          </button>
+        ) : (
+          <button
+            onClick={finalize}
+            className="flex-1 py-sm rounded bg-semantic-hp text-on-semantic-hp font-semibold text-label-lg"
+          >
+            Entrar en Combate
+          </button>
+        )}
+      </footer>
+    </div>
+  );
+}
