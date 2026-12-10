@@ -42,6 +42,24 @@ export function createLiveTableSnapshot({
   };
 }
 
+export function revealPendingClue(session, playerBoard, clueIndex) {
+  const privateClues = Array.isArray(session?.clues) ? session.clues : [];
+  const clue = privateClues[clueIndex];
+  if (typeof clue !== 'string' || !clue.trim()) return null;
+
+  const publicClues = Array.isArray(playerBoard?.clues) ? playerBoard.clues : [];
+  return {
+    session: {
+      ...session,
+      clues: privateClues.filter((_, index) => index !== clueIndex),
+    },
+    playerBoard: {
+      ...playerBoard,
+      clues: publicClues.includes(clue) ? publicClues : [...publicClues, clue],
+    },
+  };
+}
+
 export function normalizePlayerPoll(poll) {
   if (!poll || typeof poll !== 'object') return null;
   const question = typeof poll.question === 'string' ? poll.question.trim() : '';

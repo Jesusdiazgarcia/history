@@ -82,9 +82,22 @@ const QUICK_SKILL_KEYS = ['percepcion', 'sigilo', 'perspicacia', 'atletismo'];
 export default function SheetPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { characters, updateCharacter, removeCharacter, toast, broadcastRoll, beginnerMode } = useGame();
+  const {
+    characters,
+    activeCampaign,
+    updateCharacter,
+    removeCharacter,
+    toast,
+    broadcastRoll,
+    beginnerMode,
+  } = useGame();
   const char = characters.find((c) => c.id === id);
+  const recentCharacterId = char?.id;
+  const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.id || 'baldur'}-${id}`;
   const [tab, setTab] = useState('combate');
+  const [quickTurnOpen, setQuickTurnOpen] = useState(false);
+  const [personalNotesState, setPersonalNotesState] = useState({ key: '', value: '' });
+  const [goalDraft, setGoalDraft] = useState('');
   const [log, setLog] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(`dd5e-log-${id}`) || '[]');
@@ -92,6 +105,27 @@ export default function SheetPage() {
       return [];
     }
   });
+
+  useEffect(() => {
+    try {
+      setPersonalNotesState({
+        key: personalNotesKey,
+        value: localStorage.getItem(personalNotesKey) || '',
+      });
+    } catch (error) {
+      console.error('No se pudieron cargar las notas personales.', error);
+      setPersonalNotesState({ key: personalNotesKey, value: '' });
+    }
+  }, [personalNotesKey]);
+
+  useEffect(() => {
+    if (personalNotesState.key !== personalNotesKey) return;
+    try {
+      localStorage.setItem(personalNotesKey, personalNotesState.value);
+    } catch (error) {
+      console.error('No se pudieron guardar las notas personales.', error);
+    }
+  }, [personalNotesKey, personalNotesState]);
   const [trayOpen, setTrayOpen] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingIndex, setEditingIndex] = useState(null);
@@ -126,6 +160,20 @@ export default function SheetPage() {
   const [flash, setFlash] = useState(null);
   const [form, setForm] = useState({ name: '', bonus: 7, dmg: '1d6+4', type: 'Perforante' });
   const flashTimer = useRef(null);
+
+  useEffect(() => {
+    if (!recentCharacterId) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem('dd5e-recent-characters-v1') || '{}');
+      const recentByCampaign = saved && typeof saved === 'object' && !Array.isArray(saved)
+        ? saved
+        : {};
+      recentByCampaign[activeCampaign?.id || 'baldur'] = recentCharacterId;
+      localStorage.setItem('dd5e-recent-characters-v1', JSON.stringify(recentByCampaign));
+    } catch (error) {
+      console.error('No se pudo recordar la última ficha visitada.', error);
+    }
+  }, [activeCampaign?.id, recentCharacterId]);
 
   const nextLevelXp = useMemo(() => nextLevelXpFor(char?.level), [char?.level]);
 
@@ -165,10 +213,26 @@ export default function SheetPage() {
   if (!char) return <Navigate to="/" replace />;
 
   const update = (updater) => updateCharacter(char.id, updater);
+  const personalNotes = personalNotesState.key === personalNotesKey
+    ? personalNotesState.value
+    : '';
+
+  const addCharacterGoal = (event) => {
+    event.preventDefault();
+    const text = goalDraft.trim();
+    if (!text) return;
+    update((character) => ({
+      ...character,
+      goals: [
+        ...(Array.isArray(character.goals) ? character.goals : []),
+        { id: crypto.randomUUID(), text, completed: false },
+      ],
+    }));
+    setGoalDraft('');
+  };
 
   const confirmDelete = () => {
     removeCharacter(char.id);
-    toast(`Ficha de ${char.name} eliminada`, 'danger');
     navigate('/');
   };
 
@@ -183,8 +247,17 @@ export default function SheetPage() {
   const capacity = carryingCapacity(char);
   const weight = inventoryWeight(char);
 
-  const addLog = (entry) =>
+  const addLog = (entry) => {
     setLog((list) => [{ id: crypto.randomUUID(), ...entry }, ...list].slice(0, 40));
+    broadcastRoll?.({
+      player: char.name,
+      characterId: char.id,
+      label: entry.label,
+      total: entry.total,
+      detail: entry.detail,
+      kind: entry.kind,
+    });
+  };
 
   const triggerFlash = (type) => {
     clearTimeout(flashTimer.current);
@@ -240,12 +313,6 @@ export default function SheetPage() {
       total,
       detail: `${rollDetail}${signed(bonus)}`,
     });
-    broadcastRoll?.({
-      player: char.name,
-      label: `${label}${modeTag}`,
-      total,
-      detail: `${rollDetail}${signed(bonus)}`,
-    });
   };
 
   const rollGuidedCheck = (event) => {
@@ -269,12 +336,6 @@ export default function SheetPage() {
     setGuidedRollResult({ label, dice, bonus, total, dc, success });
     addLog({
       kind: 'normal',
-      label: `${label} vs CD ${dc}`,
-      total,
-      detail: `${dice}${signed(bonus)}`,
-    });
-    broadcastRoll?.({
-      player: char.name,
       label: `${label} vs CD ${dc}`,
       total,
       detail: `${dice}${signed(bonus)}`,
@@ -912,6 +973,15 @@ export default function SheetPage() {
 
           <div className="flex items-center gap-sm flex-wrap">
             <BeginnerModeToggle />
+            <button
+              type="button"
+              onClick={() => setQuickTurnOpen((open) => !open)}
+              aria-expanded={quickTurnOpen}
+              className="inline-flex min-h-11 items-center gap-xs rounded bg-accent-gold px-md text-label-lg font-semibold text-on-accent-gold hover:brightness-110"
+            >
+              <Icon name="bolt" size={16} />
+              Turno rápido
+            </button>
             <div className="hidden sm:flex items-center gap-sm px-md py-xs rounded bg-surface-2 border-subtle">
               <span className="text-label-sm text-text-secondary uppercase">Competencia</span>
               <span className="text-label-lg text-accent-gold font-bold tabular-data">+{prof}</span>
@@ -1003,6 +1073,122 @@ export default function SheetPage() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter">
+        {quickTurnOpen && (
+          <section
+            aria-labelledby="quick-turn-title"
+            className="mb-lg rounded-lg border border-accent-gold/45 bg-surface-1 p-md sm:p-lg"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-sm">
+              <div>
+                <h2 id="quick-turn-title" className="epic-heading text-title-lg text-accent-gold">
+                  Turno rápido · {char.name}
+                </h2>
+                <p className="mt-xs text-body-sm text-text-secondary">
+                  Consulta tu estado y tira lo que necesitas sin buscarlo por la hoja.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickTurnOpen(false)}
+                aria-label="Cerrar turno rápido"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 text-text-secondary"
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <div className="mt-md grid grid-cols-2 gap-xs sm:grid-cols-4">
+              {[
+                ['Puntos de golpe', `${char.hp.current}/${char.hp.max}`],
+                ['Clase de armadura', char.ac],
+                ['Iniciativa', signed(desMod)],
+                ['Velocidad', `${effectiveSpeedMeters(char)} m`],
+              ].map(([label, value]) => (
+                <div key={label} className="rounded bg-surface-2 p-sm">
+                  <p className="text-label-sm text-text-muted">{label}</p>
+                  <p className="mt-xs text-body-md font-semibold text-text-primary tabular-data">{value}</p>
+                </div>
+              ))}
+            </div>
+            {(char.conditions || []).length > 0 && (
+              <p className="mt-sm text-body-sm text-semantic-warning">
+                Estados: {char.conditions.join(', ')}
+              </p>
+            )}
+            <div className="mt-md grid grid-cols-1 gap-md lg:grid-cols-2">
+              <div>
+                <h3 className="text-label-lg font-semibold text-text-primary">Tiradas habituales</h3>
+                <div className="mt-xs grid grid-cols-2 gap-xs">
+                  {QUICK_SKILL_KEYS.map((key) => {
+                    const skill = SKILLS.find((item) => item.key === key);
+                    if (!skill) return null;
+                    const total = skillTotal(char, skill);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => rollCheck(skill.name, total)}
+                        className="inline-flex min-h-11 items-center justify-between gap-xs rounded bg-surface-2 px-sm text-label-sm text-text-primary hover:border hover:border-accent-gold/50"
+                      >
+                        <span>{skill.name}</span>
+                        <span className="text-accent-gold tabular-data">{signed(total)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <h3 className="text-label-lg font-semibold text-text-primary">Ataques</h3>
+                <div className="mt-xs flex flex-col gap-xs">
+                  {attacks.map((attack, index) => (
+                    <div key={`${attack.name}-${index}`} className="flex items-center justify-between gap-xs rounded bg-surface-2 p-xs">
+                      <span className="min-w-0 truncate text-body-sm text-text-primary">{attack.name}</span>
+                      <div className="flex shrink-0 gap-xs">
+                        <button
+                          type="button"
+                          onClick={() => rollCheck(attack.name, attack.bonus, 'attack', attack.dmg)}
+                          className="min-h-11 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold"
+                        >
+                          Atacar +{attack.bonus}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => rollDamage(attack.name, attack.dmg)}
+                          className="min-h-11 rounded bg-surface-1 px-sm text-label-sm text-text-primary"
+                        >
+                          Daño
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {!attacks.length && (
+                    <p className="text-body-sm text-text-secondary">Añade un ataque en la sección Combate para tenerlo aquí.</p>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="mt-md flex flex-wrap gap-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickTurnOpen(false);
+                  setTab('magia');
+                }}
+                className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 px-md text-label-sm text-semantic-magic"
+              >
+                <Icon name="auto_stories" size={16} />
+                Ver conjuros
+              </button>
+              <button
+                type="button"
+                onClick={() => performRest('short')}
+                className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 px-md text-label-sm text-text-primary"
+              >
+                <Icon name="hourglass_bottom" size={16} />
+                Descanso corto
+              </button>
+            </div>
+          </section>
+        )}
         {beginnerMode && (
           <div className="mb-md">
             <BeginnerTip
@@ -2059,6 +2245,90 @@ export default function SheetPage() {
                   className="inline-editable w-full text-body-sm text-text-secondary p-sm rounded bg-surface-2 border-subtle focus:border-accent-gold"
                 />
               </div>
+            </details>
+
+            <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+              <div>
+                <h2 className="epic-heading text-title-md text-accent-gold">Objetivos del personaje</h2>
+                <p className="mt-xs text-label-sm text-text-secondary">
+                  Metas personales, separadas de las misiones del grupo.
+                </p>
+              </div>
+              <form onSubmit={addCharacterGoal} className="flex gap-xs">
+                <input
+                  type="text"
+                  value={goalDraft}
+                  onChange={(event) => setGoalDraft(event.target.value)}
+                  aria-label="Nuevo objetivo personal"
+                  placeholder="Ej. Averiguar quién traicionó a mi familia"
+                  className="min-h-11 min-w-0 flex-1 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                />
+                <button
+                  type="submit"
+                  disabled={!goalDraft.trim()}
+                  className="min-h-11 rounded bg-accent-gold px-sm text-label-sm font-semibold text-on-accent-gold disabled:opacity-50"
+                >
+                  Añadir
+                </button>
+              </form>
+              <ul className="flex flex-col gap-xs">
+                {(Array.isArray(char.goals) ? char.goals : []).map((goal) => (
+                  <li key={goal.id} className="flex items-start gap-xs rounded bg-surface-2 p-xs">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(goal.completed)}
+                      onChange={() => update((character) => ({
+                        ...character,
+                        goals: (Array.isArray(character.goals) ? character.goals : []).map((item) =>
+                          item.id === goal.id ? { ...item, completed: !item.completed } : item,
+                        ),
+                      }))}
+                      aria-label={`${goal.completed ? 'Reabrir' : 'Completar'} objetivo: ${goal.text}`}
+                      className="mt-1 accent-accent-gold"
+                    />
+                    <span className={`min-w-0 flex-1 text-body-sm ${goal.completed ? 'text-text-muted line-through' : 'text-text-primary'}`}>
+                      {goal.text}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => update((character) => ({
+                        ...character,
+                        goals: (Array.isArray(character.goals) ? character.goals : [])
+                          .filter((item) => item.id !== goal.id),
+                      }))}
+                      aria-label={`Eliminar objetivo: ${goal.text}`}
+                      className="inline-flex min-h-8 min-w-8 items-center justify-center text-text-muted hover:text-semantic-danger"
+                    >
+                      <Icon name="close" size={16} />
+                    </button>
+                  </li>
+                ))}
+                {!(Array.isArray(char.goals) && char.goals.length) && (
+                  <li className="text-label-sm text-text-muted">Todavía no tienes objetivos personales.</li>
+                )}
+              </ul>
+            </section>
+
+            <details className="bg-surface-1 border-subtle rounded-lg p-md group">
+              <summary className="epic-heading text-title-md text-accent-gold cursor-pointer list-none flex items-center justify-between">
+                <span>Notas personales · solo este dispositivo</span>
+                <Icon
+                  name="expand_more"
+                  size={18}
+                  className="text-text-secondary group-open:rotate-180 transition-transform"
+                />
+              </summary>
+              <textarea
+                aria-label="Bloc personal privado"
+                rows={5}
+                value={personalNotes}
+                onChange={(event) => setPersonalNotesState({
+                  key: personalNotesKey,
+                  value: event.target.value,
+                })}
+                placeholder="Apunta teorías, recordatorios o ideas privadas."
+                className="mt-sm w-full resize-y rounded bg-surface-2 p-sm text-body-sm text-text-primary"
+              />
             </details>
 
             <details className="bg-surface-1 border-subtle rounded-lg p-md group">

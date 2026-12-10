@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
 import RulesModal from '../components/RulesModal';
 import DmToolsPanel from '../components/DmToolsPanel';
+import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
 import { useGame } from '../context/GameContext';
 import { CAMPAIGN_MODULES } from '../data/dndData';
-import { countPlayerPollVotes, normalizePlayerPoll } from '../utils/sessionBoard';
+import { countPlayerPollVotes, normalizePlayerPoll, revealPendingClue } from '../utils/sessionBoard';
+import { buildSessionArchiveDraft } from '../utils/sessionWrapUp';
 import {
   hpPct,
   hpTextClass,
@@ -144,6 +146,7 @@ export default function DmPage() {
     decisions: '',
     rewards: '',
     pending: '',
+    attendance: '',
   });
   const [shareDraft, setShareDraft] = useState('');
   const [moduleFilter, setModuleFilter] = useState('recommended');
@@ -274,11 +277,22 @@ export default function DmPage() {
         decisions: sessionArchiveForm.decisions.trim(),
         rewards: sessionArchiveForm.rewards.trim(),
         pending: sessionArchiveForm.pending.trim(),
+        attendance: sessionArchiveForm.attendance.trim(),
         savedAt: new Date().toISOString(),
       }, ...(current.sessionArchives || [])],
     }));
-    setSessionArchiveForm({ title: '', summary: '', decisions: '', rewards: '', pending: '' });
+    setSessionArchiveForm({ title: '', summary: '', decisions: '', rewards: '', pending: '', attendance: '' });
     toast('Sesión archivada', 'heal');
+  };
+
+  const prepareSessionWrapUp = () => {
+    setSessionArchiveForm(buildSessionArchiveDraft({
+      topics,
+      characters,
+      campaignState,
+      sessionNumber: (topics.sessionArchives || []).length + 1,
+    }));
+    setShareDraft('');
   };
 
   const prepareShareDraft = (archive) => {
@@ -318,6 +332,22 @@ export default function DmPage() {
       ...current,
       playerBoard: { ...DEFAULT_TOPICS.playerBoard, ...(current.playerBoard || {}), ...patch },
     }));
+
+  const revealSessionClue = (clueIndex) => {
+    setTopics((current) => {
+      const revealed = revealPendingClue(
+        current.session,
+        current.playerBoard,
+        clueIndex,
+      );
+      if (!revealed) return current;
+      return {
+        ...current,
+        ...revealed,
+      };
+    });
+    toast('Pista revelada en el tablero de jugadores', 'heal');
+  };
 
   const createPlayerPoll = (event) => {
     event.preventDefault();
@@ -436,20 +466,11 @@ export default function DmPage() {
 
           <div className="flex flex-wrap items-center gap-sm">
             {activeCampaign?.role === 'owner' && activeCampaign.inviteCode && (
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(activeCampaign.inviteCode);
-                    toast('Invitación copiada. Compártela solo con tu party.', 'gold');
-                  } catch {
-                    toast(`Invitación: ${activeCampaign.inviteCode}`, 'gold');
-                  }
-                }}
-                className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-accent-gold"
-              >
-                Copiar invitación
-              </button>
+              <CampaignInviteShareButton
+                campaign={activeCampaign}
+                toast={toast}
+                className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 px-sm text-body-sm font-semibold text-accent-gold border-subtle hover:border-accent-gold/50"
+              />
             )}
             <button
               type="button"
@@ -469,6 +490,14 @@ export default function DmPage() {
             >
               <Icon name="groups" size={16} />
               <span>Mesa compartida</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/mesa?preview=dm')}
+              className="inline-flex min-h-11 items-center gap-xs rounded bg-semantic-magic/15 px-md text-label-lg text-semantic-magic hover:bg-semantic-magic/25"
+            >
+              <Icon name="visibility" size={16} />
+              <span>Vista de jugador</span>
             </button>
             <button
               onClick={() => navigate('/combate')}
@@ -1050,11 +1079,24 @@ export default function DmPage() {
                       {(topics.session?.[key] || []).map((value, index) => (
                         <div key={`${key}-${index}`} className="flex items-center justify-between gap-sm px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm">
                           <span className="text-text-primary">{value}</span>
-                          <button
-                            type="button"
-                            onClick={() => updateSession({ [key]: (topics.session?.[key] || []).filter((_, i) => i !== index) })}
-                            className="text-text-muted hover:text-semantic-danger"
-                          >×</button>
+                          <div className="flex shrink-0 items-center gap-xs">
+                            {key === 'clues' && (
+                              <button
+                                type="button"
+                                onClick={() => revealSessionClue(index)}
+                                aria-label={`Revelar a jugadores: ${value}`}
+                                className="min-h-9 rounded bg-semantic-magic/15 px-sm text-label-sm text-semantic-magic"
+                              >
+                                Revelar
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => updateSession({ [key]: (topics.session?.[key] || []).filter((_, i) => i !== index) })}
+                              aria-label={`Eliminar ${label.toLocaleLowerCase('es')}: ${value}`}
+                              className="min-h-9 min-w-9 text-text-muted hover:text-semantic-danger"
+                            >×</button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1190,12 +1232,27 @@ export default function DmPage() {
                 </section>
 
                 <section className="border-t border-outline/30 pt-md flex flex-col gap-sm">
-                  <h3 className="text-label-lg font-semibold text-accent-gold">Archivar sesión</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-sm">
+                    <div>
+                      <h3 className="text-label-lg font-semibold text-accent-gold">Cierre de sesión</h3>
+                      <p className="mt-xs text-label-sm text-text-secondary">
+                        Reúne asistencia, diario, botín y pendientes en un borrador privado que puedes revisar.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={prepareSessionWrapUp}
+                      className="min-h-11 rounded bg-surface-2 px-md text-label-sm font-semibold text-accent-gold"
+                    >
+                      Preparar cierre
+                    </button>
+                  </div>
                   <form onSubmit={archiveSession} className="grid grid-cols-1 sm:grid-cols-2 gap-xs">
                     <input
                       required
                       value={sessionArchiveForm.title}
                       onChange={(e) => setSessionArchiveForm((form) => ({ ...form, title: e.target.value }))}
+                      aria-label="Título de la sesión"
                       placeholder="Título o número de sesión"
                       className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
                     />
@@ -1203,13 +1260,15 @@ export default function DmPage() {
                       required
                       value={sessionArchiveForm.summary}
                       onChange={(e) => setSessionArchiveForm((form) => ({ ...form, summary: e.target.value }))}
+                      aria-label="Resumen de la sesión"
                       rows={3}
                       placeholder="Resumen de lo ocurrido"
                       className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y"
                     />
-                    <textarea value={sessionArchiveForm.decisions} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, decisions: e.target.value }))} rows={2} placeholder="Decisiones importantes" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
-                    <textarea value={sessionArchiveForm.rewards} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, rewards: e.target.value }))} rows={2} placeholder="Recompensas obtenidas" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
-                    <textarea value={sessionArchiveForm.pending} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, pending: e.target.value }))} rows={2} placeholder="Asuntos pendientes" className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
+                    <textarea value={sessionArchiveForm.decisions} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, decisions: e.target.value }))} aria-label="Decisiones importantes" rows={2} placeholder="Decisiones importantes" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
+                    <textarea value={sessionArchiveForm.rewards} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, rewards: e.target.value }))} aria-label="Recompensas obtenidas" rows={2} placeholder="Recompensas obtenidas" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
+                    <textarea value={sessionArchiveForm.pending} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, pending: e.target.value }))} aria-label="Asuntos pendientes" rows={2} placeholder="Asuntos pendientes" className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
+                    <textarea value={sessionArchiveForm.attendance} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, attendance: e.target.value }))} aria-label="Asistencia de la sesión" rows={2} placeholder="Asistencia" className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
                     <button type="submit" className="sm:col-span-2 py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Guardar en el archivo</button>
                   </form>
                   {shareDraft && (
@@ -1243,6 +1302,7 @@ export default function DmPage() {
                         {archive.decisions && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Decisiones:</strong> {archive.decisions}</p>}
                         {archive.rewards && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Recompensas:</strong> {archive.rewards}</p>}
                         {archive.pending && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Pendiente:</strong> {archive.pending}</p>}
+                        {archive.attendance && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Asistencia:</strong> {archive.attendance}</p>}
                         <div className="mt-xs flex flex-col gap-xs sm:flex-row">
                           <button
                             type="button"

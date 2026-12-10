@@ -108,6 +108,16 @@ export function normalizeCharacter(raw, index) {
     portrait: typeof raw.portrait === 'string' ? raw.portrait : null,
     icon: typeof raw.icon === 'string' ? raw.icon : 'shield_person',
     notes: typeof raw.notes === 'string' ? raw.notes : '',
+    goals: Array.isArray(raw.goals)
+      ? raw.goals
+          .filter((goal) => goal && typeof goal.text === 'string')
+          .map((goal, index) => ({
+            id: typeof goal.id === 'string' ? goal.id : `goal-${index + 1}`,
+            text: goal.text.trim(),
+            completed: Boolean(goal.completed),
+          }))
+          .filter((goal) => goal.text)
+      : [],
     concentration: typeof raw.concentration === 'string' ? raw.concentration : null,
   });
 }

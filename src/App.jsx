@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { GameProvider, useGame } from './context/GameContext';
 import Icon from './components/Icon';
 import RosterPage from './pages/RosterPage';
@@ -74,11 +75,37 @@ function ToastViewport() {
   );
 }
 
+function OfflineBanner() {
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+
+  useEffect(() => {
+    const updateNetworkState = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', updateNetworkState);
+    window.addEventListener('offline', updateNetworkState);
+    return () => {
+      window.removeEventListener('online', updateNetworkState);
+      window.removeEventListener('offline', updateNetworkState);
+    };
+  }, []);
+
+  if (isOnline) return null;
+  return (
+    <div
+      role="status"
+      className="fixed bottom-md left-1/2 z-[80] flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center gap-sm rounded-lg border border-semantic-warning/50 bg-surface-1 px-md py-sm text-body-sm text-text-primary shadow-xl"
+    >
+      <Icon name="cloud_off" size={18} className="shrink-0 text-semantic-warning" />
+      Sin conexión. Los cambios se guardan en este dispositivo y se sincronizarán al volver a conectarte.
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <GameProvider>
       <div className="min-h-screen bg-canvas text-text-primary antialiased">
         <ToastViewport />
+        <OfflineBanner />
         <Routes>
           <Route path="/" element={<RosterPage />} />
           <Route path="/hoja/:id" element={<SheetPage />} />

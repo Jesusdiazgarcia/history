@@ -1,8 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_CHARACTERS, LYRA_PORTRAIT, PORTRAIT } from '../data/dndData';
 import { applyRest, toMetricCharacter } from '../utils/character';
 import { removeDemoCharacters } from '../utils/demoCharacters';
+import { extractInviteCode } from '../utils/inviteLinks';
 import { separateCampaignData, stripPrivateCampaignData } from '../utils/campaignState';
+import { appendRollHistory, normalizeRollHistory } from '../utils/rollHistory';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 const STORAGE_KEY = 'dd5e-characters-v1';
@@ -19,6 +21,37 @@ const storageKeyForCampaign = (campaignId) =>
 const campaignStateKeyFor = (campaignId) => `dd5e-campaign-state-${campaignId || 'baldur'}`;
 const privateCampaignStateKeyFor = (campaignId) =>
   `dd5e-campaign-private-state-${campaignId || 'baldur'}`;
+const rollHistoryKeyFor = (campaignId) => `dd5e-roll-history-${campaignId || 'baldur'}`;
+const pendingCampaignStateKeyFor = (campaignId) => `dd5e-pending-campaign-${campaignId}`;
+const pendingPrivateStateKeyFor = (campaignId) => `dd5e-pending-private-${campaignId}`;
+
+const loadRollHistory = (campaignId) => {
+  try {
+    return normalizeRollHistory(JSON.parse(localStorage.getItem(rollHistoryKeyFor(campaignId)) || '[]'));
+  } catch (error) {
+    console.error(`No se pudo cargar el historial de tiradas de ${campaignId}.`, error);
+    return [];
+  }
+};
+
+const readPendingState = (key) => {
+  try {
+    const pending = JSON.parse(localStorage.getItem(key) || 'null');
+    return pending && typeof pending === 'object' && !Array.isArray(pending) ? pending : null;
+  } catch (error) {
+    console.error('No se pudo leer un cambio pendiente de sincronización.', error);
+    return null;
+  }
+};
+
+const clearPendingState = (key, version) => {
+  try {
+    const current = readPendingState(key);
+    if (current?.version === version) localStorage.removeItem(key);
+  } catch (error) {
+    console.error('No se pudo limpiar un cambio sincronizado.', error);
+  }
+};
 
 const readStoredCampaignState = (campaignId) => {
   try {
@@ -130,10 +163,22 @@ export function GameProvider({ children }) {
   const [privateCampaignStates, setPrivateCampaignStates] = useState(() => ({
     [activeCampaignId]: loadPrivateCampaignState(activeCampaignId),
   }));
+  const [rollHistoryByCampaign, setRollHistoryByCampaign] = useState(() => ({
+    [activeCampaignId]: loadRollHistory(activeCampaignId),
+  }));
+  const rollHistory = useMemo(
+    () => rollHistoryByCampaign[activeCampaignId] ?? loadRollHistory(activeCampaignId),
+    [activeCampaignId, rollHistoryByCampaign],
+  );
   const activeCampaign = campaigns.find((campaign) => campaign.id === activeCampaignId) || campaigns[0];
   const [partyChecks, setPartyChecks] = useState({});
   const partyCheckChannelRef = useRef(null);
+  const rollHistoryChannelRef = useRef(null);
   const partyCheck = partyChecks[activeCampaignId] || null;
+  const activeCampaignIdRef = useRef(activeCampaignId);
+  useEffect(() => {
+    activeCampaignIdRef.current = activeCampaignId;
+  }, [activeCampaignId]);
   const campaignState = campaignStates[activeCampaignId] || EMPTY_CAMPAIGN_STATE;
   const privateCampaignState =
     privateCampaignStates[activeCampaignId] || EMPTY_PRIVATE_CAMPAIGN_STATE;
@@ -182,6 +227,16 @@ export function GameProvider({ children }) {
   );
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
+  const [syncRetryCount, setSyncRetryCount] = useState(0);
+
+  useEffect(() => {
+    const retryPendingChanges = () => {
+      setSyncRetryCount((count) => count + 1);
+      if (activeCampaign?.isRemote) setSyncStatus('syncing');
+    };
+    window.addEventListener('online', retryPendingChanges);
+    return () => window.removeEventListener('online', retryPendingChanges);
+  }, [activeCampaign?.isRemote]);
 
   const updateCampaignState = useCallback((patch) => {
     setCampaignState((current) => {
@@ -195,6 +250,22 @@ export function GameProvider({ children }) {
       return { ...current, ...updates };
     });
   }, [setPrivateCampaignState]);
+
+  const recordRoll = useCallback((candidate) => {
+    if (candidate?.campaignId && candidate.campaignId !== activeCampaignId) return;
+    const entry = {
+      ...candidate,
+      id: typeof candidate?.id === 'string' ? candidate.id : crypto.randomUUID(),
+      createdAt: typeof candidate?.createdAt === 'string' ? candidate.createdAt : new Date().toISOString(),
+    };
+    setRollHistoryByCampaign((current) => ({
+      ...current,
+      [activeCampaignId]: appendRollHistory(
+        current[activeCampaignId] || loadRollHistory(activeCampaignId),
+        entry,
+      ),
+    }));
+  }, [activeCampaignId]);
 
   const applyPartyCheckEvent = useCallback((event) => {
     if (!event || event.campaignId !== activeCampaignId) return;
@@ -273,7 +344,7 @@ export function GameProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, [reportCloudError]);
+  }, [reportCloudError, syncRetryCount]);
 
   const toggleSound = useCallback(() => {
     setSoundEnabled((prev) => {
@@ -299,12 +370,22 @@ export function GameProvider({ children }) {
       skipRemotePush.current = false;
       return;
     }
+    const pending = {
+      version: crypto.randomUUID(),
+      characters,
+      state: stripPrivateCampaignData(campaignState),
+    };
+    try {
+      localStorage.setItem(pendingCampaignStateKeyFor(activeCampaignId), JSON.stringify(pending));
+    } catch (error) {
+      console.error('No se pudo guardar una copia local antes de sincronizar.', error);
+    }
     supabase
       .from('campaigns')
       .update(
         {
-          characters,
-          state: stripPrivateCampaignData(campaignState),
+          characters: pending.characters,
+          state: pending.state,
           updated_at: new Date().toISOString(),
         },
       )
@@ -314,10 +395,12 @@ export function GameProvider({ children }) {
           reportCloudError(error);
           return;
         }
+        clearPendingState(pendingCampaignStateKeyFor(activeCampaignId), pending.version);
         lastCloudError.current = '';
         setSyncStatus('synced');
         setLastSyncedAt(new Date());
-      });
+      })
+      .catch(reportCloudError);
   }, [
     characters,
     campaignState,
@@ -326,6 +409,7 @@ export function GameProvider({ children }) {
     authReady,
     reportCloudError,
     remoteLoadedCampaignId,
+    syncRetryCount,
   ]);
 
   useEffect(() => {
@@ -357,12 +441,18 @@ export function GameProvider({ children }) {
       skipRemotePrivatePush.current = false;
       return;
     }
+    const pending = { version: crypto.randomUUID(), state: privateCampaignState };
+    try {
+      localStorage.setItem(pendingPrivateStateKeyFor(activeCampaignId), JSON.stringify(pending));
+    } catch (error) {
+      console.error('No se pudo guardar una copia local de las notas antes de sincronizar.', error);
+    }
     supabase
       .from('campaign_private_state')
       .upsert(
         {
           campaign_id: activeCampaignId,
-          state: privateCampaignState,
+          state: pending.state,
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'campaign_id' },
@@ -372,10 +462,12 @@ export function GameProvider({ children }) {
           reportCloudError(error);
           return;
         }
+        clearPendingState(pendingPrivateStateKeyFor(activeCampaignId), pending.version);
         lastCloudError.current = '';
         setSyncStatus('synced');
         setLastSyncedAt(new Date());
-      });
+      })
+      .catch(reportCloudError);
   }, [
     privateCampaignState,
     activeCampaignId,
@@ -384,6 +476,7 @@ export function GameProvider({ children }) {
     authReady,
     remoteLoadedCampaignId,
     reportCloudError,
+    syncRetryCount,
   ]);
 
   useEffect(() => {
@@ -393,6 +486,28 @@ export function GameProvider({ children }) {
       /* storage unavailable */
     }
   }, [beginnerMode]);
+
+  useEffect(() => {
+    if (!Object.prototype.hasOwnProperty.call(rollHistoryByCampaign, activeCampaignId)) return;
+    try {
+      localStorage.setItem(rollHistoryKeyFor(activeCampaignId), JSON.stringify(rollHistory));
+    } catch (error) {
+      console.error(`No se pudo guardar el historial de tiradas de ${activeCampaignId}.`, error);
+    }
+  }, [activeCampaignId, rollHistory, rollHistoryByCampaign]);
+
+  useEffect(() => {
+    if (!('BroadcastChannel' in window)) return undefined;
+    const channel = new BroadcastChannel(`dd5e-roll-history-${activeCampaignId}`);
+    rollHistoryChannelRef.current = channel;
+    channel.onmessage = ({ data }) => {
+      if (data?.type === 'roll') recordRoll(data.payload);
+    };
+    return () => {
+      rollHistoryChannelRef.current = null;
+      channel.close();
+    };
+  }, [activeCampaignId, recordRoll]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !activeCampaign?.isRemote) {
@@ -417,8 +532,10 @@ export function GameProvider({ children }) {
         return;
       }
 
-      let privateData = null;
-      if (activeCampaign.role === 'owner') {
+      const pendingCampaign = readPendingState(pendingCampaignStateKeyFor(activeCampaignId));
+      const pendingPrivate = readPendingState(pendingPrivateStateKeyFor(activeCampaignId));
+      let privateData = pendingPrivate ? { state: pendingPrivate.state } : null;
+      if (activeCampaign.role === 'owner' && !pendingPrivate) {
         const privateResult = await supabase
           .from('campaign_private_state')
           .select('state')
@@ -433,13 +550,16 @@ export function GameProvider({ children }) {
       }
 
       if (Array.isArray(data.characters)) {
-        skipRemotePush.current = !hasLegacyMeasurements(data.characters);
-        setCharacters(data.characters.map(toMetricCharacter));
+        const nextCharacters = Array.isArray(pendingCampaign?.characters)
+          ? pendingCampaign.characters
+          : data.characters;
+        skipRemotePush.current = !pendingCampaign && !hasLegacyMeasurements(data.characters);
+        setCharacters(nextCharacters.map(toMetricCharacter));
       }
-      skipRemotePrivatePush.current = true;
+      skipRemotePrivatePush.current = !pendingPrivate;
       setCampaignState({
         ...loadCampaignState(activeCampaignId),
-        ...stripPrivateCampaignData(data.state),
+        ...stripPrivateCampaignData(pendingCampaign?.state || data.state),
       });
       setPrivateCampaignState(
         activeCampaign.role === 'owner'
@@ -448,7 +568,7 @@ export function GameProvider({ children }) {
       );
       setRemoteLoadedCampaignId(activeCampaignId);
       lastCloudError.current = '';
-      setSyncStatus('synced');
+      setSyncStatus(pendingCampaign || pendingPrivate ? 'syncing' : 'synced');
       setLastSyncedAt(new Date());
     };
     loadRemoteCampaign();
@@ -500,9 +620,11 @@ export function GameProvider({ children }) {
         setOnlineCount(Math.max(1, Object.keys(state).length));
       })
       .on('broadcast', { event: 'dice_roll' }, ({ payload }) => {
-        if (payload?.player && payload?.label) {
-          toastRef.current?.(`${payload.player}: ${payload.label} → ${payload.total} (${payload.detail})`, 'gold');
-        }
+        if (payload?.campaignId && payload.campaignId !== activeCampaignId) return;
+        if (!payload?.player || !payload?.label) return;
+        recordRoll(payload);
+        rollHistoryChannelRef.current?.postMessage({ type: 'roll', payload });
+        toastRef.current?.(`${payload.player}: ${payload.label} → ${payload.total} (${payload.detail})`, 'gold');
       })
       .on('broadcast', { event: 'party_check' }, ({ payload }) => {
         applyPartyCheckEvent(payload);
@@ -526,9 +648,11 @@ export function GameProvider({ children }) {
     activeCampaign?.role,
     applyPartyCheckEvent,
     authReady,
+    recordRoll,
     reportCloudError,
     setCampaignState,
     setPrivateCampaignState,
+    syncRetryCount,
   ]);
 
   useEffect(() => {
@@ -548,6 +672,9 @@ export function GameProvider({ children }) {
     ));
     setPrivateCampaignStates((current) => (
       current[id] ? current : { ...current, [id]: loadPrivateCampaignState(id) }
+    ));
+    setRollHistoryByCampaign((current) => (
+      current[id] ? current : { ...current, [id]: loadRollHistory(id) }
     ));
     setRemoteLoadedCampaignId(null);
     setActiveCampaignId(id);
@@ -624,7 +751,9 @@ export function GameProvider({ children }) {
   }, [authReady, reportCloudError]);
 
   const joinCampaignByCode = useCallback(async (rawCode) => {
-    const code = String(rawCode || '').trim().replace(/[\s-]/g, '').toLowerCase();
+    const code = extractInviteCode(rawCode, window.location.origin)
+      .replace(/[\s-]/g, '')
+      .toLowerCase();
     if (!code) return null;
     if (!isSupabaseConfigured || !supabase) {
       toastRef.current?.('Configura Supabase para unirte a salas remotas', 'danger');
@@ -645,7 +774,11 @@ export function GameProvider({ children }) {
       p_invite_code: code,
     });
     if (error) {
-      if (error.message?.includes('invalid_invitation_code')) {
+      if (error.message?.includes('invite_expired')) {
+        toastRef.current?.('Este enlace venció. Pídele al DM que genere uno nuevo.', 'danger');
+      } else if (error.message?.includes('invite_limit_reached')) {
+        toastRef.current?.('Este enlace alcanzó el límite de usos. Pídele al DM que lo renueve.', 'danger');
+      } else if (error.message?.includes('invalid_invitation_code')) {
         toastRef.current?.('Código de invitación no válido.', 'danger');
       } else {
         reportCloudError(error);
@@ -688,11 +821,58 @@ export function GameProvider({ children }) {
     return next;
   }, [authReady, reportCloudError]);
 
-  const broadcastRoll = useCallback((payload) => {
-    if (channelRef.current) {
-      channelRef.current.send({ type: 'broadcast', event: 'dice_roll', payload });
+  const renewCampaignInvite = useCallback(async (campaignId) => {
+    const campaign = campaigns.find((item) => item.id === campaignId);
+    if (!campaign || campaign.role !== 'owner') return null;
+    if (!isSupabaseConfigured || !supabase) {
+      toastRef.current?.('Las invitaciones requieren una campaña compartida con Supabase.', 'danger');
+      return null;
     }
-  }, []);
+    if (!authReady) {
+      toastRef.current?.('La sesión segura todavía no está lista. Inténtalo de nuevo en unos segundos.', 'danger');
+      return null;
+    }
+
+    const inviteCode = crypto.randomUUID().replace(/-/g, '');
+    let error;
+    try {
+      ({ error } = await supabase.rpc('renew_campaign_invite', {
+        p_campaign_id: campaignId,
+        p_invite_code: inviteCode,
+      }));
+    } catch (requestError) {
+      reportCloudError(requestError);
+      return null;
+    }
+    if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883') {
+        toastRef.current?.('Ejecuta supabase_improvements.sql para renovar invitaciones.', 'danger');
+      } else {
+        reportCloudError(error);
+      }
+      return null;
+    }
+
+    setCampaigns((list) =>
+      list.map((item) => (item.id === campaignId ? { ...item, inviteCode } : item)),
+    );
+    toastRef.current?.('Nuevo enlace generado. Caduca en 30 días; el anterior dejó de funcionar.', 'heal');
+    return inviteCode;
+  }, [authReady, campaigns, reportCloudError]);
+
+  const broadcastRoll = useCallback((payload) => {
+    const event = {
+      ...payload,
+      id: crypto.randomUUID(),
+      campaignId: activeCampaignId,
+      createdAt: new Date().toISOString(),
+    };
+    recordRoll(event);
+    if (channelRef.current) {
+      channelRef.current.send({ type: 'broadcast', event: 'dice_roll', payload: event });
+    }
+    rollHistoryChannelRef.current?.postMessage({ type: 'roll', payload: event });
+  }, [activeCampaignId, recordRoll]);
 
   const broadcastPartyCheckEvent = useCallback((event) => {
     const payload = { campaignId: activeCampaignId, ...event };
@@ -753,6 +933,10 @@ export function GameProvider({ children }) {
     toastRef.current = toast;
   }, [toast]);
 
+  const clearRollHistory = useCallback(() => {
+    setRollHistoryByCampaign((current) => ({ ...current, [activeCampaignId]: [] }));
+  }, [activeCampaignId]);
+
   const updateCharacter = useCallback((id, updater) => {
     setCharacters((list) => list.map((c) => (c.id === id ? updater(c) : c)));
   }, []);
@@ -762,8 +946,24 @@ export function GameProvider({ children }) {
   }, []);
 
   const removeCharacter = useCallback((id) => {
-    setCharacters((list) => list.filter((c) => c.id !== id));
-  }, []);
+    const character = characters.find((item) => item.id === id);
+    if (!character) return;
+    const deletedCampaignId = activeCampaignId;
+    setCharacters((list) => list.filter((item) => item.id !== id));
+    toastRef.current?.(`Ficha de ${character.name} eliminada`, 'danger', {
+      label: 'Deshacer',
+      onClick: () => {
+        if (activeCampaignIdRef.current !== deletedCampaignId) {
+          toastRef.current?.('Vuelve a la campaña donde estaba esa ficha para deshacer la eliminación.', 'danger');
+          return;
+        }
+        setCharacters((list) =>
+          list.some((item) => item.id === id) ? list : [...list, character],
+        );
+        toastRef.current?.(`Ficha de ${character.name} restaurada`, 'heal');
+      },
+    });
+  }, [activeCampaignId, characters]);
 
   const replaceCharacters = useCallback((list) => {
     setCharacters(list);
@@ -792,7 +992,10 @@ export function GameProvider({ children }) {
     switchCampaign,
     createCampaign,
     joinCampaignByCode,
+    renewCampaignInvite,
     broadcastRoll,
+    rollHistory,
+    clearRollHistory,
     partyCheck,
     requestPartyCheck,
     submitPartyCheckResult,

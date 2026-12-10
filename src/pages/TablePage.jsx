@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import { useGame } from '../context/GameContext';
 import { hpBarClass, hpPct, hpTextClass } from '../utils/character';
@@ -36,6 +36,8 @@ const updateSharedValue = (updateCampaignState, key, updater, fallback) =>
 
 export default function TablePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const previewMode = searchParams.get('preview') === 'dm';
   const {
     characters,
     activeCampaign,
@@ -44,6 +46,8 @@ export default function TablePage() {
     isCloudSync,
     syncStatus,
     onlineCount,
+    rollHistory,
+    clearRollHistory,
   } = useGame();
   const campaignId = activeCampaign?.id || 'baldur';
   const [selectedCharacters, setSelectedCharacters] = useState(() => ({
@@ -144,6 +148,7 @@ export default function TablePage() {
   ]);
 
   const selectCharacter = (id) => {
+    if (previewMode) return;
     setSelectedCharacters((current) => ({ ...current, [campaignId]: id }));
     try {
       localStorage.setItem(`dd5e-table-character-${campaignId}`, id);
@@ -154,6 +159,7 @@ export default function TablePage() {
 
   const saveJournalEntry = (event) => {
     event.preventDefault();
+    if (previewMode) return;
     const text = journalDraft.trim();
     if (!text) return;
     updateSharedValue(
@@ -173,14 +179,14 @@ export default function TablePage() {
   };
 
   const vote = (optionId) => {
-    if (!selectedCharacter || !poll) return;
+    if (previewMode || !selectedCharacter || !poll) return;
     updateCampaignState((current) => ({
       playerPoll: recordPlayerVote(current.playerPoll, selectedCharacter.id, optionId),
     }));
   };
 
   const updateSharedNotes = (notes) =>
-    updateCampaignState({ sharedNotes: notes });
+    !previewMode && updateCampaignState({ sharedNotes: notes });
 
   const objectiveLines = Array.isArray(board.objectives) ? board.objectives : [];
   const clueLines = Array.isArray(board.clues) ? board.clues : [];
@@ -208,25 +214,48 @@ export default function TablePage() {
             }`}>
               {syncLabel}
             </span>
-            <button
-              type="button"
-              onClick={() => navigate('/')}
-              aria-label="Volver al grupo"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary"
-            >
-              <Icon name="groups" size={18} />
-            </button>
+            {previewMode ? (
+              <button
+                type="button"
+                onClick={() => navigate('/dm')}
+                className="inline-flex min-h-11 items-center gap-xs rounded bg-semantic-magic/15 px-sm text-label-sm text-semantic-magic"
+              >
+                <Icon name="arrow_back" size={16} />
+                Volver al DM
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                aria-label="Volver al grupo"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary"
+              >
+                <Icon name="groups" size={18} />
+              </button>
+            )}
           </div>
         </div>
       </header>
 
       <main className="mx-auto flex max-w-[1000px] flex-col gap-md px-md py-md pb-24 sm:px-lg sm:py-lg">
+        {previewMode && (
+          <aside className="rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 p-md">
+            <p className="flex items-center gap-xs text-label-lg font-semibold text-semantic-magic">
+              <Icon name="visibility" size={18} />
+              Vista previa de jugador
+            </p>
+            <p className="mt-xs text-body-sm text-text-secondary">
+              Esta pantalla solo usa información compartida con la party. Las votaciones, el diario y las notas están en modo de solo lectura.
+            </p>
+          </aside>
+        )}
         {selectedCharacter && (
           <label className="flex flex-col gap-xs rounded-lg border-subtle bg-surface-1 p-md text-label-sm text-text-secondary">
             <span className="font-semibold text-text-primary">Tu personaje en esta mesa</span>
             <select
               value={selectedCharacter.id}
               onChange={(event) => selectCharacter(event.target.value)}
+              disabled={previewMode}
               className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
             >
               {presentCharacters.map((character) => (
@@ -284,7 +313,7 @@ export default function TablePage() {
                 </div>
               ))}
             </div>
-            {activeCharacterTurn && (
+            {activeCharacterTurn && !previewMode && (
               <button
                 type="button"
                 onClick={() => navigate(`/hoja/${selectedCharacter.id}`)}
@@ -315,7 +344,7 @@ export default function TablePage() {
                 <button
                   key={option.id}
                   type="button"
-                  disabled={!selectedCharacter}
+                  disabled={!selectedCharacter || previewMode}
                   onClick={() => vote(option.id)}
                   aria-pressed={poll.votes[selectedCharacter?.id] === option.id}
                   className={`flex min-h-11 items-center justify-between gap-sm rounded border px-sm text-left text-body-sm ${
@@ -335,6 +364,46 @@ export default function TablePage() {
               </p>
             )}
           </section>
+        )}
+
+        {rollHistory.length > 0 && (
+          <details className="group rounded-lg border-subtle bg-surface-1 p-md">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
+              <span className="flex items-center gap-xs">
+                <Icon name="casino" size={18} className="text-accent-gold" />
+                <span className="epic-heading text-title-md text-text-primary">Historial de tiradas</span>
+                <span className="text-label-sm text-text-muted">{rollHistory.length}</span>
+              </span>
+              <Icon name="expand_more" size={18} className="text-text-secondary transition-transform group-open:rotate-180" />
+            </summary>
+            <p className="mt-xs text-label-sm text-text-muted">
+              Guardado solo en este dispositivo; muestra las tiradas recibidas durante esta campaña.
+            </p>
+            <ol className="mt-sm flex max-h-80 flex-col gap-xs overflow-y-auto">
+              {rollHistory.slice(0, 12).map((roll) => (
+                <li key={roll.id} className="flex items-center justify-between gap-sm rounded bg-surface-2 px-sm py-xs">
+                  <div className="min-w-0">
+                    <p className="truncate text-body-sm text-text-primary">
+                      <span className="font-semibold">{roll.player}</span> · {roll.label}
+                    </p>
+                    <p className="text-label-sm text-text-muted">{roll.detail}</p>
+                  </div>
+                  <span className="shrink-0 rounded bg-surface-1 px-sm py-xs text-label-lg font-bold text-accent-gold tabular-data">
+                    {roll.total}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {!previewMode && (
+              <button
+                type="button"
+                onClick={clearRollHistory}
+                className="mt-sm min-h-11 rounded px-sm text-label-sm text-text-secondary hover:text-semantic-danger"
+              >
+                Limpiar historial de este dispositivo
+              </button>
+            )}
+          </details>
         )}
 
         {recap.summary && (
@@ -483,7 +552,7 @@ export default function TablePage() {
             </span>
             <Icon name="expand_more" size={18} className="text-text-secondary transition-transform group-open:rotate-180" />
           </summary>
-          <form onSubmit={saveJournalEntry} className="mt-sm flex flex-col gap-xs">
+          {!previewMode && <form onSubmit={saveJournalEntry} className="mt-sm flex flex-col gap-xs">
             <div className="grid grid-cols-1 gap-xs sm:grid-cols-[1fr_auto]">
               <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                 Tipo de nota
@@ -512,7 +581,8 @@ export default function TablePage() {
             <button type="submit" disabled={!journalDraft.trim()} className="min-h-11 w-full rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold disabled:opacity-50">
               Añadir al diario compartido
             </button>
-          </form>
+          </form>}
+          {previewMode && <p className="mt-sm text-label-sm text-text-muted">El diario está en modo de solo lectura durante la vista previa.</p>}
           <div className="mt-sm flex max-h-80 flex-col gap-xs overflow-y-auto">
             {journal.slice(0, 20).map((entry) => (
               <article key={entry.id} className="rounded bg-surface-2 p-sm">
@@ -540,6 +610,7 @@ export default function TablePage() {
               rows={3}
               value={sharedNotes}
               onChange={(event) => updateSharedNotes(event.target.value)}
+              disabled={previewMode}
               placeholder="Anota un plan o un detalle que todos deban recordar..."
               className="resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
             />

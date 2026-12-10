@@ -1293,6 +1293,7 @@ export default function CombatPage() {
     const template = {
       id: crypto.randomUUID(),
       name: name.trim(),
+      environment: encounterEnv,
       savedAt: new Date().toISOString(),
       entries: encounter.entries
         .filter((entry) => entry.kind === 'npc')
@@ -1329,6 +1330,7 @@ export default function CombatPage() {
       entries: [...prev.entries, ...entries],
       log: [`R${prev.round} · Encuentro cargado: ${template.name}`, ...(prev.log || [])].slice(0, 35),
     }));
+    if (template.environment) setEncounterEnv(template.environment);
     toast(`Encuentro cargado: ${template.name}`, 'gold');
   };
 
@@ -2738,8 +2740,16 @@ export default function CombatPage() {
                 <div className="flex flex-wrap gap-xs">
                   {encounterLibrary.map((template) => (
                     <div key={template.id} className="flex items-center gap-1 rounded bg-surface-2 border-subtle pl-sm pr-xs py-0.5">
-                      <button type="button" onClick={() => loadEncounterTemplate(template)} className="text-label-sm text-text-primary hover:text-accent-gold">
-                        {template.name} ({template.entries.length})
+                      <button
+                        type="button"
+                        onClick={() => loadEncounterTemplate(template)}
+                        aria-label={`Cargar ${template.name}, ${template.entries.length} enemigos, entorno ${template.environment || 'sin especificar'}`}
+                        className="flex min-h-11 items-center gap-xs text-left text-label-sm text-text-primary hover:text-accent-gold"
+                      >
+                        <span>{template.name} ({template.entries.length})</span>
+                        {template.environment && (
+                          <span className="text-label-sm text-text-muted">· {template.environment}</span>
+                        )}
                       </button>
                       <button
                         type="button"

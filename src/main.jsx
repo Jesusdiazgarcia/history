@@ -7,9 +7,15 @@ import App from './App.jsx'
 createRoot(document.getElementById('root')).render(
   <BrowserRouter>
     <StrictMode>
-
       <App />
-
     </StrictMode>
-  </BrowserRouter >
+  </BrowserRouter>
 )
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((error) => {
+      console.error('No se pudo registrar el modo sin conexión.', error);
+    });
+  });
+}

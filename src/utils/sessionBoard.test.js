@@ -4,6 +4,7 @@ import {
   createLiveTableSnapshot,
   normalizePlayerPoll,
   recordPlayerVote,
+  revealPendingClue,
 } from './sessionBoard';
 
 describe('createLiveTableSnapshot', () => {
@@ -61,5 +62,30 @@ describe('player polls', () => {
     });
 
     expect(normalized.votes).toEqual({});
+  });
+});
+
+describe('staged clue reveal', () => {
+  it('moves one private clue to the public board without revealing the others', () => {
+    const result = revealPendingClue(
+      { clues: ['La puerta está marcada', 'El guardia miente'] },
+      { clues: ['La torre está al norte'] },
+      0,
+    );
+
+    expect(result).toEqual({
+      session: { clues: ['El guardia miente'] },
+      playerBoard: { clues: ['La torre está al norte', 'La puerta está marcada'] },
+    });
+  });
+
+  it('does not duplicate a clue already on the public board', () => {
+    const result = revealPendingClue(
+      { clues: ['La puerta está marcada'] },
+      { clues: ['La puerta está marcada'] },
+      0,
+    );
+
+    expect(result.playerBoard.clues).toEqual(['La puerta está marcada']);
   });
 });

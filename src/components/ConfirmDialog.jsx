@@ -6,6 +6,7 @@ export default function ConfirmDialog({
   title,
   message,
   confirmLabel = 'Eliminar',
+  confirmDisabled = false,
   onConfirm,
   onCancel,
   variant = 'danger',
@@ -63,7 +64,8 @@ export default function ConfirmDialog({
           </button>
           <button
             onClick={onConfirm}
-            className={`px-md py-sm rounded font-semibold text-label-lg hover:brightness-110 ${
+            disabled={confirmDisabled}
+            className={`px-md py-sm rounded font-semibold text-label-lg hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 ${
               variant === 'danger'
                 ? 'bg-semantic-danger text-on-semantic-danger hover:brightness-110'
                 : 'bg-semantic-info text-on-semantic-info hover:brightness-110'
