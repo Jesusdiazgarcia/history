@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
 import RulesModal from '../components/RulesModal';
@@ -19,6 +19,22 @@ const DEFAULT_TOPICS = {
   quests: [],
   npcs: [],
   places: [],
+  sessionArchives: [],
+  attendance: {},
+  sessionPrep: {
+    hook: '',
+    startingPlace: '',
+    obstacle: '',
+    ally: '',
+    climax: '',
+    nextLead: '',
+  },
+  playerRecap: {
+    summary: '',
+    objective: '',
+    nextLead: '',
+    knownNames: '',
+  },
   session: {
     objectives: [],
     clues: [],
@@ -26,6 +42,26 @@ const DEFAULT_TOPICS = {
     nextEncounter: '',
     clock: 0,
   },
+};
+
+const normalizeTopics = (parsed) => ({
+  ...DEFAULT_TOPICS,
+  ...parsed,
+  session: { ...DEFAULT_TOPICS.session, ...(parsed?.session || {}) },
+  sessionPrep: { ...DEFAULT_TOPICS.sessionPrep, ...(parsed?.sessionPrep || {}) },
+  playerRecap: { ...DEFAULT_TOPICS.playerRecap, ...(parsed?.playerRecap || {}) },
+  attendance: { ...DEFAULT_TOPICS.attendance, ...(parsed?.attendance || {}) },
+});
+
+const loadTopics = (key) => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+    return parsed && typeof parsed === 'object'
+      ? normalizeTopics(parsed)
+      : DEFAULT_TOPICS;
+  } catch {
+    return DEFAULT_TOPICS;
+  }
 };
 
 export default function DmPage() {
@@ -38,27 +74,39 @@ export default function DmPage() {
     onlineCount,
     isCloudSync,
     syncStatus,
+    campaignState,
+    updateCampaignState,
   } = useGame();
   const topicsKey = `dd5e-dm-topics-${activeCampaign?.id || 'baldur'}`;
 
-  const [topics, setTopics] = useState(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(topicsKey) || 'null');
-      return parsed && typeof parsed === 'object'
-        ? {
-            ...DEFAULT_TOPICS,
-            ...parsed,
-            session: { ...DEFAULT_TOPICS.session, ...(parsed.session || {}) },
-          }
-        : DEFAULT_TOPICS;
-    } catch {
-      return DEFAULT_TOPICS;
-    }
-  });
+  const [topicsByCampaign, setTopicsByCampaign] = useState(() => ({
+    [topicsKey]: loadTopics(topicsKey),
+  }));
+  const topics = normalizeTopics(
+    campaignState.dmTopics || topicsByCampaign[topicsKey] || loadTopics(topicsKey),
+  );
+  const setTopics = useCallback((updater) => {
+    const previous = normalizeTopics(
+      campaignState.dmTopics || topicsByCampaign[topicsKey] || loadTopics(topicsKey),
+    );
+    const next = normalizeTopics(typeof updater === 'function' ? updater(previous) : updater);
+    setTopicsByCampaign((current) => ({ ...current, [topicsKey]: next }));
+    if (!isCloudSync || syncStatus !== 'syncing') updateCampaignState({ dmTopics: next });
+  }, [campaignState.dmTopics, isCloudSync, syncStatus, topicsByCampaign, topicsKey, updateCampaignState]);
   const [tab, setTab] = useState('quests');
+  const [prepStep, setPrepStep] = useState(0);
   const [sessionText, setSessionText] = useState({ objective: '', clue: '', npc: '' });
+  const [sessionArchiveForm, setSessionArchiveForm] = useState({
+    title: '',
+    summary: '',
+    decisions: '',
+    rewards: '',
+    pending: '',
+  });
+  const [shareDraft, setShareDraft] = useState('');
   const [moduleFilter, setModuleFilter] = useState('recommended');
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [rulesQuery, setRulesQuery] = useState('');
 
   const avgPartyLevel = characters.length
     ? Math.max(1, Math.round(characters.reduce((s, c) => s + c.level, 0) / characters.length))
@@ -68,18 +116,33 @@ export default function DmPage() {
     moduleFilter === 'recommended'
       ? CAMPAIGN_MODULES.filter((m) => avgPartyLevel >= m.minLevel && avgPartyLevel <= m.maxLevel)
       : CAMPAIGN_MODULES;
+  const sessionPrep = { ...DEFAULT_TOPICS.sessionPrep, ...(topics.sessionPrep || {}) };
+  const needsAttention = characters
+    .filter((character) => topics.attendance[character.id] !== false)
+    .map((character) => {
+      const reasons = [];
+      const health = hpPct(character);
+      if (health <= 25) reasons.push(`${health}% de PG`);
+      if ((character.exhaustion || 0) > 0) reasons.push(`Agotamiento ${character.exhaustion}/6`);
+      const emptyResources = (character.resources || []).filter((resource) => resource.current <= 0);
+      if (emptyResources.length) reasons.push(`Sin ${emptyResources.map((resource) => resource.name).join(', ')}`);
+      return { character, reasons };
+    })
+    .filter(({ reasons }) => reasons.length > 0)
+    .sort((a, b) => hpPct(a.character) - hpPct(b.character));
 
   const loadCampaignModule = (mod) => {
-    setTopics({
+    setTopics((current) => ({
+      ...current,
       quests: mod.quests.map((q) => ({ id: crypto.randomUUID(), ...q })),
       npcs: mod.npcs.map((n) => ({ id: crypto.randomUUID(), ...n })),
       places: mod.places.map((p) => ({ id: crypto.randomUUID(), ...p })),
-    });
+    }));
     toast(`Campaña cargada: ${mod.name} (Nv. ${mod.minLevel}–${mod.maxLevel})`, 'heal');
   };
 
   const [questForm, setQuestForm] = useState({ title: '', status: 'Activa' });
-  const [npcForm, setNpcForm] = useState({ name: '', role: '', attitude: 'Neutral' });
+  const [npcForm, setNpcForm] = useState({ name: '', role: '', attitude: 'Neutral', voice: '', motivation: '' });
   const [placeForm, setPlaceForm] = useState({ name: '', secret: '' });
 
   useEffect(() => {
@@ -89,6 +152,11 @@ export default function DmPage() {
       /* storage unavailable */
     }
   }, [topics, topicsKey]);
+
+  useEffect(() => {
+    if (isCloudSync && syncStatus === 'syncing') return;
+    if (!campaignState.dmTopics) updateCampaignState({ dmTopics: topics });
+  }, [campaignState.dmTopics, isCloudSync, syncStatus, topics, updateCampaignState]);
 
   const adjustHeroHp = (hero, amount) => {
     const next = Math.max(0, Math.min(hero.hp.max, hero.hp.current + amount));
@@ -124,13 +192,71 @@ export default function DmPage() {
     setTopics((t) => ({
       ...t,
       npcs: [
-        { id: crypto.randomUUID(), name, role: npcForm.role.trim(), attitude: npcForm.attitude },
+        {
+          id: crypto.randomUUID(),
+          name,
+          role: npcForm.role.trim(),
+          attitude: npcForm.attitude,
+          voice: npcForm.voice.trim(),
+          motivation: npcForm.motivation.trim(),
+        },
         ...t.npcs,
       ],
     }));
-    setNpcForm({ name: '', role: '', attitude: 'Neutral' });
+    setNpcForm({ name: '', role: '', attitude: 'Neutral', voice: '', motivation: '' });
     toast(`PNJ añadido: ${name}`, 'gold');
   };
+
+  const archiveSession = (event) => {
+    event.preventDefault();
+    if (!sessionArchiveForm.title.trim() || !sessionArchiveForm.summary.trim()) return;
+    setTopics((current) => ({
+      ...current,
+      sessionArchives: [{
+        id: crypto.randomUUID(),
+        title: sessionArchiveForm.title.trim(),
+        summary: sessionArchiveForm.summary.trim(),
+        decisions: sessionArchiveForm.decisions.trim(),
+        rewards: sessionArchiveForm.rewards.trim(),
+        pending: sessionArchiveForm.pending.trim(),
+        savedAt: new Date().toISOString(),
+      }, ...(current.sessionArchives || [])],
+    }));
+    setSessionArchiveForm({ title: '', summary: '', decisions: '', rewards: '', pending: '' });
+    toast('Sesión archivada', 'heal');
+  };
+
+  const prepareShareDraft = (archive) => {
+    const lines = [`${archive.title}`, '', archive.summary];
+    if (archive.rewards) lines.push('', `Recompensas: ${archive.rewards}`);
+    setShareDraft(lines.join('\n'));
+  };
+
+  const copyShareDraft = async () => {
+    if (!shareDraft.trim()) return;
+    if (!navigator.clipboard?.writeText) {
+      toast('El portapapeles no está disponible en este contexto; copia el texto del borrador manualmente.', 'danger');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(shareDraft);
+      toast('Resumen copiado. Revisa el texto antes de compartirlo.', 'heal');
+    } catch {
+      toast('No se pudo acceder al portapapeles; copia el texto del borrador manualmente.', 'danger');
+    }
+  };
+
+  const updateSessionPrep = (patch) =>
+    setTopics((current) => ({
+      ...current,
+      sessionPrep: { ...DEFAULT_TOPICS.sessionPrep, ...(current.sessionPrep || {}), ...patch },
+    }));
+
+  const updatePlayerRecap = (patch) =>
+    setTopics((current) => ({
+      ...current,
+      playerRecap: { ...DEFAULT_TOPICS.playerRecap, ...(current.playerRecap || {}), ...patch },
+    }));
 
   const updateSession = (patch) =>
     setTopics((current) => ({
@@ -196,7 +322,10 @@ export default function DmPage() {
           <div className="flex flex-wrap items-center gap-sm">
             <button
               type="button"
-              onClick={() => setRulesOpen(true)}
+              onClick={() => {
+                setRulesQuery('');
+                setRulesOpen(true);
+              }}
               aria-label="Compendio de reglas 5e"
               className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
             >
@@ -220,6 +349,126 @@ export default function DmPage() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter flex flex-col gap-lg">
+        <section className="grid grid-cols-1 lg:grid-cols-2 gap-md" aria-label="Resumen de atención">
+          <div className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+            <div className="flex items-center justify-between gap-sm">
+              <h2 className="epic-heading text-title-md text-accent-gold">Qué necesita atención</h2>
+              <span className="rounded-full bg-surface-2 px-sm py-0.5 text-label-sm text-text-secondary">
+                {needsAttention.length} {needsAttention.length === 1 ? 'personaje' : 'personajes'}
+              </span>
+            </div>
+            {needsAttention.length ? (
+              <ul className="flex flex-col gap-xs">
+                {needsAttention.slice(0, 5).map(({ character, reasons }) => (
+                  <li key={character.id} className="flex items-center justify-between gap-sm rounded bg-surface-2 px-sm py-xs">
+                    <span className="text-body-sm text-text-primary">{character.name}</span>
+                    <span className="text-label-sm text-semantic-warning text-right">{reasons.join(' · ')}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-body-sm text-text-secondary">Sin PG críticos, agotamiento ni recursos agotados.</p>
+            )}
+            <div className="flex flex-wrap gap-xs">
+              <button type="button" onClick={() => navigate('/')} className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-secondary hover:text-text-primary">Revisar personajes</button>
+              <button type="button" onClick={() => navigate('/combate')} className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Abrir combate</button>
+            </div>
+          </div>
+          <div className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+            <h2 className="epic-heading text-title-md text-accent-gold">Continuidad de sesión</h2>
+            <p className="text-body-sm text-text-secondary">
+              {topics.session?.nextEncounter
+                ? `Próximo encuentro: ${topics.session.nextEncounter}`
+                : 'No has anotado un próximo encuentro.'}
+            </p>
+            <p className="text-label-sm text-text-muted">
+              {(topics.session?.objectives || []).length} objetivos abiertos · {(topics.session?.clues || []).length} pistas pendientes
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('session');
+                document.getElementById('dm-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
+              className="self-start px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:bg-surface-hover"
+            >
+              Continuar preparando sesión
+            </button>
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-accent-gold/35 bg-surface-1 p-md lg:p-lg">
+          <div className="flex flex-col gap-sm sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <span className="text-label-sm font-semibold uppercase tracking-wider text-accent-gold">Preparación guiada</span>
+              <h2 className="epic-heading mt-xs text-title-md text-text-primary">Prepara una primera sesión</h2>
+              <p className="mt-xs max-w-3xl text-body-sm text-text-secondary">
+                Un gancho, un obstáculo y un cierre bastan para empezar. Este borrador se guarda como nota privada del DM.
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full bg-surface-2 px-sm py-xs text-label-sm text-text-secondary">
+              Paso {prepStep + 1} de 3
+            </span>
+          </div>
+          <div className="my-md grid grid-cols-3 gap-xs" aria-hidden="true">
+            {[0, 1, 2].map((step) => (
+              <span key={step} className={`h-1 rounded-full ${step <= prepStep ? 'bg-accent-gold' : 'bg-surface-2'}`} />
+            ))}
+          </div>
+          <div className="grid grid-cols-1 gap-sm lg:grid-cols-2">
+            {(prepStep === 0
+              ? [
+                  ['hook', '1. El gancho', '¿Qué problema hace salir al grupo?'],
+                  ['startingPlace', 'Dónde empieza', '¿Qué ve el grupo al llegar?'],
+                ]
+              : prepStep === 1
+                ? [
+                    ['obstacle', '2. El obstáculo', '¿Qué complica la misión o exige una decisión?'],
+                    ['ally', 'Un rostro conocido', '¿Qué PNJ puede orientar o ayudar al grupo?'],
+                  ]
+                : [
+                    ['climax', '3. El momento decisivo', '¿Qué situación cierra esta aventura?'],
+                    ['nextLead', 'Una pista para después', '¿Qué pregunta queda abierta al final?'],
+                  ]
+            ).map(([key, label, help]) => (
+              <label key={key} className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                <span className="font-semibold text-text-primary">{label}</span>
+                <textarea
+                  value={sessionPrep[key]}
+                  onChange={(event) => updateSessionPrep({ [key]: event.target.value })}
+                  placeholder={help}
+                  rows={2}
+                  className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+                />
+              </label>
+            ))}
+          </div>
+          <div className="mt-md flex flex-col gap-xs sm:flex-row sm:justify-between">
+            <button
+              type="button"
+              onClick={() => setPrepStep((step) => Math.max(0, step - 1))}
+              disabled={prepStep === 0}
+              className="min-h-11 rounded border border-outline/35 bg-surface-2 px-md text-label-sm font-semibold text-text-secondary disabled:opacity-40"
+            >
+              Paso anterior
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (prepStep < 2) setPrepStep((step) => step + 1);
+                else {
+                  updateSessionPrep({ completedAt: new Date().toISOString() });
+                  setPrepStep(0);
+                  toast('Guía de sesión guardada en las notas privadas del DM', 'heal');
+                }
+              }}
+              className="min-h-11 rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold"
+            >
+              {prepStep < 2 ? 'Siguiente paso' : 'Terminar y guardar'}
+            </button>
+          </div>
+        </section>
+
         <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
           <div className="flex flex-wrap items-center justify-between gap-sm">
             <div>
@@ -300,11 +549,11 @@ export default function DmPage() {
           </div>
         </section>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
+        <div id="dm-workspace" className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start scroll-mt-24">
           {/* Party en vivo */}
           <section className="lg:col-span-7 flex flex-col gap-md">
             <h2 className="epic-heading text-title-md text-accent-gold">
-              Party en Vivo ({characters.length})
+              Party en Vivo ({characters.filter((hero) => topics.attendance[hero.id] !== false).length}/{characters.length})
             </h2>
             {characters.length === 0 ? (
               <div className="bg-surface-1 border-subtle rounded-lg p-lg text-body-sm text-text-secondary">
@@ -313,13 +562,14 @@ export default function DmPage() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-md">
                 {characters.map((hero) => {
+                  const isPresent = topics.attendance[hero.id] !== false;
                   const slotSummary = Object.entries(hero.slots || {})
                     .map(([lvl, arr]) => `Nv.${lvl}: ${arr.filter(Boolean).length}/${arr.length}`)
                     .join(' · ');
                   return (
                     <article
                       key={hero.id}
-                      className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm"
+                      className={`bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm ${isPresent ? '' : 'opacity-60'}`}
                     >
                       <div className="flex items-start justify-between gap-sm">
                         <div className="min-w-0">
@@ -331,12 +581,26 @@ export default function DmPage() {
                             {effectiveSpeedMeters(hero).toLocaleString('es-ES')} m
                           </p>
                         </div>
-                        <button
-                          onClick={() => navigate(`/hoja/${hero.id}`)}
-                          className="px-sm py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50 shrink-0"
-                        >
-                          Hoja
-                        </button>
+                        <div className="flex flex-col items-end gap-xs shrink-0">
+                          <button
+                            onClick={() => navigate(`/hoja/${hero.id}`)}
+                            className="px-sm py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50"
+                          >
+                            Hoja
+                          </button>
+                          <label className="inline-flex min-h-11 items-center gap-xs text-label-sm text-text-secondary">
+                            <input
+                              type="checkbox"
+                              checked={isPresent}
+                              onChange={(event) => setTopics((current) => ({
+                                ...current,
+                                attendance: { ...current.attendance, [hero.id]: event.target.checked },
+                              }))}
+                              aria-label={`${hero.name} participa en esta sesión`}
+                            />
+                            Hoy
+                          </label>
+                        </div>
                       </div>
 
                       <div>
@@ -527,6 +791,22 @@ export default function DmPage() {
                       Añadir
                     </button>
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-xs">
+                    <input
+                      type="text"
+                      value={npcForm.voice}
+                      onChange={(e) => setNpcForm((f) => ({ ...f, voice: e.target.value }))}
+                      placeholder="Voz o gesto distintivo"
+                      className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    />
+                    <input
+                      type="text"
+                      value={npcForm.motivation}
+                      onChange={(e) => setNpcForm((f) => ({ ...f, motivation: e.target.value }))}
+                      placeholder="Motivación o deseo"
+                      className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    />
+                  </div>
                 </form>
                 <div className="flex flex-col gap-xs max-h-96 overflow-y-auto">
                   {topics.npcs.map((n) => (
@@ -537,6 +817,8 @@ export default function DmPage() {
                       <div className="min-w-0">
                         <p className="font-semibold text-text-primary truncate">{n.name}</p>
                         {n.role && <p className="text-label-sm text-text-secondary truncate">{n.role}</p>}
+                        {n.voice && <p className="text-label-sm text-text-secondary">Voz: {n.voice}</p>}
+                        {n.motivation && <p className="text-label-sm text-text-secondary">Busca: {n.motivation}</p>}
                       </div>
                       <div className="flex items-center gap-xs shrink-0">
                         <span
@@ -639,6 +921,94 @@ export default function DmPage() {
                     </div>
                   </div>
                 ))}
+
+                <section className="rounded-lg border border-semantic-magic/35 bg-semantic-magic/5 p-md">
+                  <h3 className="text-label-lg font-semibold text-semantic-magic">Resumen visible para jugadores</h3>
+                  <p className="mt-xs text-label-sm text-text-secondary">
+                    Solo estos campos aparecen en el grupo de aventureros. Mantén aquí la información que la party ya conoce; las notas privadas y los secretos no se comparten.
+                  </p>
+                  <div className="mt-sm grid grid-cols-1 gap-sm lg:grid-cols-2">
+                    {[
+                      ['summary', 'Qué ocurrió en la última sesión', 'Dos o tres frases para recordar dónde quedó la historia.'],
+                      ['objective', 'Objetivo actual', 'Qué intenta conseguir el grupo.'],
+                      ['nextLead', 'Siguiente pista', 'Una pista pública que puedan seguir.'],
+                      ['knownNames', 'Personas y lugares conocidos', 'Nombres que conviene recordar.'],
+                    ].map(([key, label, placeholder]) => (
+                      <label key={key} className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                        {label}
+                        <textarea
+                          value={topics.playerRecap?.[key] || ''}
+                          onChange={(event) => updatePlayerRecap({ [key]: event.target.value })}
+                          placeholder={placeholder}
+                          rows={2}
+                          className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="border-t border-outline/30 pt-md flex flex-col gap-sm">
+                  <h3 className="text-label-lg font-semibold text-accent-gold">Archivar sesión</h3>
+                  <form onSubmit={archiveSession} className="grid grid-cols-1 sm:grid-cols-2 gap-xs">
+                    <input
+                      required
+                      value={sessionArchiveForm.title}
+                      onChange={(e) => setSessionArchiveForm((form) => ({ ...form, title: e.target.value }))}
+                      placeholder="Título o número de sesión"
+                      className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    />
+                    <textarea
+                      required
+                      value={sessionArchiveForm.summary}
+                      onChange={(e) => setSessionArchiveForm((form) => ({ ...form, summary: e.target.value }))}
+                      rows={3}
+                      placeholder="Resumen de lo ocurrido"
+                      className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y"
+                    />
+                    <textarea value={sessionArchiveForm.decisions} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, decisions: e.target.value }))} rows={2} placeholder="Decisiones importantes" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
+                    <textarea value={sessionArchiveForm.rewards} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, rewards: e.target.value }))} rows={2} placeholder="Recompensas obtenidas" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
+                    <textarea value={sessionArchiveForm.pending} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, pending: e.target.value }))} rows={2} placeholder="Asuntos pendientes" className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
+                    <button type="submit" className="sm:col-span-2 py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Guardar en el archivo</button>
+                  </form>
+                  {shareDraft && (
+                    <div className="flex flex-col gap-xs rounded bg-surface-2 border-subtle p-sm">
+                      <label htmlFor="public-session-summary" className="text-label-sm text-accent-gold font-semibold">
+                        Borrador para compartir
+                      </label>
+                      <p className="text-label-sm text-text-muted">
+                        No incluye decisiones ni asuntos pendientes. Revisa posibles spoilers antes de copiarlo.
+                      </p>
+                      <textarea
+                        id="public-session-summary"
+                        value={shareDraft}
+                        onChange={(event) => setShareDraft(event.target.value)}
+                        rows={5}
+                        className="px-sm py-xs rounded bg-surface-1 border-subtle text-body-sm text-text-primary resize-y"
+                      />
+                      <div className="flex gap-xs">
+                        <button type="button" onClick={copyShareDraft} className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Copiar resumen</button>
+                        <button type="button" onClick={() => setShareDraft('')} className="px-sm py-xs rounded bg-surface-1 border-subtle text-label-sm text-text-secondary">Cerrar</button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-xs max-h-80 overflow-y-auto">
+                    {(topics.sessionArchives || []).map((archive) => (
+                      <details key={archive.id} className="p-sm rounded bg-surface-2 border-subtle">
+                        <summary className="flex items-center justify-between gap-sm cursor-pointer text-body-sm text-text-primary">
+                          <span><strong>{archive.title}</strong><span className="ml-sm text-label-sm text-text-secondary">{new Date(archive.savedAt).toLocaleDateString('es-ES')}</span></span>
+                        </summary>
+                        <p className="mt-xs text-body-sm text-text-secondary whitespace-pre-wrap">{archive.summary}</p>
+                        {archive.decisions && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Decisiones:</strong> {archive.decisions}</p>}
+                        {archive.rewards && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Recompensas:</strong> {archive.rewards}</p>}
+                        {archive.pending && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Pendiente:</strong> {archive.pending}</p>}
+                        <button type="button" onClick={() => prepareShareDraft(archive)} className="mt-xs mr-sm text-label-sm text-accent-gold">Preparar resumen público</button>
+                        <button type="button" onClick={() => setTopics((current) => ({ ...current, sessionArchives: current.sessionArchives.filter((item) => item.id !== archive.id) }))} className="mt-xs text-label-sm text-semantic-danger">Eliminar archivo</button>
+                      </details>
+                    ))}
+                    {(topics.sessionArchives || []).length === 0 && <p className="text-label-sm text-text-muted">Todavía no hay sesiones archivadas.</p>}
+                  </div>
+                </section>
               </div>
             )}
 
@@ -697,10 +1067,18 @@ export default function DmPage() {
             )}
           </aside>
         </div>
-        <DmToolsPanel activeCampaign={activeCampaign} toast={toast} />
+        <DmToolsPanel
+          activeCampaign={activeCampaign}
+          toast={toast}
+          onOpenCombat={() => navigate('/combate')}
+          campaignState={campaignState}
+          updateCampaignState={updateCampaignState}
+          isCloudSync={isCloudSync}
+          syncStatus={syncStatus}
+        />
       </main>
 
-      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} query={rulesQuery} onQueryChange={setRulesQuery} />
     </div>
   );
 }

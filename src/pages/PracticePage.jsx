@@ -1,0 +1,177 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import BeginnerModeToggle from '../components/BeginnerModeToggle';
+import Icon from '../components/Icon';
+
+const STEPS = [
+  {
+    title: 'Una prueba: ¿lo consigues?',
+    description: 'Cuando intentas algo incierto, el DM puede pedirte una prueba. Suma el dado de 20 caras y tu bonificador.',
+    action: 'Tirar prueba',
+  },
+  {
+    title: 'Un ataque: ¿impacta?',
+    description: 'Suma tu bonificador de ataque al d20. Si igualas o superas la CA del objetivo, impactas; un 1 natural falla y un 20 natural impacta.',
+    action: 'Tirar ataque',
+  },
+  {
+    title: 'Daño: ¿cuánto quita?',
+    description: 'El daño se tira después de impactar. Los dados del daño se suman al modificador indicado por tu arma o conjuro.',
+    action: 'Tirar daño de práctica',
+  },
+];
+
+export default function PracticePage() {
+  const navigate = useNavigate();
+  const [step, setStep] = useState(0);
+  const [result, setResult] = useState(null);
+  const [completed, setCompleted] = useState([]);
+  const current = STEPS[step];
+
+  const rollCurrentStep = () => {
+    if (step === 2) {
+      const dice = Math.floor(Math.random() * 8) + 1;
+      const total = dice + 2;
+      setResult({ label: 'Daño de práctica', detail: `1d8 (${dice}) + 2`, total });
+    } else {
+      const natural = Math.floor(Math.random() * 20) + 1;
+      const bonus = step === 0 ? 3 : 4;
+      const dc = step === 0 ? 12 : 13;
+      const total = natural + bonus;
+      const success = step === 0
+        ? total >= dc
+        : natural === 20 || (natural !== 1 && total >= dc);
+      setResult({
+        label: step === 0 ? 'Prueba de habilidad' : 'Ataque de práctica',
+        detail: `d20 (${natural}) + ${bonus} = ${total} · ${step === 0 ? 'CD' : 'CA'} ${dc}`,
+        total,
+        success,
+        natural,
+      });
+    }
+    setCompleted((previous) => previous.includes(step) ? previous : [...previous, step]);
+  };
+
+  const changeStep = (nextStep) => {
+    setStep(nextStep);
+    setResult(null);
+  };
+
+  return (
+    <div className="min-h-screen bg-canvas text-text-primary">
+      <header className="sticky top-0 z-30 border-b border-outline/40 bg-canvas/95 backdrop-blur">
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-sm px-md py-sm">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="inline-flex min-h-11 items-center gap-xs text-label-sm text-text-secondary hover:text-accent-gold"
+          >
+            <Icon name="arrow_back" size={18} />
+            Grupo
+          </button>
+          <BeginnerModeToggle />
+        </div>
+      </header>
+
+      <main className="mx-auto flex max-w-3xl flex-col gap-md px-md py-lg pb-12">
+        <section className="rounded-xl border border-accent-gold/35 bg-surface-1 p-md sm:p-lg">
+          <span className="text-label-sm font-semibold uppercase tracking-wider text-accent-gold">
+            Práctica sin riesgo
+          </span>
+          <h1 className="mt-xs font-display text-headline-lg text-text-primary">Aprende jugando</h1>
+          <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
+            Prueba las tiradas básicas. Nada de lo que hagas aquí cambia personajes, recursos ni la campaña.
+          </p>
+          <div className="mt-md flex items-center gap-xs" aria-label={`Paso ${step + 1} de 4`}>
+            {[0, 1, 2, 3].map((item) => (
+              <span
+                key={item}
+                className={`h-1.5 flex-1 rounded-full ${item <= step ? 'bg-accent-gold' : 'bg-surface-2'}`}
+              />
+            ))}
+          </div>
+          <p className="mt-xs text-label-sm text-text-muted">Paso {step + 1} de 4</p>
+        </section>
+
+        {step < STEPS.length ? (
+          <section className="rounded-xl border border-outline/35 bg-surface-1 p-md sm:p-lg">
+            <h2 className="text-title-md font-semibold text-accent-gold">{current.title}</h2>
+            <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">{current.description}</p>
+            {step === 0 && (
+              <div className="mt-sm rounded bg-surface-2 p-sm text-label-sm text-text-secondary">
+                Ejemplo: trepar un muro puede ser Atletismo. El DM decide la dificultad y tú sumas el bonificador que aparece en tu hoja.
+              </div>
+            )}
+            {step === 1 && (
+              <div className="mt-sm rounded bg-surface-2 p-sm text-label-sm text-text-secondary">
+                Un ataque no usa una CD: se compara con la Clase de Armadura (CA) del enemigo.
+              </div>
+            )}
+            {step === 2 && (
+              <div className="mt-sm rounded bg-surface-2 p-sm text-label-sm text-text-secondary">
+                Este dado es solo un ejemplo. En una partida real, sigue la fórmula del arma o conjuro de tu personaje.
+              </div>
+            )}
+
+            {result && (
+              <div className={`mt-md rounded-lg border p-md ${result.success === false ? 'border-semantic-warning/40 bg-semantic-warning/10' : 'border-semantic-hp/40 bg-semantic-hp/10'}`} role="status" aria-live="polite">
+                <p className="text-label-sm text-text-secondary">{result.label}</p>
+                <p className="mt-xs text-title-md font-bold text-text-primary">{result.detail}</p>
+                {typeof result.success === 'boolean' && (
+                  <p className="mt-xs text-body-sm font-semibold text-text-primary">
+                    {result.success ? '¡Éxito!' : 'No se alcanzó el objetivo; también es parte del juego.'}
+                  </p>
+                )}
+                {step === 2 && <p className="mt-xs text-label-sm text-text-secondary">En la partida, tira daño solo si el ataque impactó.</p>}
+              </div>
+            )}
+
+            <div className="mt-md flex flex-col gap-xs sm:flex-row">
+              <button
+                type="button"
+                onClick={rollCurrentStep}
+                className="min-h-12 flex-1 rounded bg-accent-gold px-md py-sm font-semibold text-on-accent-gold"
+              >
+                <Icon name="casino" size={17} className="mr-xs inline" />
+                {current.action}
+              </button>
+              <button
+                type="button"
+                disabled={!completed.includes(step)}
+                onClick={() => changeStep(step + 1)}
+                className="min-h-12 rounded border border-outline/40 bg-surface-2 px-md py-sm font-semibold text-text-primary disabled:opacity-40"
+              >
+                Siguiente
+                <Icon name="arrow_forward" size={17} className="ml-xs inline" />
+              </button>
+            </div>
+          </section>
+        ) : (
+          <section className="rounded-xl border border-semantic-hp/40 bg-surface-1 p-md sm:p-lg">
+            <Icon name="check_circle" size={28} className="text-semantic-hp" />
+            <h2 className="mt-sm text-title-md font-semibold text-text-primary">Ya conoces lo esencial</h2>
+            <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
+              Di qué quieres intentar; el DM te orientará sobre la tirada. No hace falta memorizar todas las reglas para empezar.
+            </p>
+            <div className="mt-md flex flex-col gap-xs sm:flex-row">
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="min-h-12 rounded bg-accent-gold px-md py-sm font-semibold text-on-accent-gold"
+              >
+                Volver a mi grupo
+              </button>
+              <button
+                type="button"
+                onClick={() => changeStep(0)}
+                className="min-h-12 rounded border border-outline/40 bg-surface-2 px-md py-sm font-semibold text-text-primary"
+              >
+                Practicar otra vez
+              </button>
+            </div>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

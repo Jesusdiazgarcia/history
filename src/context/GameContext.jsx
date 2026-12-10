@@ -7,10 +7,24 @@ const STORAGE_KEY = 'dd5e-characters-v1';
 const CAMPAIGNS_KEY = 'dd5e-campaigns-v1';
 const ACTIVE_CAMPAIGN_KEY = 'dd5e-active-campaign-v1';
 const SOUND_KEY = 'dd5e-sound-v1';
+const BEGINNER_MODE_KEY = 'dd5e-beginner-mode-v1';
+const EMPTY_CAMPAIGN_STATE = {};
 const GameContext = createContext(null);
 
 const storageKeyForCampaign = (campaignId) =>
   !campaignId || campaignId === 'baldur' ? STORAGE_KEY : `dd5e-characters-${campaignId}`;
+const campaignStateKeyFor = (campaignId) => `dd5e-campaign-state-${campaignId || 'baldur'}`;
+
+const loadCampaignState = (campaignId) => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(campaignStateKeyFor(campaignId)) || 'null');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed
+      : EMPTY_CAMPAIGN_STATE;
+  } catch {
+    return EMPTY_CAMPAIGN_STATE;
+  }
+};
 
 const hasLegacyMeasurements = (characters) =>
   Array.isArray(characters) &&
@@ -80,11 +94,35 @@ export function GameProvider({ children }) {
     }
   });
   const [characters, setCharacters] = useState(() => loadCharacters(activeCampaignId));
-  const [campaignState, setCampaignState] = useState({});
+  const [campaignStates, setCampaignStates] = useState(() => ({
+    [activeCampaignId]: loadCampaignState(activeCampaignId),
+  }));
+  const [partyChecks, setPartyChecks] = useState({});
+  const partyCheckChannelRef = useRef(null);
+  const partyCheck = partyChecks[activeCampaignId] || null;
+  const campaignState = campaignStates[activeCampaignId] || EMPTY_CAMPAIGN_STATE;
+  const setCampaignState = useCallback((updater) => {
+    setCampaignStates((current) => {
+      const previous = current[activeCampaignId] || EMPTY_CAMPAIGN_STATE;
+      const next = typeof updater === 'function' ? updater(previous) : updater;
+      return { ...current, [activeCampaignId]: next };
+    });
+  }, [activeCampaignId]);
+  const [remoteLoadedCampaignId, setRemoteLoadedCampaignId] = useState(
+    isSupabaseConfigured ? null : activeCampaignId,
+  );
   const [toasts, setToasts] = useState([]);
   const [soundEnabled, setSoundEnabled] = useState(() => {
     try {
       return localStorage.getItem(SOUND_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [beginnerMode, setBeginnerMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem(BEGINNER_MODE_KEY);
+      return saved === null || saved === 'true';
     } catch {
       return true;
     }
@@ -97,6 +135,53 @@ export function GameProvider({ children }) {
   const [onlineCount, setOnlineCount] = useState(1);
   const [syncStatus, setSyncStatus] = useState(isSupabaseConfigured ? 'syncing' : 'local');
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
+
+  const updateCampaignState = useCallback((patch) => {
+    setCampaignState((current) => {
+      const updates = typeof patch === 'function' ? patch(current) : patch;
+      return { ...current, ...updates };
+    });
+  }, [setCampaignState]);
+
+  const applyPartyCheckEvent = useCallback((event) => {
+    if (!event || event.campaignId !== activeCampaignId) return;
+    setPartyChecks((current) => {
+      const state = current[activeCampaignId];
+      if (event.action === 'request' && event.request?.id) {
+        if (state?.request?.id === event.request.id) return current;
+        return {
+          ...current,
+          [activeCampaignId]: { request: event.request, results: [] },
+        };
+      }
+      if (event.action === 'result' && state?.request?.id === event.requestId && event.result?.characterId) {
+        const results = (state.results || []).filter(
+          (result) => result.characterId !== event.result.characterId,
+        );
+        return {
+          ...current,
+          [activeCampaignId]: { ...state, results: [...results, event.result] },
+        };
+      }
+      if (event.action === 'clear' && state?.request?.id === event.requestId) {
+        const next = { ...current };
+        delete next[activeCampaignId];
+        return next;
+      }
+      return current;
+    });
+  }, [activeCampaignId]);
+
+  useEffect(() => {
+    if (!('BroadcastChannel' in window)) return undefined;
+    const channel = new BroadcastChannel(`party-check-${activeCampaignId}`);
+    channel.onmessage = ({ data }) => applyPartyCheckEvent(data);
+    partyCheckChannelRef.current = channel;
+    return () => {
+      partyCheckChannelRef.current = null;
+      channel.close();
+    };
+  }, [activeCampaignId, applyPartyCheckEvent]);
 
   const reportCloudError = useCallback((error) => {
     const message =
@@ -128,6 +213,7 @@ export function GameProvider({ children }) {
       /* storage unavailable */
     }
     if (!isSupabaseConfigured || !supabase) return;
+    if (remoteLoadedCampaignId !== activeCampaignId) return;
     if (skipRemotePush.current) {
       skipRemotePush.current = false;
       return;
@@ -155,7 +241,23 @@ export function GameProvider({ children }) {
         setSyncStatus('synced');
         setLastSyncedAt(new Date());
       });
-  }, [characters, campaignState, activeCampaignId, campaigns, reportCloudError]);
+  }, [characters, campaignState, activeCampaignId, campaigns, reportCloudError, remoteLoadedCampaignId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(campaignStateKeyFor(activeCampaignId), JSON.stringify(campaignState));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [campaignState, activeCampaignId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(BEGINNER_MODE_KEY, String(beginnerMode));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [beginnerMode]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return undefined;
@@ -174,14 +276,17 @@ export function GameProvider({ children }) {
         lastCloudError.current = '';
         setSyncStatus('synced');
         setLastSyncedAt(new Date());
+        setRemoteLoadedCampaignId(activeCampaignId);
         if (data) {
           if (Array.isArray(data.characters)) {
-            skipRemotePush.current = !hasLegacyMeasurements(data.characters);
             setCharacters(data.characters.map(toMetricCharacter));
           } else {
-            skipRemotePush.current = true;
+            skipRemotePush.current = false;
           }
-          if (data.state && typeof data.state === 'object') setCampaignState(data.state);
+          if (data.state && typeof data.state === 'object') {
+            const localState = loadCampaignState(activeCampaignId);
+            setCampaignState({ ...localState, ...data.state });
+          }
         }
       });
 
@@ -204,7 +309,8 @@ export function GameProvider({ children }) {
           }
           if (nextState && typeof nextState === 'object') {
             if (!Array.isArray(nextChars)) skipRemotePush.current = true;
-            setCampaignState(nextState);
+            setRemoteLoadedCampaignId(activeCampaignId);
+            setCampaignState((current) => ({ ...current, ...nextState }));
           }
         },
       )
@@ -216,6 +322,9 @@ export function GameProvider({ children }) {
         if (payload?.player && payload?.label) {
           toastRef.current?.(`${payload.player}: ${payload.label} → ${payload.total} (${payload.detail})`, 'gold');
         }
+      })
+      .on('broadcast', { event: 'party_check' }, ({ payload }) => {
+        applyPartyCheckEvent(payload);
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
@@ -230,7 +339,7 @@ export function GameProvider({ children }) {
       channelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [activeCampaignId, reportCloudError]);
+  }, [activeCampaignId, applyPartyCheckEvent, reportCloudError, setCampaignState]);
 
   useEffect(() => {
     try {
@@ -242,6 +351,9 @@ export function GameProvider({ children }) {
   }, [campaigns, activeCampaignId]);
 
   const switchCampaign = useCallback((id) => {
+    setCampaignStates((current) => (
+      current[id] ? current : { ...current, [id]: loadCampaignState(id) }
+    ));
     setActiveCampaignId(id);
     setCharacters(loadCharacters(id));
   }, []);
@@ -252,6 +364,7 @@ export function GameProvider({ children }) {
     const id = crypto.randomUUID().slice(0, 8);
     const next = { id, name: trimmed };
     setCampaigns((list) => [...list, next]);
+    setCampaignStates((current) => ({ ...current, [id]: EMPTY_CAMPAIGN_STATE }));
     setActiveCampaignId(id);
     setCharacters([]);
     return next;
@@ -276,6 +389,9 @@ export function GameProvider({ children }) {
     setCampaigns((list) =>
       list.some((c) => c.id === data.id) ? list : [...list, { id: data.id, name: data.name }],
     );
+    setCampaignStates((current) => (
+      current[data.id] ? current : { ...current, [data.id]: loadCampaignState(data.id) }
+    ));
     skipRemotePush.current = !hasLegacyMeasurements(data.characters || []);
     setActiveCampaignId(data.id);
     setCharacters(
@@ -290,6 +406,36 @@ export function GameProvider({ children }) {
       channelRef.current.send({ type: 'broadcast', event: 'dice_roll', payload });
     }
   }, []);
+
+  const broadcastPartyCheckEvent = useCallback((event) => {
+    const payload = { campaignId: activeCampaignId, ...event };
+    if (channelRef.current) {
+      channelRef.current.send({ type: 'broadcast', event: 'party_check', payload });
+    }
+    partyCheckChannelRef.current?.postMessage(payload);
+  }, [activeCampaignId]);
+
+  const requestPartyCheck = useCallback((request) => {
+    const nextRequest = { ...request, id: crypto.randomUUID() };
+    setPartyChecks((current) => ({
+      ...current,
+      [activeCampaignId]: { request: nextRequest, results: [] },
+    }));
+    broadcastPartyCheckEvent({ action: 'request', request: nextRequest });
+    return nextRequest;
+  }, [activeCampaignId, broadcastPartyCheckEvent]);
+
+  const submitPartyCheckResult = useCallback((requestId, result) => {
+    const event = { action: 'result', requestId, result };
+    applyPartyCheckEvent({ campaignId: activeCampaignId, ...event });
+    broadcastPartyCheckEvent(event);
+  }, [activeCampaignId, applyPartyCheckEvent, broadcastPartyCheckEvent]);
+
+  const clearPartyCheck = useCallback((requestId) => {
+    const event = { action: 'clear', requestId };
+    applyPartyCheckEvent({ campaignId: activeCampaignId, ...event });
+    broadcastPartyCheckEvent(event);
+  }, [activeCampaignId, applyPartyCheckEvent, broadcastPartyCheckEvent]);
 
   useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), []);
 
@@ -351,14 +497,20 @@ export function GameProvider({ children }) {
     toasts,
     soundEnabled,
     toggleSound,
+    beginnerMode,
+    setBeginnerMode,
     campaigns,
     activeCampaign,
     switchCampaign,
     createCampaign,
     joinCampaignByCode,
     broadcastRoll,
+    partyCheck,
+    requestPartyCheck,
+    submitPartyCheckResult,
+    clearPartyCheck,
     campaignState,
-    updateCampaignState: setCampaignState,
+    updateCampaignState,
     onlineCount,
     syncStatus,
     lastSyncedAt,

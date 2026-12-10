@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
+import BeginnerModeToggle from '../components/BeginnerModeToggle';
+import BeginnerTip from '../components/BeginnerTip';
 import RulesModal from '../components/RulesModal';
 import { useGame } from '../context/GameContext';
-import { SRD_MONSTERS } from '../data/dndData';
+import { ATTRS, SKILLS, SRD_MONSTERS } from '../data/dndData';
 import {
   mod,
   hpPct,
@@ -14,9 +16,15 @@ import {
   parseAndRollFormula,
   rollDamageFormula,
   saveTotal,
+  skillTotal,
 } from '../utils/character';
+import { decrementActorEffects } from '../utils/dmTools';
 
-const STORAGE_KEY = 'dd5e-combat-v1';
+const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
+const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
+const DEFAULT_SHORTCUTS = { startCombat: 's', rollInitiative: 'i', nextTurn: 'n' };
+const DEFAULT_PLAYER_DISPLAY = { showInitiative: true, showHealth: true, showConditions: true };
+const SHORTCUT_OPTIONS = ['', 's', 'i', 'n', 'q', 'w', 'e', 'a', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'u', 'b', 'm'];
 const rand = (sides) => Math.floor(Math.random() * sides) + 1;
 const CONDITIONS = [
   'Cegado', 'Encantado', 'Ensordecido', 'Asustado', 'Agarrado',
@@ -31,10 +39,20 @@ const CONDITION_ICONS = {
   Inconsciente: 'bedtime',
 };
 const DISTANCES = ['1,5 m (CaC)', '9 m', '18+ m', 'Volando'];
+const resetTurnActions = (entry) => ({
+  ...entry,
+  actionUsed: false,
+  bonusActionUsed: false,
+  movementUsed: false,
+  reactionUsed: false,
+});
 
-const loadEncounter = () => {
+const loadEncounter = (campaignId) => {
   try {
-    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    const saved =
+      localStorage.getItem(STORAGE_KEY(campaignId)) ||
+      (campaignId === 'baldur' ? localStorage.getItem('dd5e-combat-v1') : null);
+    const raw = JSON.parse(saved || 'null');
     if (!raw || !Array.isArray(raw.entries)) return null;
     const entries = raw.entries
       .filter((entry) => {
@@ -57,12 +75,20 @@ const loadEncounter = () => {
               atkName: typeof entry.atkName === 'string' ? entry.atkName : undefined,
               atkBonus: Number(entry.atkBonus) || 0,
               atkDmg: typeof entry.atkDmg === 'string' ? entry.atkDmg : undefined,
+              effects: Array.isArray(entry.effects) ? entry.effects : [],
+              actionUsed: Boolean(entry.actionUsed),
+              bonusActionUsed: Boolean(entry.bonusActionUsed),
+              movementUsed: Boolean(entry.movementUsed),
             }
           : {
               ...entry,
               init: Number(entry.init) || 0,
               conditions: Array.isArray(entry.conditions) ? entry.conditions : [],
               reactionUsed: Boolean(entry.reactionUsed),
+              effects: Array.isArray(entry.effects) ? entry.effects : [],
+              actionUsed: Boolean(entry.actionUsed),
+              bonusActionUsed: Boolean(entry.bonusActionUsed),
+              movementUsed: Boolean(entry.movementUsed),
             },
       );
     return {
@@ -76,6 +102,24 @@ const loadEncounter = () => {
   }
 };
 
+const loadPlayerDisplay = (campaignId) => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`dd5e-dm-tools-${campaignId}`) || 'null');
+    return { ...DEFAULT_PLAYER_DISPLAY, ...(saved?.playerDisplay || {}) };
+  } catch {
+    return DEFAULT_PLAYER_DISPLAY;
+  }
+};
+
+const loadCombatFavorites = (campaignId) => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`dd5e-combat-favorites-${campaignId}`) || '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+};
+
 const hpToneClass = (pct) => {
   if (pct >= 50) return 'bg-semantic-hp';
   if (pct >= 25) return 'bg-semantic-warning';
@@ -84,10 +128,34 @@ const hpToneClass = (pct) => {
 
 export default function CombatPage() {
   const navigate = useNavigate();
-  const { characters, updateCharacter, restParty, toast, activeCampaign } = useGame();
-  const [encounter, setEncounter] = useState(
-    () => loadEncounter() || { entries: [], activeId: null, round: 1, log: [] },
-  );
+  const {
+    characters,
+    updateCharacter,
+    replaceCharacters,
+    restParty,
+    toast,
+    activeCampaign,
+    campaignState,
+    partyCheck,
+    requestPartyCheck,
+    submitPartyCheckResult,
+    clearPartyCheck,
+    beginnerMode,
+  } = useGame();
+  const campaignId = activeCampaign?.id || 'baldur';
+  const [encountersByCampaign, setEncountersByCampaign] = useState(() => ({
+    [campaignId]: loadEncounter(campaignId) || EMPTY_ENCOUNTER,
+  }));
+  const encounter = encountersByCampaign[campaignId] || loadEncounter(campaignId) || EMPTY_ENCOUNTER;
+  const setEncounter = useCallback((updater) => {
+    setEncountersByCampaign((current) => {
+      const previous = current[campaignId] || loadEncounter(campaignId) || EMPTY_ENCOUNTER;
+      return {
+        ...current,
+        [campaignId]: typeof updater === 'function' ? updater(previous) : updater,
+      };
+    });
+  }, [campaignId]);
   const [npcForm, setNpcForm] = useState({
     name: '',
     bonus: 0,
@@ -102,20 +170,76 @@ export default function CombatPage() {
   const [turnSeconds, setTurnSeconds] = useState(60);
   const [timerRunning, setTimerRunning] = useState(false);
   const [playerView, setPlayerView] = useState(false);
+  const [playerDisplaySettings, setPlayerDisplaySettings] = useState(() => loadPlayerDisplay(campaignId));
+  const playerChannelRef = useRef(null);
   const [focusMode, setFocusMode] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [rulesQuery, setRulesQuery] = useState('');
+  const undoStackRef = useRef([]);
+  const [undoCount, setUndoCount] = useState(0);
+  const [turnChecklistByKey, setTurnChecklistByKey] = useState({});
+  const [groupCheckForm, setGroupCheckForm] = useState({ kind: 'skill', skill: 'percepcion', ability: 'sab', dc: 15 });
+  const [groupRollCharacterId, setGroupRollCharacterId] = useState('');
+  const [favoriteName, setFavoriteName] = useState('');
+  const [quickCheckForm, setQuickCheckForm] = useState({
+    actorId: '',
+    kind: 'skill',
+    skill: 'percepcion',
+    ability: 'des',
+    mode: 'normal',
+    dc: 15,
+    targetId: '',
+    attackIndex: 0,
+    damage: '1d8',
+  });
+  const [quickCheckResult, setQuickCheckResult] = useState(null);
+  const [favoriteChecksByCampaign, setFavoriteChecksByCampaign] = useState(() => ({
+    [campaignId]: loadCombatFavorites(campaignId),
+  }));
+  const favoriteChecks = favoriteChecksByCampaign[campaignId] || loadCombatFavorites(campaignId);
   const [lootForm, setLootForm] = useState({ po: 0, pp: 0, pc: 0 });
   const [encounterEnv, setEncounterEnv] = useState('Mazmorra');
-  const [aoeForm, setAoeForm] = useState({ attr: 'des', dc: 14, dmg: 20 });
+  const [aoeForm, setAoeForm] = useState({ attr: 'des', dc: 14, dmg: 20, targetGroup: 'all' });
   const [explorationMins, setExplorationMins] = useState(0);
+  const [effectForm, setEffectForm] = useState({ targetId: '', name: '', duration: 1 });
+  const [shortcuts, setShortcuts] = useState(() => {
+    try {
+      return { ...DEFAULT_SHORTCUTS, ...JSON.parse(localStorage.getItem('dd5e-combat-shortcuts-v1') || '{}') };
+    } catch {
+      return DEFAULT_SHORTCUTS;
+    }
+  });
+  const keyboardActionsRef = useRef({});
   useEffect(() => {
     if (!('BroadcastChannel' in window)) return undefined;
     const channel = new BroadcastChannel(`dm-player-${activeCampaign?.id || 'baldur'}`);
+    playerChannelRef.current = channel;
     channel.onmessage = (event) => {
       if (event.data?.type === 'player-view') setPlayerView(Boolean(event.data.value));
+      if (event.data?.settings) setPlayerDisplaySettings({ ...DEFAULT_PLAYER_DISPLAY, ...event.data.settings });
     };
-    return () => channel.close();
+    return () => {
+      playerChannelRef.current = null;
+      channel.close();
+    };
   }, [activeCampaign?.id]);
+
+  useEffect(() => {
+    setPlayerDisplaySettings({
+      ...DEFAULT_PLAYER_DISPLAY,
+      ...(campaignState.dmTools?.playerDisplay || loadPlayerDisplay(campaignId)),
+    });
+  }, [campaignId, campaignState.dmTools?.playerDisplay]);
+
+  const togglePlayerView = () => {
+    const next = !playerView;
+    setPlayerView(next);
+    playerChannelRef.current?.postMessage({
+      type: 'player-view',
+      value: next,
+      settings: playerDisplaySettings,
+    });
+  };
   const [selectedTargets, setSelectedTargets] = useState([]);
   const [massAmount, setMassAmount] = useState(5);
   const [massCondition, setMassCondition] = useState('Derribado');
@@ -152,19 +276,35 @@ export default function CombatPage() {
       const known = new Set(kept.filter((e) => e.kind === 'hero').map((e) => e.charId));
       const added = characters
         .filter((c) => !known.has(c.id))
-        .map((c) => ({ id: `hero-${c.id}`, kind: 'hero', charId: c.id, init: 0 }));
+        .map((c) => ({ id: `hero-${c.id}`, kind: 'hero', charId: c.id, init: 0, effects: [] }));
       if (kept.length === prev.entries.length && added.length === 0) return prev;
       return { ...prev, entries: [...kept, ...added] };
     });
-  }, [characters]);
+  }, [characters, setEncounter]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(encounter));
+      localStorage.setItem(STORAGE_KEY(campaignId), JSON.stringify(encounter));
     } catch {
       /* storage unavailable */
     }
-  }, [encounter]);
+  }, [encounter, campaignId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('dd5e-combat-shortcuts-v1', JSON.stringify(shortcuts));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [shortcuts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`dd5e-combat-favorites-${campaignId}`, JSON.stringify(favoriteChecks));
+    } catch {
+      /* storage unavailable */
+    }
+  }, [favoriteChecks, campaignId]);
 
   useEffect(() => {
     try {
@@ -174,10 +314,43 @@ export default function CombatPage() {
     }
   }, [encounterLibrary]);
 
+  useEffect(() => {
+    const key = `dd5e-pending-treasure-${campaignId}`;
+    try {
+      const pending = JSON.parse(localStorage.getItem(key) || 'null');
+      if (!pending || !['po', 'pp', 'pc'].every((coin) => Number.isFinite(Number(pending[coin])))) return;
+      setLootForm({ po: Math.max(0, Number(pending.po)), pp: Math.max(0, Number(pending.pp)), pc: Math.max(0, Number(pending.pc)) });
+      localStorage.removeItem(key);
+      toast('Botín cargado: puedes ajustar las monedas antes de repartir', 'gold');
+    } catch {
+      toast('No se pudo cargar el botín preparado', 'danger');
+    }
+  }, [campaignId, toast]);
+
   const heroById = useMemo(
     () => Object.fromEntries(characters.map((c) => [c.id, c])),
     [characters],
   );
+  const presentCharacters = useMemo(
+    () => {
+      const attendance = campaignState.dmTopics?.attendance || {};
+      return characters.filter((character) => attendance[character.id] !== false);
+    },
+    [campaignState.dmTopics?.attendance, characters],
+  );
+  const presentCharacterIds = useMemo(
+    () => new Set(presentCharacters.map((character) => character.id)),
+    [presentCharacters],
+  );
+  const quickActorId = presentCharacters.some((character) => character.id === quickCheckForm.actorId)
+    ? quickCheckForm.actorId
+    : presentCharacters[0]?.id || '';
+  const requestedCharacters = partyCheck?.request
+    ? presentCharacters.filter((character) => (partyCheck.request.characterIds || []).includes(character.id))
+    : [];
+  const responseCharacterId = requestedCharacters.some((character) => character.id === groupRollCharacterId)
+    ? groupRollCharacterId
+    : requestedCharacters[0]?.id || '';
 
   const nameOf = (entry) =>
     entry.kind === 'hero' ? heroById[entry.charId]?.name || 'Héroe' : entry.name;
@@ -194,23 +367,76 @@ export default function CombatPage() {
     nameOf(a).localeCompare(nameOf(b), 'es', { sensitivity: 'base' });
 
   const sorted = useMemo(
-    () => [...encounter.entries].sort(compareEntries),
+    () => encounter.entries
+      .filter((entry) => entry.kind !== 'hero' || presentCharacterIds.has(entry.charId))
+      .sort(compareEntries),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [encounter.entries, heroById],
+    [encounter.entries, heroById, presentCharacterIds],
   );
 
   const activeIndex = sorted.findIndex((entry) => entry.id === encounter.activeId);
   const activeEntry = activeIndex >= 0 ? sorted[activeIndex] : null;
+  const activeHero = activeEntry?.kind === 'hero' ? heroById[activeEntry.charId] : null;
+  const nextEntry = sorted.length
+    ? sorted[(activeIndex >= 0 ? activeIndex + 1 : 0) % sorted.length]
+    : null;
+  const afterNextEntry = sorted.length > 1
+    ? sorted[(activeIndex >= 0 ? activeIndex + 2 : 1) % sorted.length]
+    : null;
+  const turnKey = activeEntry ? `${encounter.round}:${activeEntry.id}` : '';
+  const checkedTurnSteps = turnChecklistByKey[turnKey] || [];
+  const activeTurnReminders = activeEntry
+    ? [
+        ...(activeHero?.hp.current === 0 ? ['Realizar salvación contra muerte al inicio del turno.'] : []),
+        ...(activeHero?.concentration ? [`Concentración activa: ${activeHero.concentration}. Si recibe daño, revisar salvación de CON.`] : []),
+        ...(activeEntry.reactionUsed ? ['La reacción ya se utilizó en esta ronda.'] : []),
+        ...(activeEntry.effects || [])
+          .filter((effect) => effect.remainingTurns === 1)
+          .map((effect) => `${effect.name} termina al cerrar este turno.`),
+      ]
+    : [];
+  const turnChecklistItems = activeEntry
+    ? [
+        { id: 'actions', label: 'Acción, movimiento y reacción revisados' },
+        ...(activeHero?.hp.current === 0 ? [{ id: 'death-save', label: 'Tirada de salvación contra muerte' }] : []),
+        ...(activeHero?.concentration ? [{ id: 'concentration', label: 'Concentración revisada si recibió daño' }] : []),
+        ...(activeEntry.effects || [])
+          .filter((effect) => effect.remainingTurns === 1)
+          .map((effect) => ({ id: `effect-${effect.id}`, label: `Resolver fin de ${effect.name}` })),
+      ]
+    : [];
+  const activeChecklistDone = turnChecklistItems.filter((item) => checkedTurnSteps.includes(item.id)).length;
+
+  const recordUndo = (label) => {
+    const snapshot = JSON.parse(JSON.stringify({ encounter, characters }));
+    undoStackRef.current = [...undoStackRef.current.slice(-19), { ...snapshot, label }];
+    setUndoCount(undoStackRef.current.length);
+  };
+
+  const undoLastAction = () => {
+    const snapshot = undoStackRef.current.pop();
+    if (!snapshot) return;
+    setEncounter(snapshot.encounter);
+    replaceCharacters(snapshot.characters);
+    setUndoCount(undoStackRef.current.length);
+    toast(`Acción deshecha: ${snapshot.label}`, 'gold');
+  };
+
+  useEffect(() => {
+    undoStackRef.current = [];
+    setUndoCount(0);
+  }, [campaignId]);
 
   const rollInitiative = () => {
+    recordUndo('tirada de iniciativa');
     setEncounter((prev) => {
       const entries = prev.entries.map((entry) => {
         const d20 = entry.initAdv ? Math.max(rand(20), rand(20)) : rand(20);
         if (entry.kind === 'hero') {
           const hero = heroById[entry.charId];
-          return { ...entry, init: d20 + (hero ? mod(hero.stats.des) : 0) };
+          return { ...resetTurnActions(entry), init: d20 + (hero ? mod(hero.stats.des) : 0) };
         }
-        return { ...entry, init: d20 + (Number(entry.initBonus) || 0) };
+        return { ...resetTurnActions(entry), init: d20 + (Number(entry.initBonus) || 0) };
       });
       const order = [...entries].sort(compareEntries);
       return { ...prev, entries, activeId: order[0]?.id || null, round: 1 };
@@ -220,29 +446,169 @@ export default function CombatPage() {
 
   const stepTurn = (direction) => {
     if (!sorted.length) return;
+    recordUndo(direction > 0 ? 'cambio de turno' : 'turno anterior');
     if (activeIndex === -1) {
       const firstId = sorted[0].id;
       setEncounter((prev) => ({
         ...prev,
         activeId: firstId,
-        entries: prev.entries.map((e) => (e.id === firstId ? { ...e, reactionUsed: false } : e)),
+        entries: prev.entries.map((entry) => entry.id === firstId ? resetTurnActions(entry) : entry),
       }));
       return;
     }
     const next = (activeIndex + direction + sorted.length) % sorted.length;
     const wrapped = direction > 0 && next === 0;
     const nextId = sorted[next].id;
-    setEncounter((prev) => ({
-      ...prev,
-      activeId: nextId,
-      round: prev.round + (wrapped ? 1 : 0),
-      entries: prev.entries.map((e) => (e.id === nextId ? { ...e, reactionUsed: false } : e)),
-      log: [`R${prev.round + (wrapped ? 1 : 0)} · Turno: ${nameOf(sorted[next])}`, ...(prev.log || [])].slice(0, 35),
-    }));
+    const endingActorId = direction > 0 ? sorted[activeIndex]?.id : null;
+    const expiringEffects = endingActorId
+      ? (activeEntry?.effects || []).filter((effect) => effect.remainingTurns <= 1)
+      : [];
+    setEncounter((prev) => {
+      const ticked = endingActorId
+        ? decrementActorEffects(prev.entries, endingActorId)
+        : { entries: prev.entries, expired: [] };
+      const round = prev.round + (wrapped ? 1 : 0);
+      return {
+        ...prev,
+        activeId: nextId,
+        round,
+        entries: ticked.entries.map((entry) => entry.id === nextId ? resetTurnActions(entry) : entry),
+        log: [
+          ...ticked.expired.map((effect) => `R${round} · Efecto terminado: ${effect}`),
+          `R${round} · Turno: ${nameOf(sorted[next])}`,
+          ...(prev.log || []),
+        ].slice(0, 35),
+      };
+    });
+    if (expiringEffects.length) {
+      toast(`Terminan: ${expiringEffects.map((effect) => effect.name).join(', ')}`, 'gold');
+    }
     if (timerRunning) setTurnSeconds(60);
   };
 
-  const setActive = (id) => setEncounter((prev) => ({ ...prev, activeId: id }));
+  const setActive = (id) => {
+    if (id === encounter.activeId) return;
+    recordUndo('cambiar combatiente activo');
+    setEncounter((prev) => ({
+      ...prev,
+      activeId: id,
+      entries: prev.entries.map((entry) => entry.id === id ? resetTurnActions(entry) : entry),
+    }));
+  };
+
+  const toggleTurnAction = (id, field) => {
+    recordUndo(`actualizar turno: ${field}`);
+    setEncounter((prev) => ({
+      ...prev,
+      entries: prev.entries.map((entry) =>
+        entry.id === id ? { ...entry, [field]: !entry[field] } : entry,
+      ),
+    }));
+  };
+
+  const toggleChecklistItem = (itemId) => {
+    setTurnChecklistByKey((current) => {
+      const currentSteps = current[turnKey] || [];
+      const nextSteps = currentSteps.includes(itemId)
+        ? currentSteps.filter((id) => id !== itemId)
+        : [...currentSteps, itemId];
+      return { ...current, [turnKey]: nextSteps };
+    });
+  };
+
+  const adjustSpellSlot = (hero, level, direction) => {
+    const availableSlots = [...(hero.slots?.[level] || [])];
+    const slotIndex = direction < 0
+      ? availableSlots.findIndex(Boolean)
+      : availableSlots.findIndex((available) => !available);
+    if (slotIndex < 0) return;
+    recordUndo(`ranura de nivel ${level}`);
+    availableSlots[slotIndex] = direction > 0;
+    updateCharacter(hero.id, (character) => ({
+      ...character,
+      slots: { ...(character.slots || {}), [level]: availableSlots },
+    }));
+  };
+
+  const adjustCharacterResource = (hero, index, direction) => {
+    const resource = hero.resources?.[index];
+    if (!resource) return;
+    const current = Math.max(0, Math.min(Number(resource.max) || 0, (Number(resource.current) || 0) + direction));
+    if (current === resource.current) return;
+    recordUndo(`recurso ${resource.name}`);
+    updateCharacter(hero.id, (character) => ({
+      ...character,
+      resources: (character.resources || []).map((item, itemIndex) =>
+        itemIndex === index ? { ...item, current } : item,
+      ),
+    }));
+  };
+
+  const saveFavoriteCheck = () => {
+    const name = favoriteName.trim();
+    if (!name) {
+      toast('Escribe un nombre para guardar esta acción', 'danger');
+      return;
+    }
+    const favorite = {
+      id: crypto.randomUUID(),
+      name,
+      kind: quickCheckForm.kind,
+      skill: quickCheckForm.skill,
+      ability: quickCheckForm.ability,
+      attackIndex: Number(quickCheckForm.attackIndex) || 0,
+      damage: quickCheckForm.damage,
+      mode: quickCheckForm.mode,
+      dc: quickCheckForm.dc,
+    };
+    const next = [...favoriteChecks, favorite].slice(-8);
+    setFavoriteChecksByCampaign((current) => ({ ...current, [campaignId]: next }));
+    setFavoriteName('');
+    toast(`Acción guardada: ${name}`, 'heal');
+  };
+
+  const runFavoriteCheck = (favorite) => {
+    rollQuickCheck(null, {
+      ...favorite,
+      actorId: quickActorId,
+      targetId: quickCheckForm.targetId,
+    });
+  };
+
+  const removeFavoriteCheck = (id) => {
+    setFavoriteChecksByCampaign((current) => ({
+      ...current,
+      [campaignId]: favoriteChecks.filter((favorite) => favorite.id !== id),
+    }));
+  };
+
+  const addTemporaryEffect = (event) => {
+    event.preventDefault();
+    const name = effectForm.name.trim();
+    const targetId = effectForm.targetId || activeEntry?.id;
+    if (!name || !targetId) {
+      toast('Elige un objetivo y escribe el efecto', 'danger');
+      return;
+    }
+    const duration = Math.max(1, Number(effectForm.duration) || 1);
+    recordUndo('aplicar efecto');
+    setEncounter((prev) => ({
+      ...prev,
+      entries: prev.entries.map((entry) => entry.id === targetId
+        ? { ...entry, effects: [...(entry.effects || []), { id: crypto.randomUUID(), name, remainingTurns: duration }] }
+        : entry),
+      log: [`R${prev.round} · ${name} aplicado (${duration} turno${duration === 1 ? '' : 's'})`, ...(prev.log || [])].slice(0, 35),
+    }));
+    setEffectForm((current) => ({ ...current, name: '' }));
+  };
+
+  const updateShortcut = (action, key) => {
+    if (key && Object.entries(shortcuts).some(([otherAction, assigned]) => otherAction !== action && assigned === key)) {
+      toast('Ese atajo ya está asignado a otra acción', 'danger');
+      return;
+    }
+    setShortcuts((current) => ({ ...current, [action]: key }));
+  };
 
   const setInit = (id, value) =>
     setEncounter((prev) => ({
@@ -252,9 +618,10 @@ export default function CombatPage() {
       ),
     }));
 
-  const toggleCondition = (id, condition) => {
+  const toggleCondition = (id, condition, shouldRecord = true) => {
     const target = encounter.entries.find((e) => e.id === id);
     if (!target) return;
+    if (shouldRecord) recordUndo(`estado ${condition}`);
     const current = target.conditions || [];
     const has = current.includes(condition);
     const nextConds = has ? current.filter((c) => c !== condition) : [...current, condition];
@@ -269,25 +636,32 @@ export default function CombatPage() {
     }
   };
 
-  const setCover = (id, cover) =>
+  const setCover = (id, cover) => {
+    recordUndo('cambiar cobertura');
     setEncounter((prev) => ({
       ...prev,
       entries: prev.entries.map((e) => (e.id === id ? { ...e, cover } : e)),
     }));
+  };
 
-  const toggleInitAdv = (id) =>
+  const toggleInitAdv = (id) => {
+    recordUndo('cambiar ventaja de iniciativa');
     setEncounter((prev) => ({
       ...prev,
       entries: prev.entries.map((e) => (e.id === id ? { ...e, initAdv: !e.initAdv } : e)),
     }));
+  };
 
-  const toggleReaction = (id) =>
+  const toggleReaction = (id) => {
+    recordUndo('cambiar reacción');
     setEncounter((prev) => ({
       ...prev,
       entries: prev.entries.map((e) => (e.id === id ? { ...e, reactionUsed: !e.reactionUsed } : e)),
     }));
+  };
 
-  const cycleDistance = (id) =>
+  const cycleDistance = (id) => {
+    recordUndo('cambiar distancia');
     setEncounter((prev) => ({
       ...prev,
       entries: prev.entries.map((e) => {
@@ -296,18 +670,28 @@ export default function CombatPage() {
         return { ...e, distance: DISTANCES[(idx + 1) % DISTANCES.length] };
       }),
     }));
+  };
 
   const runAoeSave = (e) => {
     e.preventDefault();
-    if (!characters.length) return;
+    const targets = presentCharacters.filter(
+      (hero) => aoeForm.targetGroup === 'all' || (hero.marchOrder || 'Centro') === aoeForm.targetGroup,
+    );
+    if (!targets.length) {
+      toast('No hay personajes presentes en esa formación', 'danger');
+      return;
+    }
+    recordUndo('salvación de área');
     const dc = Math.max(1, Number(aoeForm.dc) || 10);
     const dmg = Math.max(0, Number(aoeForm.dmg) || 0);
     let failed = 0;
-    characters.forEach((hero) => {
+    const outcomes = [];
+    targets.forEach((hero) => {
       const roll = rand(20) + saveTotal(hero, aoeForm.attr);
       const ok = roll >= dc;
       if (!ok) failed += 1;
       const taken = ok ? Math.floor(dmg / 2) : dmg;
+      outcomes.push(`${hero.name}: ${roll} ${ok ? 'éxito' : `fallo, ${taken} PG`}`);
       if (taken > 0) {
         updateCharacter(hero.id, (c) => ({
           ...c,
@@ -315,11 +699,12 @@ export default function CombatPage() {
         }));
       }
     });
-    addCombatLog(`Área (${aoeForm.attr.toUpperCase()} CD ${dc}, ${dmg} daño): ${failed}/${characters.length} fallaron`);
-    toast(`Área resuelta: ${failed}/${characters.length} fallaron salvación`, failed > 0 ? 'danger' : 'heal');
+    addCombatLog(`Área (${aoeForm.attr.toUpperCase()} CD ${dc}, ${dmg} daño): ${failed}/${targets.length} fallaron · ${outcomes.join(' · ')}`);
+    toast(`Área: ${failed}/${targets.length} fallaron salvación`, failed > 0 ? 'danger' : 'heal');
   };
 
   const rollCombatAttack = (attackerName, atkName, atkBonus, atkDmg) => {
+    recordUndo('tirada de ataque');
     const d20 = rand(20);
     const total = d20 + (Number(atkBonus) || 0);
     const isCrit = d20 === 20;
@@ -332,12 +717,16 @@ export default function CombatPage() {
 
   const distributeLoot = (e) => {
     e.preventDefault();
-    if (!characters.length) return;
-    const po = Math.floor((Math.max(0, Number(lootForm.po) || 0)) / characters.length);
-    const pp = Math.floor((Math.max(0, Number(lootForm.pp) || 0)) / characters.length);
-    const pc = Math.floor((Math.max(0, Number(lootForm.pc) || 0)) / characters.length);
+    if (!presentCharacters.length) {
+      toast('Marca al menos un personaje presente antes de repartir el botín', 'danger');
+      return;
+    }
+    const po = Math.floor((Math.max(0, Number(lootForm.po) || 0)) / presentCharacters.length);
+    const pp = Math.floor((Math.max(0, Number(lootForm.pp) || 0)) / presentCharacters.length);
+    const pc = Math.floor((Math.max(0, Number(lootForm.pc) || 0)) / presentCharacters.length);
     if (!po && !pp && !pc) return;
-    characters.forEach((hero) => {
+    recordUndo('repartir botín');
+    presentCharacters.forEach((hero) => {
       updateCharacter(hero.id, (c) => ({
         ...c,
         coins: {
@@ -354,6 +743,7 @@ export default function CombatPage() {
   };
 
   const generateEncounter = () => {
+    recordUndo('generar encuentro');
     const pools = {
       Bosque: ['Goblin', 'Lobo', 'Oso Lechuza', 'Araña Gigante'],
       Mazmorra: ['Goblin', 'Orco', 'Ogro', 'Araña Gigante'],
@@ -384,6 +774,7 @@ export default function CombatPage() {
   };
 
   const groupNpcInitiatives = () => {
+    recordUndo('agrupar iniciativas');
     setEncounter((prev) => {
       const seen = {};
       const entries = prev.entries.map((e) => {
@@ -391,9 +782,8 @@ export default function CombatPage() {
         const base = e.name.replace(/\s+\(\d+\)$/, '');
         if (seen[base] === undefined) {
           seen[base] = e.init;
-          return e;
         }
-        return { ...e, init: seen[base] };
+        return { ...e, squadKey: base, init: seen[base] };
       });
       return { ...prev, entries };
     });
@@ -401,8 +791,8 @@ export default function CombatPage() {
   };
 
   const rollRandomLoot = () => {
-    const avgLvl = characters.length
-      ? Math.max(1, Math.round(characters.reduce((s, c) => s + c.level, 0) / characters.length))
+    const avgLvl = presentCharacters.length
+      ? Math.max(1, Math.round(presentCharacters.reduce((s, c) => s + c.level, 0) / presentCharacters.length))
       : 1;
     const po = avgLvl * (rand(20) + 10);
     const pp = rand(30);
@@ -413,6 +803,7 @@ export default function CombatPage() {
 
   const duplicateNpc = (entry) => {
     if (entry.kind !== 'npc') return;
+    recordUndo(`duplicar ${entry.name}`);
     const base = entry.name.replace(/\s+\(\d+\)$/, '');
     const count = encounter.entries.filter(
       (e) => e.kind === 'npc' && e.name.startsWith(base),
@@ -421,14 +812,31 @@ export default function CombatPage() {
       ...entry,
       id: crypto.randomUUID(),
       name: `${base} (${count + 1})`,
+      squadKey: entry.squadKey || base,
       hp: entry.maxHp,
       conditions: [],
+      effects: [],
     };
     setEncounter((prev) => ({ ...prev, entries: [...prev.entries, copy] }));
     toast(`${copy.name} duplicado`, 'gold');
   };
 
+  const selectNpcSquad = (entry) => {
+    const squadKey = entry.squadKey || entry.name.replace(/\s+\(\d+\)$/, '');
+    const squadIds = encounter.entries
+      .filter((candidate) => candidate.kind === 'npc')
+      .filter((candidate) => (candidate.squadKey || candidate.name.replace(/\s+\(\d+\)$/, '')) === squadKey)
+      .map((candidate) => candidate.id);
+    setSelectedTargets((current) => {
+      const allSelected = squadIds.every((id) => current.includes(id));
+      return allSelected
+        ? current.filter((id) => !squadIds.includes(id))
+        : [...new Set([...current, ...squadIds])];
+    });
+  };
+
   const toggleDeathSave = (hero, field, index) => {
+    recordUndo('salvación contra muerte');
     const current = hero.deathSaves?.[field] || 0;
     const nextVal = current === index + 1 ? index : index + 1;
     updateCharacter(hero.id, (c) => ({
@@ -438,20 +846,45 @@ export default function CombatPage() {
   };
 
   useEffect(() => {
+    keyboardActionsRef.current = { shortcuts, rollInitiative, stepTurn };
+  });
+
+  useEffect(() => {
     const onKey = (e) => {
       const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
+      const pressed = e.key.toLowerCase();
+      const { shortcuts: currentShortcuts, rollInitiative: roll, stepTurn: step } = keyboardActionsRef.current;
+      const shortcutAction = Object.entries(currentShortcuts).find(([, key]) => key && key.toLowerCase() === pressed)?.[0];
+      if (shortcutAction === 'startCombat') {
+        e.preventDefault();
+        roll();
+        setTurnSeconds(60);
+        setTimerRunning(true);
+        return;
+      }
+      if (shortcutAction === 'rollInitiative') {
+        e.preventDefault();
+        roll();
+        return;
+      }
+      if (shortcutAction === 'nextTurn') {
+        e.preventDefault();
+        step(1);
+        return;
+      }
       if (e.key === 'ArrowRight') {
         e.preventDefault();
-        stepTurn(1);
+        step(1);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        stepTurn(-1);
+        step(-1);
       } else if (e.key === ' ') {
         e.preventDefault();
-        stepTurn(1);
+        step(1);
       } else if (e.key.toLowerCase() === 'r') {
         e.preventDefault();
+        setRulesQuery('');
         setRulesOpen(true);
       } else if (e.key.toLowerCase() === 'v') {
         e.preventDefault();
@@ -460,10 +893,11 @@ export default function CombatPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, []);
 
-  const rollOneInitiative = (id) =>
-    setEncounter((prev) => {
+  const rollOneInitiative = (id) => {
+    recordUndo('iniciativa individual');
+    return setEncounter((prev) => {
       const entry = prev.entries.find((e) => e.id === id);
       if (!entry) return prev;
       const bonus =
@@ -485,6 +919,7 @@ export default function CombatPage() {
         ),
       };
     });
+  };
 
   const addCombatLog = (text) =>
     setEncounter((prev) => ({
@@ -492,10 +927,11 @@ export default function CombatPage() {
       log: [`R${prev.round} · ${text}`, ...(prev.log || [])].slice(0, 35),
     }));
 
-  const changeHp = (entry, amount) => {
+  const changeHp = (entry, amount, shouldRecord = true) => {
     if (entry.kind === 'hero') {
       const hero = heroById[entry.charId];
       if (!hero) return;
+      if (shouldRecord) recordUndo(amount < 0 ? 'daño al héroe' : 'curación del héroe');
       if (amount < 0) {
         const dmg = Math.abs(amount);
         const temp = hero.hp.temp || 0;
@@ -541,6 +977,7 @@ export default function CombatPage() {
       addCombatLog(`${hero.name} recuperó ${amount} PG (${next}/${hero.hp.max} PG)`);
       return;
     }
+    if (shouldRecord) recordUndo(amount < 0 ? 'daño al enemigo' : 'curación del enemigo');
     const nextNpcHp = Math.max(0, Math.min(entry.maxHp, entry.hp + amount));
     setEncounter((prev) => ({
       ...prev,
@@ -563,6 +1000,129 @@ export default function CombatPage() {
       const dc = Math.max(10, Math.floor(Math.abs(amount) / 2));
       toast(`${entry.name}: Concentración CD ${dc}`, 'danger');
     }
+  };
+
+  const rollQuickCheck = (event, override = null) => {
+    event?.preventDefault();
+    const form = override ? { ...quickCheckForm, ...override } : quickCheckForm;
+    const hero = presentCharacters.find((character) => character.id === form.actorId) || presentCharacters[0];
+    if (!hero) {
+      toast('Añade un héroe antes de tirar', 'danger');
+      return;
+    }
+
+    const attack = form.kind === 'attack';
+    const selectedAttack = hero.attacks?.[Number(form.attackIndex)];
+    const target = encounter.entries.find((entry) => entry.id === form.targetId);
+    if (attack && !target) {
+      toast('Elige un objetivo para el ataque', 'danger');
+      return;
+    }
+
+    const skill = SKILLS.find((item) => item.key === form.skill) || SKILLS[0];
+    const bonus = form.kind === 'skill'
+      ? skillTotal(hero, skill)
+      : form.kind === 'save'
+        ? saveTotal(hero, form.ability)
+        : selectedAttack?.bonus ?? mod(hero.stats[form.ability]);
+    const first = rand(20);
+    const second = form.mode === 'normal' ? null : rand(20);
+    const natural = second === null
+      ? first
+      : form.mode === 'advantage'
+        ? Math.max(first, second)
+        : Math.min(first, second);
+    const total = natural + bonus;
+    const targetHero = target?.kind === 'hero' ? heroById[target.charId] : null;
+    const dc = attack
+      ? targetHero?.ac || target?.ac || 10
+      : Math.max(1, Number(form.dc) || 10);
+    const success = attack
+      ? natural === 20 || (natural !== 1 && total >= dc)
+      : total >= dc;
+    const damageFormula = form.damage.trim() || selectedAttack?.dmg || '1d8';
+    const damage = attack && success
+      ? rollDamageFormula(damageFormula, natural === 20) || parseAndRollFormula(damageFormula)
+      : null;
+
+    if (attack && success && !damage) {
+      toast('La fórmula de daño no es válida; el impacto se registró sin aplicar daño', 'danger');
+    }
+
+    const result = {
+      actorName: hero.name,
+      label: attack ? selectedAttack?.name || 'Ataque' : form.kind === 'skill' ? skill.name : `Salvación ${form.ability.toUpperCase()}`,
+      dice: second === null ? [first] : [first, second],
+      natural,
+      bonus,
+      total,
+      dc,
+      success,
+      targetName: target ? nameOf(target) : '',
+      damage: damage?.total ?? null,
+    };
+    setQuickCheckResult(result);
+    recordUndo(attack ? 'ataque rápido' : 'prueba rápida');
+    addCombatLog(`${hero.name}: ${result.label} ${total} vs CD ${dc} (${success ? 'éxito' : 'fallo'})${attack ? ` contra ${result.targetName}` : ''}`);
+    if (attack && success && damage) changeHp(target, -damage.total, false);
+    toast(
+      `${hero.name}: ${result.label} ${total} vs ${dc} · ${success ? 'Éxito' : 'Fallo'}${attack && damage ? ` · ${damage.total} daño` : ''}`,
+      success ? 'heal' : 'danger',
+    );
+  };
+
+  const startGroupCheck = (event) => {
+    event.preventDefault();
+    if (!presentCharacters.length) {
+      toast('No hay personajes presentes para solicitar la tirada', 'danger');
+      return;
+    }
+    if (partyCheck?.request) {
+      toast('Cierra la petición actual antes de iniciar otra', 'danger');
+      return;
+    }
+    const skill = SKILLS.find((item) => item.key === groupCheckForm.skill) || SKILLS[0];
+    const request = {
+      kind: groupCheckForm.kind,
+      skillKey: groupCheckForm.kind === 'skill' ? skill.key : null,
+      ability: groupCheckForm.kind === 'save' ? groupCheckForm.ability : null,
+      label: groupCheckForm.kind === 'skill' ? skill.name : `Salvación ${groupCheckForm.ability.toUpperCase()}`,
+      dc: Math.max(1, Number(groupCheckForm.dc) || 10),
+      characterIds: presentCharacters.map((character) => character.id),
+      requestedAt: new Date().toISOString(),
+    };
+    requestPartyCheck(request);
+    toast(`Petición enviada: ${request.label} CD ${request.dc}`, 'gold');
+  };
+
+  const rollRequestedGroupCheck = () => {
+    const request = partyCheck?.request;
+    if (!request) return;
+    const hero = presentCharacters.find((character) =>
+      character.id === responseCharacterId && (request.characterIds || []).includes(character.id),
+    ) || presentCharacters.find((character) => (request.characterIds || []).includes(character.id));
+    if (!hero) {
+      toast('No tienes un personaje presente para responder', 'danger');
+      return;
+    }
+    if (partyCheck.results.some((result) => result.characterId === hero.id)) {
+      toast('Esta ficha ya respondió a la petición', 'danger');
+      return;
+    }
+    const skill = SKILLS.find((item) => item.key === request.skillKey);
+    const bonus = request.kind === 'skill'
+      ? skillTotal(hero, skill || SKILLS[0])
+      : saveTotal(hero, request.ability);
+    const natural = rand(20);
+    const total = natural + bonus;
+    submitPartyCheckResult(request.id, {
+      characterId: hero.id,
+      characterName: hero.name,
+      natural,
+      total,
+      success: total >= request.dc,
+    });
+    toast(`${hero.name}: ${total} vs CD ${request.dc}`, total >= request.dc ? 'heal' : 'gold');
   };
 
   const addNpc = (event) => {
@@ -588,6 +1148,7 @@ export default function CombatPage() {
       atkBonus: Number(npcForm.atkBonus) || 0,
       atkDmg: npcForm.atkDmg?.trim() || '1d6',
     };
+    recordUndo(`añadir ${name}`);
     setEncounter((prev) => ({
       ...prev,
       entries: [...prev.entries, entry],
@@ -607,6 +1168,7 @@ export default function CombatPage() {
 
   const removeEntry = (entry) => {
     if (entry.kind !== 'npc') return;
+    recordUndo(`quitar ${entry.name}`);
     setEncounter((prev) => ({
       ...prev,
       entries: prev.entries.filter((item) => item.id !== entry.id),
@@ -615,11 +1177,12 @@ export default function CombatPage() {
   };
 
   const resetEncounter = () => {
+    recordUndo('reiniciar combate');
     setEncounter((prev) => ({
       entries: prev.entries.map((entry) =>
         entry.kind === 'npc'
-          ? { ...entry, hp: entry.maxHp, conditions: [], reactionUsed: false }
-          : { ...entry, init: 0, reactionUsed: false },
+          ? { ...entry, hp: entry.maxHp, conditions: [], reactionUsed: false, effects: [] }
+          : { ...entry, init: 0, reactionUsed: false, effects: [] },
       ),
       activeId: null,
       round: 1,
@@ -638,9 +1201,10 @@ export default function CombatPage() {
       toast('Selecciona al menos un objetivo', 'danger');
       return;
     }
+    recordUndo(amount < 0 ? 'daño masivo' : 'curación masiva');
     selectedTargets.forEach((id) => {
       const entry = encounter.entries.find((item) => item.id === id);
-      if (entry) changeHp(entry, amount);
+      if (entry) changeHp(entry, amount, false);
     });
     addCombatLog(`Acción masiva: ${amount > 0 ? 'curó' : 'dañó'} ${Math.abs(amount)} PG a ${selectedTargets.length} objetivo(s)`);
   };
@@ -650,7 +1214,8 @@ export default function CombatPage() {
       toast('Selecciona al menos un objetivo', 'danger');
       return;
     }
-    selectedTargets.forEach((id) => toggleCondition(id, massCondition));
+    recordUndo(`estado masivo ${massCondition}`);
+    selectedTargets.forEach((id) => toggleCondition(id, massCondition, false));
     addCombatLog(`Estado masivo: ${massCondition} aplicado a ${selectedTargets.length} objetivo(s)`);
   };
 
@@ -680,6 +1245,7 @@ export default function CombatPage() {
   };
 
   const loadEncounterTemplate = (template) => {
+    recordUndo(`cargar encuentro ${template.name}`);
     const entries = template.entries.map((entry) => ({
       ...entry,
       id: crypto.randomUUID(),
@@ -688,6 +1254,7 @@ export default function CombatPage() {
       init: rand(20) + (Number(entry.initBonus) || 0),
       conditions: [],
       reactionUsed: false,
+      effects: [],
     }));
     setEncounter((prev) => ({
       ...prev,
@@ -699,21 +1266,37 @@ export default function CombatPage() {
 
   const adjustButtons = [-5, -1, 1, 5];
 
-  const npcsInEncounter = encounter.entries.filter((e) => e.kind === 'npc');
-  const encounterEval = useMemo(
-    () => evaluateEncounter(characters, npcsInEncounter),
-    [characters, npcsInEncounter],
+  const npcsInEncounter = useMemo(
+    () => encounter.entries.filter((entry) => entry.kind === 'npc'),
+    [encounter.entries],
   );
+  const activeNpcs = useMemo(
+    () => npcsInEncounter.filter((entry) => entry.hp > 0),
+    [npcsInEncounter],
+  );
+  const activeNpcCount = activeNpcs.length;
+  const encounterEval = useMemo(
+    () => evaluateEncounter(presentCharacters, activeNpcs),
+    [presentCharacters, activeNpcs],
+  );
+  const actionEconomyGuidance = !presentCharacters.length
+    ? 'Marca participantes para calcular la dificultad del grupo.'
+    : presentCharacters.length >= 5 && activeNpcCount === 1
+      ? 'Un solo enemigo puede quedar superado por la cantidad de turnos aliados. Considera refuerzos, acciones legendarias o fases adicionales.'
+      : activeNpcCount > presentCharacters.length * 2
+        ? 'Hay muchos turnos enemigos frente a los héroes; agrupar iniciativas por tipo puede agilizar el combate.'
+        : 'La estimación considera los personajes presentes y sus niveles; revisa también recursos y terreno.';
 
   const defeatedXp = encounter.entries
     .filter((e) => e.kind === 'npc' && e.hp === 0 && (e.xp || 0) > 0)
     .reduce((sum, e) => sum + (e.xp || 0), 0);
 
   const awardDefeatedXp = () => {
-    if (!defeatedXp || !characters.length) return;
-    const share = Math.floor(defeatedXp / characters.length);
+    if (!defeatedXp || !presentCharacters.length) return;
+    const share = Math.floor(defeatedXp / presentCharacters.length);
     if (share <= 0) return;
-    characters.forEach((hero) => {
+    recordUndo('repartir experiencia');
+    presentCharacters.forEach((hero) => {
       updateCharacter(hero.id, (c) => ({ ...c, exp: getCharExp(c) + share }));
     });
     setEncounter((prev) => ({
@@ -729,7 +1312,7 @@ export default function CombatPage() {
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
-          <button onClick={() => navigate('/')} className="flex items-center gap-md text-left min-w-0">
+          <button onClick={() => { if (!playerView) navigate('/'); }} aria-disabled={playerView} className="flex items-center gap-md text-left min-w-0 disabled:cursor-default">
             <div className="w-10 h-10 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
               <Icon name="swords" size={22} />
             </div>
@@ -744,7 +1327,7 @@ export default function CombatPage() {
           </button>
 
           <div className="flex flex-wrap items-center gap-sm">
-            <button
+            {!playerView && <button
               type="button"
               onClick={() => setFocusMode((v) => !v)}
               className={`inline-flex items-center gap-xs px-md py-sm rounded border text-label-lg transition-colors ${
@@ -755,10 +1338,10 @@ export default function CombatPage() {
             >
               <Icon name="fullscreen" size={16} />
               <span className="hidden sm:inline">{focusMode ? 'Salir Enfoque' : 'Enfoque'}</span>
-            </button>
-            <button
+            </button>}
+            {!playerView && <button
               type="button"
-              onClick={() => setPlayerView((v) => !v)}
+              onClick={togglePlayerView}
               className={`inline-flex items-center gap-xs px-md py-sm rounded border text-label-lg transition-colors ${
                 playerView
                   ? 'bg-semantic-magic/20 border-semantic-magic text-semantic-magic'
@@ -767,37 +1350,50 @@ export default function CombatPage() {
             >
               <Icon name={playerView ? 'visibility_off' : 'visibility'} size={16} />
               <span className="hidden sm:inline">{playerView ? 'Vista Jugadores' : 'Vista DM'}</span>
-            </button>
+            </button>}
             <button
               type="button"
-              onClick={() => setRulesOpen(true)}
+              onClick={() => {
+                setRulesQuery('');
+                setRulesOpen(true);
+              }}
               aria-label="Compendio de reglas 5e"
               className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
             >
               <Icon name="menu_book" size={18} />
             </button>
-            <button
+            {!playerView && <button
+              type="button"
+              onClick={undoLastAction}
+              disabled={!undoCount}
+              aria-label={`Deshacer última acción${undoCount ? ` (${undoCount} disponibles)` : ''}`}
+              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold disabled:opacity-40 text-label-lg"
+            >
+              <Icon name="undo" size={16} />
+              <span className="hidden sm:inline">Deshacer{undoCount ? ` · ${undoCount}` : ''}</span>
+            </button>}
+            {!playerView && <button
               onClick={resetEncounter}
               className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
             >
               <Icon name="restart_alt" size={16} />
               <span className="hidden sm:inline">Reiniciar</span>
-            </button>
-            <button
+            </button>}
+            {!playerView && <button
               onClick={rollInitiative}
               className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg font-semibold"
             >
               <Icon name="casino" size={16} />
               <span>Tirar iniciativa</span>
-            </button>
-            <button
+            </button>}
+            {!playerView && <button
               onClick={() => stepTurn(1)}
               disabled={!sorted.length}
               className="inline-flex items-center gap-xs px-md py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg hover:brightness-110 disabled:opacity-40"
             >
               <Icon name="skip_next" size={16} />
               <span>Siguiente turno</span>
-            </button>
+            </button>}
           </div>
         </div>
       </header>
@@ -816,6 +1412,311 @@ export default function CombatPage() {
             </button>
           </div>
         )}
+        {playerView && beginnerMode && (
+          <div className="mb-md">
+            <BeginnerTip
+              title={activeHero ? `Tu turno: ${nameOf(activeEntry)}` : 'Cómo participar en este turno'}
+              action={activeHero
+                ? { label: 'Abrir hoja de personaje', onClick: () => navigate(`/hoja/${activeHero.id}`) }
+                : undefined}
+            >
+              Cuenta qué quieres intentar. El DM puede pedirte una habilidad o salvación; en tu hoja
+              encontrarás la tirada y una explicación breve. Movimiento y acciones se acuerdan con el DM.
+            </BeginnerTip>
+            <div className="mt-xs flex justify-end">
+              <BeginnerModeToggle />
+            </div>
+          </div>
+        )}
+        {playerView && (
+          <section className="mb-md rounded-lg border border-accent-gold/40 bg-surface-1 p-md">
+            {partyCheck?.request ? (
+              <>
+                <h2 className="epic-heading text-title-md text-accent-gold">Tirada solicitada: {partyCheck.request.label}</h2>
+                <p className="mt-xs text-body-sm text-text-secondary">CD {partyCheck.request.dc} · Elige tu ficha y tira una vez.</p>
+                <div className="mt-sm grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-xs">
+                  <select
+                    value={responseCharacterId}
+                    onChange={(event) => setGroupRollCharacterId(event.target.value)}
+                    aria-label="Personaje que responde a la tirada grupal"
+                    className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                  >
+                    {requestedCharacters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={rollRequestedGroupCheck}
+                    disabled={!responseCharacterId || partyCheck.results.some((result) => result.characterId === responseCharacterId)}
+                    className="min-h-11 px-md rounded bg-accent-gold text-on-accent-gold font-semibold disabled:opacity-50"
+                  >
+                    {partyCheck.results.some((result) => result.characterId === responseCharacterId)
+                      ? 'Tirada enviada'
+                      : 'Tirar ahora'}
+                  </button>
+                </div>
+                <p className="mt-sm text-label-sm text-text-secondary">
+                  Respuestas: {partyCheck.results.length}/{partyCheck.request.characterIds.length}
+                </p>
+              </>
+            ) : (
+              <p className="text-body-sm text-text-secondary">No hay tiradas grupales pendientes.</p>
+            )}
+          </section>
+        )}
+        {sorted.length > 0 && (
+          <section className="mb-md rounded-lg border border-outline/30 bg-surface-1 p-sm sm:p-md" aria-label="Próximos turnos" aria-live="polite">
+            <div className="mb-xs flex items-center justify-between gap-sm">
+              <h2 className="text-label-lg font-semibold text-accent-gold">Orden de turnos</h2>
+              <span className="text-label-sm text-text-muted">{sorted.length} combatientes presentes</span>
+            </div>
+            <div className="flex gap-xs overflow-x-auto pb-1">
+              {(activeEntry ? [activeEntry, nextEntry, afterNextEntry] : [nextEntry, afterNextEntry])
+                .filter(Boolean)
+                .map((entry, index) => {
+                  const labels = activeEntry
+                    ? ['Actuando', 'Siguiente', 'Después']
+                    : ['Primer turno', 'Después'];
+                  const visibleName = playerView && entry.kind === 'npc' ? 'Enemigo' : nameOf(entry);
+                  return (
+                    <button
+                      key={`${entry.id}-${index}`}
+                      type="button"
+                      disabled={playerView || entry.id === encounter.activeId}
+                      onClick={() => setActive(entry.id)}
+                      className={`min-h-11 w-32 flex-none sm:flex-1 rounded px-sm py-xs text-left ${
+                        entry.id === encounter.activeId
+                          ? 'bg-accent-gold/15 border border-accent-gold/40'
+                          : 'bg-surface-2 border-subtle disabled:opacity-70'
+                      }`}
+                    >
+                      <span className="block text-label-sm text-text-muted">{labels[index]}</span>
+                      <span className="block truncate text-body-sm font-semibold text-text-primary">{visibleName}</span>
+                    </button>
+                  );
+                })}
+            </div>
+            {!playerView && favoriteChecks.length > 0 && (
+              <details className="mt-xs rounded bg-surface-2 border-subtle p-sm lg:hidden">
+                <summary className="min-h-11 flex items-center justify-between gap-xs text-label-sm text-accent-gold font-semibold">
+                  <span>Acciones favoritas</span>
+                  <span>{favoriteChecks.length}</span>
+                </summary>
+                <div className="mt-xs flex flex-col gap-xs">
+                  <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                    Personaje
+                    <select
+                      value={quickActorId}
+                      onChange={(event) => setQuickCheckForm((form) => ({ ...form, actorId: event.target.value }))}
+                      className="min-h-11 px-sm rounded bg-surface-1 border-subtle text-body-sm text-text-primary"
+                    >
+                      {presentCharacters.map((hero) => <option key={hero.id} value={hero.id}>{hero.name}</option>)}
+                    </select>
+                  </label>
+                  {favoriteChecks.some((favorite) => favorite.kind === 'attack') && (
+                    <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                      Objetivo de ataque
+                      <select
+                        value={quickCheckForm.targetId}
+                        onChange={(event) => setQuickCheckForm((form) => ({ ...form, targetId: event.target.value }))}
+                        className="min-h-11 px-sm rounded bg-surface-1 border-subtle text-body-sm text-text-primary"
+                      >
+                        <option value="">Elige objetivo</option>
+                        {sorted
+                          .filter((entry) => entry.kind === 'npc' || entry.charId !== quickActorId)
+                          .map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <div className="flex flex-wrap gap-xs">
+                    {favoriteChecks.map((favorite) => (
+                      <button
+                        key={favorite.id}
+                        type="button"
+                        onClick={() => runFavoriteCheck(favorite)}
+                        disabled={favorite.kind === 'attack' && !quickCheckForm.targetId}
+                        className="min-h-11 px-sm rounded bg-surface-1 border-subtle text-label-sm text-text-primary disabled:opacity-40"
+                      >
+                        {favorite.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </details>
+            )}
+            {!playerView && activeEntry && (
+              <>
+                <div className="mt-xs grid grid-cols-4 gap-xs lg:hidden">
+                  {[
+                    ['actionUsed', 'Acción'],
+                    ['bonusActionUsed', 'Extra'],
+                    ['movementUsed', 'Mover'],
+                  ].map(([field, label]) => (
+                    <button
+                      key={field}
+                      type="button"
+                      aria-pressed={Boolean(activeEntry[field])}
+                      onClick={() => toggleTurnAction(activeEntry.id, field)}
+                      className={`min-h-11 rounded border px-1 text-label-sm font-semibold ${
+                        activeEntry[field]
+                          ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
+                          : 'bg-surface-2 border-subtle text-text-secondary'
+                      }`}
+                    >
+                      {activeEntry[field] ? `✓ ${label}` : label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    aria-pressed={Boolean(activeEntry.reactionUsed)}
+                    onClick={() => toggleReaction(activeEntry.id)}
+                    className={`min-h-11 rounded border px-1 text-label-sm font-semibold ${
+                      activeEntry.reactionUsed
+                        ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
+                        : 'bg-surface-2 border-subtle text-text-secondary'
+                    }`}
+                  >
+                    {activeEntry.reactionUsed ? '✓ Reacción' : 'Reacción'}
+                  </button>
+                </div>
+                <details className="mt-xs rounded bg-surface-2 border-subtle p-sm lg:hidden">
+                  <summary className="min-h-11 flex items-center justify-between gap-xs text-label-sm text-accent-gold font-semibold">
+                    <span>Cierre de turno</span>
+                    <span>{activeChecklistDone}/{turnChecklistItems.length}</span>
+                  </summary>
+                  <div className="flex flex-col">
+                    {turnChecklistItems.map((item) => (
+                      <label key={item.id} className="flex min-h-11 items-center gap-sm text-label-sm text-text-secondary">
+                        <input
+                          type="checkbox"
+                          checked={checkedTurnSteps.includes(item.id)}
+                          onChange={() => toggleChecklistItem(item.id)}
+                        />
+                        {item.label}
+                      </label>
+                    ))}
+                  </div>
+                </details>
+              </>
+            )}
+            {npcsInEncounter.length > 0 && !playerView && (
+              <div className="mt-xs rounded bg-surface-2 border-subtle p-sm lg:hidden">
+                <p className="text-label-sm text-text-primary">
+                  Dificultad: <strong className="text-accent-gold">{encounterEval.difficulty}</strong> · {presentCharacters.length} presentes · {activeNpcCount} enemigos activos
+                </p>
+                <p className="mt-1 text-label-sm text-text-secondary">{actionEconomyGuidance}</p>
+              </div>
+            )}
+            {playerView && activeEntry?.kind === 'hero' && (
+              <p className="mt-xs text-label-sm text-text-secondary">
+                Turno de {nameOf(activeEntry)} · Acción {activeEntry.actionUsed ? 'usada' : 'disponible'} · Adicional {activeEntry.bonusActionUsed ? 'usada' : 'disponible'} · Movimiento {activeEntry.movementUsed ? 'usado' : 'disponible'} · Reacción {activeEntry.reactionUsed ? 'usada' : 'disponible'}
+              </p>
+            )}
+          </section>
+        )}
+        {!playerView && (
+          <details className="mb-md rounded-lg border border-outline/30 bg-surface-1 p-sm sm:p-md">
+            <summary className="min-h-11 flex cursor-pointer items-center justify-between gap-sm text-label-lg font-semibold text-accent-gold">
+              <span>Recursos y formación</span>
+              <span className="text-label-sm text-text-muted">{presentCharacters.length} presentes</span>
+            </summary>
+            <div className="mt-sm flex flex-col gap-md">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-sm">
+                {presentCharacters.map((hero) => {
+                  const slots = Object.entries(hero.slots || {}).filter(([, values]) => Array.isArray(values) && values.length);
+                  const resources = hero.resources || [];
+                  return (
+                    <article key={hero.id} className="rounded bg-surface-2 border-subtle p-sm">
+                      <div className="mb-xs flex items-center justify-between gap-xs">
+                        <strong className="truncate text-body-sm text-text-primary">{hero.name}</strong>
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/hoja/${hero.id}`)}
+                          className="min-h-11 px-sm text-label-sm text-accent-gold"
+                        >
+                          Hoja
+                        </button>
+                      </div>
+                      {slots.length > 0 && (
+                        <div className="flex flex-col gap-xs">
+                          {slots.map(([level, values]) => {
+                            const available = values.filter(Boolean).length;
+                            return (
+                              <div key={level} className="flex min-h-11 items-center justify-between gap-xs border-t border-outline/20">
+                                <span className="text-label-sm text-semantic-magic">Ranuras Nv. {level}: {available}/{values.length}</span>
+                                <div className="flex gap-xs">
+                                  <button
+                                    type="button"
+                                    disabled={available === 0}
+                                    onClick={() => adjustSpellSlot(hero, level, -1)}
+                                    aria-label={`Gastar ranura de nivel ${level} de ${hero.name}`}
+                                    className="min-h-11 min-w-11 rounded bg-surface-1 border-subtle text-text-primary disabled:opacity-40"
+                                  >−</button>
+                                  <button
+                                    type="button"
+                                    disabled={available === values.length}
+                                    onClick={() => adjustSpellSlot(hero, level, 1)}
+                                    aria-label={`Recuperar ranura de nivel ${level} de ${hero.name}`}
+                                    className="min-h-11 min-w-11 rounded bg-surface-1 border-subtle text-text-primary disabled:opacity-40"
+                                  >+</button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                      {resources.length > 0 && (
+                        <div className="mt-xs flex flex-col gap-xs">
+                          {resources.map((resource, index) => (
+                            <div key={`${resource.name}-${index}`} className="flex min-h-11 items-center justify-between gap-xs border-t border-outline/20">
+                              <span className="min-w-0 text-label-sm text-text-secondary truncate">
+                                {resource.name} · {resource.current}/{resource.max}
+                              </span>
+                              <div className="flex gap-xs">
+                                <button
+                                  type="button"
+                                  disabled={resource.current <= 0}
+                                  onClick={() => adjustCharacterResource(hero, index, -1)}
+                                  aria-label={`Gastar ${resource.name} de ${hero.name}`}
+                                  className="min-h-11 min-w-11 rounded bg-surface-1 border-subtle text-text-primary disabled:opacity-40"
+                                >−</button>
+                                <button
+                                  type="button"
+                                  disabled={resource.current >= resource.max}
+                                  onClick={() => adjustCharacterResource(hero, index, 1)}
+                                  aria-label={`Recuperar ${resource.name} de ${hero.name}`}
+                                  className="min-h-11 min-w-11 rounded bg-surface-1 border-subtle text-text-primary disabled:opacity-40"
+                                >+</button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {slots.length === 0 && resources.length === 0 && (
+                        <p className="text-label-sm text-text-muted">Sin recursos limitados registrados.</p>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+              <div className="rounded bg-surface-2 border-subtle p-sm">
+                <h3 className="mb-xs text-label-lg font-semibold text-accent-gold">Formación para efectos de área</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-xs">
+                  {['Vanguardia', 'Centro', 'Retaguardia'].map((order) => {
+                    const members = presentCharacters.filter((hero) => (hero.marchOrder || 'Centro') === order);
+                    return (
+                      <div key={order} className="rounded bg-surface-1 p-sm">
+                        <strong className="block text-label-sm text-text-primary">{order} · {members.length}</strong>
+                        <span className="block truncate text-label-sm text-text-secondary">
+                          {members.length ? members.map((hero) => hero.name).join(', ') : 'Sin personajes'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </details>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
           <section
             aria-label="Orden de iniciativa"
@@ -832,6 +1733,15 @@ export default function CombatPage() {
               sorted.map((entry, index) => {
                 const hero = entry.kind === 'hero' ? heroById[entry.charId] : null;
                 if (entry.kind === 'hero' && !hero) return null;
+                const squadKey = entry.kind === 'npc'
+                  ? entry.squadKey || entry.name.replace(/\s+\(\d+\)$/, '')
+                  : null;
+                const squadCount = squadKey
+                  ? encounter.entries.filter((candidate) =>
+                    candidate.kind === 'npc' &&
+                    (candidate.squadKey || candidate.name.replace(/\s+\(\d+\)$/, '')) === squadKey,
+                  ).length
+                  : 0;
                 const active = entry.id === encounter.activeId;
                 const current = hero ? hero.hp.current : entry.hp;
                 const max = hero ? hero.hp.max : entry.maxHp;
@@ -845,7 +1755,7 @@ export default function CombatPage() {
                     }`}
                   >
                     <div className="flex items-center gap-md">
-                      <button
+                      {!playerView && <button
                         type="button"
                         onClick={() => toggleTarget(entry.id)}
                         aria-pressed={selectedTargets.includes(entry.id)}
@@ -858,8 +1768,10 @@ export default function CombatPage() {
                         title="Seleccionar objetivo"
                       >
                         <Icon name={selectedTargets.includes(entry.id) ? 'check' : 'group'} size={14} />
-                      </button>
-                      <span
+                      </button>}
+                      {playerView && !playerDisplaySettings.showInitiative ? (
+                        <span className="w-8 h-8 rounded-lg flex items-center justify-center bg-surface-2 border-subtle text-text-muted shrink-0">·</span>
+                      ) : <span
                         className={`w-8 h-8 rounded-lg flex items-center justify-center font-stat text-stat-lg tabular-data shrink-0 ${
                           active
                             ? 'bg-accent-gold text-on-accent-gold'
@@ -867,60 +1779,77 @@ export default function CombatPage() {
                         }`}
                       >
                         {index + 1}
-                      </span>
+                      </span>}
 
                       <button
-                        onClick={() => setActive(entry.id)}
+                        onClick={() => { if (!playerView) setActive(entry.id); }}
                         className="min-w-0 flex-1 text-left"
                       >
                         <span className="flex items-center gap-sm flex-wrap">
                           <span className="epic-heading text-title-md text-text-primary truncate">
-                            {nameOf(entry)}
+                            {playerView && entry.kind === 'npc' ? 'Enemigo' : nameOf(entry)}
                           </span>
-                          {active && (
-                            <span className="px-sm py-0.5 rounded-full bg-accent-gold text-on-accent-gold text-label-sm font-bold">
-                              Turno actual
-                            </span>
-                          )}
+                          <span className={`px-sm py-0.5 rounded-full text-label-sm font-semibold ${
+                            active
+                              ? 'bg-accent-gold text-on-accent-gold'
+                              : entry.id === nextEntry?.id
+                                ? 'bg-semantic-hp/15 text-semantic-hp'
+                                : 'bg-surface-2 text-text-muted'
+                          }`}>
+                            {active ? 'Actuando' : entry.id === nextEntry?.id ? 'Siguiente' : 'Esperando'}
+                          </span>
                           {current === 0 && (
                             <span className="px-sm py-0.5 rounded-full bg-semantic-danger text-on-semantic-danger text-label-sm font-bold">
                               Caído
                             </span>
                           )}
-                          {hero?.concentration && (
+                          {hero?.concentration && (!playerView || playerDisplaySettings.showConditions) && (
                             <span className="px-sm py-0.5 rounded-full bg-semantic-magic/20 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold">
                               Conc: {hero.concentration}
                             </span>
                           )}
                         </span>
                         <span className="text-label-sm text-text-secondary truncate block">
-                          {entry.kind === 'hero' ? hero.classLine : 'Monstruo / PNJ'} · CA{' '}
-                          {(entry.kind === 'hero' ? hero.ac : entry.ac) + (entry.cover || 0)}
-                          {(entry.cover || 0) > 0 && (
+                          {playerView && entry.kind === 'npc'
+                            ? 'Enemigo'
+                            : `${entry.kind === 'hero' ? hero.classLine : 'Monstruo / PNJ'} · CA ${(entry.kind === 'hero' ? hero.ac : entry.ac) + (entry.cover || 0)}`}
+                          {!playerView && (entry.cover || 0) > 0 && (
                             <span className="text-accent-gold font-semibold"> (+{entry.cover} cob.)</span>
                           )}
                         </span>
                       </button>
 
-                      <div className="flex flex-col items-center gap-xs shrink-0">
-                        <span className="text-label-sm text-text-secondary uppercase">Inic</span>
-                        <input
-                          type="number"
-                          value={entry.init}
-                          onChange={(e) => setInit(entry.id, e.target.value)}
-                          aria-label={`Iniciativa de ${nameOf(entry)}`}
-                          className="inline-editable w-14 text-center text-stat-lg text-accent-gold tabular-data p-0"
-                        />
-                        <button
-                          onClick={() => rollOneInitiative(entry.id)}
-                          aria-label={`Tirar iniciativa de ${nameOf(entry)}`}
-                          className="w-7 h-7 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
-                        >
-                          <Icon name="casino" size={14} />
-                        </button>
-                      </div>
+                      {playerView ? (
+                        playerDisplaySettings.showInitiative && (
+                          <div className="flex flex-col items-center shrink-0">
+                            <span className="text-label-sm text-text-secondary uppercase">Inic.</span>
+                            <span className="font-stat text-stat-lg text-accent-gold tabular-data">{entry.init}</span>
+                          </div>
+                        )
+                      ) : (
+                        <div className="flex flex-col items-center gap-xs shrink-0">
+                          <span className="text-label-sm text-text-secondary uppercase">Inic</span>
+                          <input
+                            type="number"
+                            value={entry.init}
+                            onChange={(e) => setInit(entry.id, e.target.value)}
+                            aria-label={`Iniciativa de ${nameOf(entry)}`}
+                            className="inline-editable w-14 text-center text-stat-lg text-accent-gold tabular-data p-0"
+                          />
+                          <button
+                            onClick={() => rollOneInitiative(entry.id)}
+                            aria-label={`Tirar iniciativa de ${nameOf(entry)}`}
+                            className="w-7 h-7 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
+                          >
+                            <Icon name="casino" size={14} />
+                          </button>
+                        </div>
+                      )}
                     </div>
 
+                    {playerView && entry.kind === 'npc' && !playerDisplaySettings.showHealth ? (
+                      <p className="mt-sm text-label-sm text-text-secondary">Vitalidad oculta</p>
+                    ) : (
                     <div className="mt-sm flex flex-wrap items-center gap-sm">
                       <div className="flex-1 min-w-[160px]">
                         <div className="flex items-center justify-between text-label-sm mb-xs">
@@ -964,7 +1893,7 @@ export default function CombatPage() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-xs">
+                      {!playerView && <div className="flex items-center gap-xs">
                         {adjustButtons.map((amount) => (
                           <button
                             key={amount}
@@ -979,17 +1908,26 @@ export default function CombatPage() {
                             {amount > 0 ? `+${amount}` : amount}
                           </button>
                         ))}
-                      </div>
+                      </div>}
 
-                      {entry.kind === 'hero' ? (
+                      {!playerView && entry.kind === 'hero' ? (
                         <button
                           onClick={() => navigate(`/hoja/${hero.id}`)}
                           className="px-sm py-xs rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-sm"
                         >
                           Hoja
                         </button>
-                      ) : (
+                      ) : !playerView ? (
                         <div className="flex items-center gap-xs">
+                          {squadCount > 1 && <button
+                            type="button"
+                            onClick={() => selectNpcSquad(entry)}
+                            aria-label={`Seleccionar escuadrón ${entry.name} (${squadCount})`}
+                            title={`Seleccionar los ${squadCount} enemigos del escuadrón`}
+                            className="w-7 h-7 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
+                          >
+                            <Icon name="groups" size={14} />
+                          </button>}
                           <button
                             onClick={() => duplicateNpc(entry)}
                             aria-label={`Duplicar ${entry.name}`}
@@ -1006,31 +1944,44 @@ export default function CombatPage() {
                             <Icon name="close" size={14} />
                           </button>
                         </div>
-                      )}
+                      ) : null}
                     </div>
+                    )}
 
                     <div className="mt-sm pt-sm border-t border-outline/20 flex flex-wrap items-center justify-between gap-sm">
                       <div className="flex flex-wrap items-center gap-1">
-                        {CONDITIONS.map((cond) => {
-                          const has = (entry.conditions || []).includes(cond);
-                          return (
-                            <button
-                              key={cond}
-                              type="button"
-                              onClick={() => toggleCondition(entry.id, cond)}
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-label-sm transition-colors ${
-                                has
-                                  ? 'bg-semantic-warning/20 border border-semantic-warning text-semantic-warning font-semibold'
-                                  : 'bg-surface-2/60 border border-outline/30 text-text-muted hover:text-text-primary'
-                              }`}
-                            >
-                              <Icon name={CONDITION_ICONS[cond] || 'warning'} size={11} />
-                              {cond}
+                        {playerView ? (
+                          playerDisplaySettings.showConditions && (entry.conditions || []).map((condition) => (
+                            <button key={condition} type="button" onClick={() => { setRulesQuery(condition); setRulesOpen(true); }} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-semantic-warning/20 border border-semantic-warning text-semantic-warning text-label-sm font-semibold">
+                              <Icon name={CONDITION_ICONS[condition] || 'warning'} size={11} />
+                              {condition}
+                              <Icon name="info_outline" size={11} />
                             </button>
-                          );
-                        })}
-                        <span className="text-outline/50 mx-0.5">|</span>
-                        {[0, 2, 5].map((cov) => (
+                          ))
+                        ) : (
+                          <>
+                            {CONDITIONS.map((condition) => {
+                              const has = (entry.conditions || []).includes(condition);
+                              return (
+                                <span key={condition} className="inline-flex items-center gap-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleCondition(entry.id, condition)}
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-label-sm transition-colors ${
+                                      has
+                                        ? 'bg-semantic-warning/20 border border-semantic-warning text-semantic-warning font-semibold'
+                                        : 'bg-surface-2/60 border border-outline/30 text-text-muted hover:text-text-primary'
+                                    }`}
+                                  >
+                                    <Icon name={CONDITION_ICONS[condition] || 'warning'} size={11} />
+                                    {condition}
+                                  </button>
+                                  {has && <button type="button" onClick={() => { setRulesQuery(condition); setRulesOpen(true); }} aria-label={`Ver regla de ${condition}`} className="text-text-muted hover:text-accent-gold"><Icon name="info_outline" size={13} /></button>}
+                                </span>
+                              );
+                            })}
+                            <span className="text-outline/50 mx-0.5">|</span>
+                            {[0, 2, 5].map((cov) => (
                           <button
                             key={cov}
                             type="button"
@@ -1077,21 +2028,30 @@ export default function CombatPage() {
                         >
                           {entry.distance || DISTANCES[0]}
                         </button>
+                          </>
+                        )}
                       </div>
 
-                      {((entry.conditions || []).includes('Paralizado') ||
-                        (entry.conditions || []).includes('Inconsciente')) && (
+                      {(!playerView || playerDisplaySettings.showConditions) &&
+                        ((entry.conditions || []).includes('Paralizado') ||
+                          (entry.conditions || []).includes('Inconsciente')) && (
                         <span className="px-2 py-0.5 rounded bg-semantic-danger/20 border border-semantic-danger/50 text-semantic-danger text-label-sm font-semibold">
                           Crítico ≤1,5 m · Falla FUE/DES
                         </span>
                       )}
-                      {(entry.conditions || []).includes('Derribado') && (
+                      {(!playerView || playerDisplaySettings.showConditions) &&
+                        (entry.conditions || []).includes('Derribado') && (
                         <span className="px-2 py-0.5 rounded bg-semantic-warning/15 border border-semantic-warning/40 text-semantic-warning text-label-sm">
                           Vent. CaC / Desv. Dist.
                         </span>
                       )}
+                      {!playerView && (entry.effects || []).map((effect) => (
+                        <span key={effect.id} className="px-2 py-0.5 rounded bg-semantic-magic/15 border border-semantic-magic/40 text-semantic-magic text-label-sm">
+                          {effect.name} · {effect.remainingTurns} t.
+                        </span>
+                      ))}
 
-                      {hero && (hero.attacks || []).length > 0 && (
+                      {!playerView && hero && (hero.attacks || []).length > 0 && (
                         <div className="flex flex-wrap items-center gap-1">
                           {hero.attacks.slice(0, 2).map((atk, idx) => (
                             <button
@@ -1195,7 +2155,7 @@ export default function CombatPage() {
             )}
           </section>
 
-          <aside className={`${focusMode ? 'hidden' : 'flex'} lg:col-span-4 flex-col gap-md`}>
+          <aside className={`${focusMode || playerView ? 'hidden' : 'flex'} lg:col-span-4 flex-col gap-md`}>
             <section className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col gap-sm">
               <h2 className="epic-heading text-title-md text-accent-gold">Turno actual</h2>
               <div className="flex items-center justify-between gap-sm">
@@ -1206,6 +2166,36 @@ export default function CombatPage() {
                   Ronda {encounter.round}
                 </span>
               </div>
+              {activeEntry && (
+                <>
+                  <div className="rounded bg-surface-2 border-subtle p-sm" aria-live="polite">
+                    <strong className="block text-label-sm text-accent-gold mb-xs">Antes de pasar turno</strong>
+                    {activeTurnReminders.length ? (
+                      <ul className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                        {activeTurnReminders.map((reminder) => <li key={reminder}>• {reminder}</li>)}
+                      </ul>
+                    ) : <p className="text-label-sm text-text-secondary">Sin alertas: revisa acciones, movimiento y reacción.</p>}
+                  </div>
+                  <div className="rounded bg-surface-2 border-subtle p-sm">
+                    <div className="mb-xs flex items-center justify-between gap-xs">
+                      <strong className="text-label-sm text-accent-gold">Cierre de turno</strong>
+                      <span className="text-label-sm text-text-muted">{activeChecklistDone}/{turnChecklistItems.length}</span>
+                    </div>
+                    <div className="flex flex-col">
+                      {turnChecklistItems.map((item) => (
+                        <label key={item.id} className="flex min-h-11 items-center gap-sm text-label-sm text-text-secondary">
+                          <input
+                            type="checkbox"
+                            checked={checkedTurnSteps.includes(item.id)}
+                            onChange={() => toggleChecklistItem(item.id)}
+                          />
+                          {item.label}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
               <div className="flex items-center gap-sm">
                 <button
                   onClick={() => stepTurn(-1)}
@@ -1225,7 +2215,7 @@ export default function CombatPage() {
                 </button>
               </div>
               {activeEntry && (
-                <div className="grid grid-cols-3 gap-xs">
+                <div className="grid grid-cols-2 gap-xs">
                   <button
                     type="button"
                     onClick={() => changeHp(activeEntry, -1)}
@@ -1240,13 +2230,42 @@ export default function CombatPage() {
                   >
                     +1 PG
                   </button>
+                </div>
+              )}
+              {activeEntry && (
+                <div className="hidden lg:grid grid-cols-2 xl:grid-cols-4 gap-xs">
+                  {[
+                    ['actionUsed', 'Acción'],
+                    ['bonusActionUsed', 'Adicional'],
+                    ['movementUsed', 'Movimiento'],
+                  ].map(([field, label]) => (
+                    <button
+                      key={field}
+                      type="button"
+                      aria-pressed={Boolean(activeEntry[field])}
+                      onClick={() => toggleTurnAction(activeEntry.id, field)}
+                      className={`min-h-11 rounded border px-xs text-label-sm font-semibold ${
+                        activeEntry[field]
+                          ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
+                          : 'bg-surface-2 border-subtle text-text-secondary'
+                      }`}
+                    >
+                      {activeEntry[field] ? `${label} usada` : label}
+                    </button>
+                  ))}
                   <button
                     type="button"
+                    aria-pressed={Boolean(activeEntry.reactionUsed)}
                     onClick={() => toggleReaction(activeEntry.id)}
-                    className="py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
+                    className={`min-h-11 rounded border px-xs text-label-sm font-semibold ${
+                      activeEntry.reactionUsed
+                        ? 'bg-accent-gold/20 border-accent-gold/50 text-accent-gold'
+                        : 'bg-surface-2 border-subtle text-text-secondary'
+                    }`}
                   >
-                    {activeEntry.reactionUsed ? 'Reacción usada' : 'Reacción libre'}
+                    {activeEntry.reactionUsed ? 'Reacción usada' : 'Reacción'}
                   </button>
+                  <p className="col-span-2 sm:col-span-4 text-label-sm text-text-muted">Se reinicia al iniciar el siguiente turno de este combatiente.</p>
                 </div>
               )}
 
@@ -1323,25 +2342,28 @@ export default function CombatPage() {
               </div>
 
               {npcsInEncounter.length > 0 && (
-                <div className="pt-sm border-t border-outline/30 flex items-center justify-between text-label-sm">
-                  <span className="text-text-secondary">Dificultad del encuentro</span>
-                  <span
-                    className={`px-sm py-0.5 rounded-full font-semibold ${
-                      encounterEval.difficulty === 'Mortal'
-                        ? 'bg-semantic-danger/20 text-semantic-danger'
-                        : encounterEval.difficulty === 'Difícil'
-                          ? 'bg-semantic-warning/20 text-semantic-warning'
-                          : encounterEval.difficulty === 'Medio'
-                            ? 'bg-accent-gold/20 text-accent-gold'
-                            : 'bg-semantic-hp/20 text-semantic-hp'
-                    }`}
-                  >
-                    {encounterEval.difficulty} ({encounterEval.rawXp.toLocaleString('es-ES')} PX)
-                  </span>
+                <div className="pt-sm border-t border-outline/30 flex flex-col gap-xs text-label-sm">
+                  <div className="flex items-center justify-between gap-xs">
+                    <span className="text-text-secondary">Dificultad · {presentCharacters.length} presentes</span>
+                    <span
+                      className={`px-sm py-0.5 rounded-full font-semibold ${
+                        encounterEval.difficulty === 'Mortal'
+                          ? 'bg-semantic-danger/20 text-semantic-danger'
+                          : encounterEval.difficulty === 'Difícil'
+                            ? 'bg-semantic-warning/20 text-semantic-warning'
+                            : encounterEval.difficulty === 'Medio'
+                              ? 'bg-accent-gold/20 text-accent-gold'
+                              : 'bg-semantic-hp/20 text-semantic-hp'
+                      }`}
+                    >
+                      {encounterEval.difficulty} ({encounterEval.rawXp.toLocaleString('es-ES')} PX)
+                    </span>
+                  </div>
+                  <p className="text-text-secondary">{actionEconomyGuidance}</p>
                 </div>
               )}
 
-              {defeatedXp > 0 && characters.length > 0 && (
+              {defeatedXp > 0 && presentCharacters.length > 0 && (
                 <button
                   onClick={awardDefeatedXp}
                   className="w-full inline-flex items-center justify-center gap-xs px-sm py-xs rounded bg-semantic-hp/15 border border-semantic-hp text-semantic-hp font-semibold text-label-lg hover:bg-semantic-hp/25"
@@ -1351,6 +2373,224 @@ export default function CombatPage() {
                 </button>
               )}
             </section>
+
+            {!playerView && (
+              <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+                <h2 className="epic-heading text-title-md text-accent-gold">Tirada y resolución</h2>
+                <form onSubmit={rollQuickCheck} className="grid grid-cols-2 gap-xs">
+                  <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
+                    Personaje
+                    <select value={quickActorId} onChange={(e) => setQuickCheckForm((form) => ({ ...form, actorId: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                      {presentCharacters.map((hero) => <option key={hero.id} value={hero.id}>{hero.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                    Tirada
+                    <select value={quickCheckForm.kind} onChange={(e) => setQuickCheckForm((form) => ({ ...form, kind: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                      <option value="skill">Habilidad</option><option value="save">Salvación</option><option value="attack">Ataque</option>
+                    </select>
+                  </label>
+                  {quickCheckForm.kind === 'skill' ? (
+                    <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                      Habilidad
+                      <select value={quickCheckForm.skill} onChange={(e) => setQuickCheckForm((form) => ({ ...form, skill: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                        {SKILLS.map((skill) => <option key={skill.key} value={skill.key}>{skill.name}</option>)}
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                      Atributo
+                      <select value={quickCheckForm.ability} onChange={(e) => setQuickCheckForm((form) => ({ ...form, ability: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                        {ATTRS.map((attr) => <option key={attr.key} value={attr.key}>{attr.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {quickCheckForm.kind === 'attack' && (
+                    <>
+                      <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
+                        Ataque
+                        <select value={quickCheckForm.attackIndex} onChange={(e) => setQuickCheckForm((form) => ({ ...form, attackIndex: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                          {(heroById[quickActorId]?.attacks || []).map((attack, index) => <option key={`${attack.name}-${index}`} value={index}>{attack.name} ({signed(attack.bonus)}) · {attack.dmg}</option>)}
+                          {(heroById[quickActorId]?.attacks || []).length === 0 && <option value="0">Ataque básico</option>}
+                        </select>
+                      </label>
+                      <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
+                        Objetivo
+                        <select required value={quickCheckForm.targetId} onChange={(e) => setQuickCheckForm((form) => ({ ...form, targetId: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                          <option value="">Selecciona un objetivo</option>
+                          {sorted.filter((entry) => entry.kind !== 'hero' || entry.charId !== quickActorId).map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)} · CA {entry.kind === 'hero' ? heroById[entry.charId]?.ac : entry.ac}</option>)}
+                        </select>
+                      </label>
+                      <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
+                        Fórmula de daño
+                        <input value={quickCheckForm.damage} onChange={(e) => setQuickCheckForm((form) => ({ ...form, damage: e.target.value }))} placeholder="Ej. 1d8+3" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" />
+                      </label>
+                    </>
+                  )}
+                  {quickCheckForm.kind !== 'attack' && (
+                    <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                      CD
+                      <input type="number" min="1" value={quickCheckForm.dc} onChange={(e) => setQuickCheckForm((form) => ({ ...form, dc: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" />
+                    </label>
+                  )}
+                  <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                    Tirada
+                    <select value={quickCheckForm.mode} onChange={(e) => setQuickCheckForm((form) => ({ ...form, mode: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                      <option value="normal">Normal</option><option value="advantage">Ventaja</option><option value="disadvantage">Desventaja</option>
+                    </select>
+                  </label>
+                  <button type="submit" className="col-span-2 py-sm rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Tirar y resolver</button>
+                </form>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    saveFavoriteCheck();
+                  }}
+                  className="grid grid-cols-[1fr_auto] gap-xs"
+                >
+                  <input
+                    value={favoriteName}
+                    onChange={(event) => setFavoriteName(event.target.value)}
+                    aria-label="Nombre de la acción favorita"
+                    placeholder="Guardar esta tirada como favorita"
+                    className="min-h-11 min-w-0 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                  />
+                  <button type="submit" className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-label-sm text-accent-gold font-semibold">
+                    Guardar
+                  </button>
+                </form>
+                {favoriteChecks.length > 0 && (
+                  <div className="flex flex-col gap-xs">
+                    <span className="text-label-sm text-text-secondary font-semibold">Acciones favoritas</span>
+                    <div className="flex gap-xs overflow-x-auto pb-1">
+                      {favoriteChecks.map((favorite) => (
+                        <div key={favorite.id} className="flex flex-none items-center gap-xs rounded bg-surface-2 border-subtle pl-sm">
+                          <button
+                            type="button"
+                            onClick={() => runFavoriteCheck(favorite)}
+                            className="min-h-11 max-w-40 truncate text-label-sm text-text-primary"
+                            title={`Usar ${favorite.name} con ${quickActorId ? heroById[quickActorId]?.name : 'personaje seleccionado'}`}
+                          >
+                            {favorite.name}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFavoriteCheck(favorite.id)}
+                            aria-label={`Eliminar acción favorita ${favorite.name}`}
+                            className="min-h-11 min-w-11 rounded-r text-text-muted hover:text-semantic-danger"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {quickCheckResult && (
+                  <div className={`p-sm rounded border text-body-sm ${quickCheckResult.success ? 'border-semantic-hp/40 bg-semantic-hp/10 text-semantic-hp' : 'border-semantic-danger/40 bg-semantic-danger/10 text-semantic-danger'}`}>
+                    <strong>{quickCheckResult.actorName}: {quickCheckResult.label}</strong>
+                    <p>d20 [{quickCheckResult.dice.join(', ')}] {signed(quickCheckResult.bonus)} = {quickCheckResult.total} vs {quickCheckResult.dc} · {quickCheckResult.success ? 'Éxito' : 'Fallo'}</p>
+                    {quickCheckResult.targetName && <p>Objetivo: {quickCheckResult.targetName}{quickCheckResult.damage !== null ? ` · Daño aplicado: ${quickCheckResult.damage}` : ''}</p>}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {!playerView && (
+              <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+                <h2 className="epic-heading text-title-md text-accent-gold">Pedir tirada a la party</h2>
+                <form onSubmit={startGroupCheck} className="grid grid-cols-2 gap-xs">
+                  <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
+                    Tirada
+                    <select
+                      value={groupCheckForm.kind}
+                      onChange={(event) => setGroupCheckForm((form) => ({ ...form, kind: event.target.value }))}
+                      className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    >
+                      <option value="skill">Habilidad</option>
+                      <option value="save">Salvación</option>
+                    </select>
+                  </label>
+                  {groupCheckForm.kind === 'skill' ? (
+                    <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
+                      Habilidad
+                      <select
+                        value={groupCheckForm.skill}
+                        onChange={(event) => setGroupCheckForm((form) => ({ ...form, skill: event.target.value }))}
+                        className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                      >
+                        {SKILLS.map((skill) => <option key={skill.key} value={skill.key}>{skill.name}</option>)}
+                      </select>
+                    </label>
+                  ) : (
+                    <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
+                      Atributo
+                      <select
+                        value={groupCheckForm.ability}
+                        onChange={(event) => setGroupCheckForm((form) => ({ ...form, ability: event.target.value }))}
+                        className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                      >
+                        {ATTRS.map((attr) => <option key={attr.key} value={attr.key}>{attr.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
+                    Clase de dificultad
+                    <input
+                      type="number"
+                      min="1"
+                      value={groupCheckForm.dc}
+                      onChange={(event) => setGroupCheckForm((form) => ({ ...form, dc: event.target.value }))}
+                      className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={Boolean(partyCheck?.request) || presentCharacters.length === 0}
+                    className="col-span-2 min-h-11 rounded bg-accent-gold text-on-accent-gold font-semibold disabled:opacity-50"
+                  >
+                    {partyCheck?.request ? 'Petición en curso' : 'Solicitar a jugadores presentes'}
+                  </button>
+                </form>
+                <p className="text-label-sm text-text-muted">
+                  Cada jugador responde desde la vista de jugadores. En local funciona entre pestañas; para otros dispositivos se necesita la sincronización en tiempo real de la campaña.
+                </p>
+                {partyCheck?.request && (
+                  <div className="rounded bg-surface-2 border-subtle p-sm" aria-live="polite">
+                    <div className="flex items-start justify-between gap-xs">
+                      <div>
+                        <strong className="text-body-sm text-text-primary">{partyCheck.request.label} · CD {partyCheck.request.dc}</strong>
+                        <p className="text-label-sm text-text-secondary">
+                          {partyCheck.results.length}/{partyCheck.request.characterIds.length} respuestas ·{' '}
+                          {partyCheck.results.filter((result) => result.success).length} éxitos
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => clearPartyCheck(partyCheck.request.id)}
+                        className="min-h-11 px-sm rounded bg-surface-1 border-subtle text-label-sm text-text-secondary"
+                      >
+                        Cerrar
+                      </button>
+                    </div>
+                    <ul className="mt-xs flex flex-col gap-xs">
+                      {partyCheck.request.characterIds.map((characterId) => {
+                        const result = partyCheck.results.find((item) => item.characterId === characterId);
+                        const character = heroById[characterId];
+                        return (
+                          <li key={characterId} className="flex justify-between gap-sm text-label-sm">
+                            <span className="text-text-secondary">{character?.name || 'Personaje'}</span>
+                            <span className={result?.success ? 'text-semantic-hp' : 'text-text-muted'}>
+                              {result ? `${result.total} · ${result.success ? 'Éxito' : 'Fallo'}` : 'Pendiente'}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
 
             <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
               <div className="flex items-center justify-between gap-sm">
@@ -1577,16 +2817,27 @@ export default function CombatPage() {
                   0
                 </button>
               </div>
-              <form onSubmit={runAoeSave} className="grid grid-cols-4 gap-xs items-end pt-xs border-t border-outline/30">
+              <form onSubmit={runAoeSave} className="grid grid-cols-2 sm:grid-cols-4 gap-xs items-end pt-xs border-t border-outline/30">
                 <select
                   value={aoeForm.attr}
                   onChange={(e) => setAoeForm((f) => ({ ...f, attr: e.target.value }))}
                   aria-label="Atributo de salvación"
-                  className="px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
+                  className="min-h-11 px-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
                 >
                   <option value="des">DES</option>
                   <option value="con">CON</option>
                   <option value="sab">SAB</option>
+                </select>
+                <select
+                  value={aoeForm.targetGroup}
+                  onChange={(e) => setAoeForm((f) => ({ ...f, targetGroup: e.target.value }))}
+                  aria-label="Formación afectada por el área"
+                  className="col-span-2 sm:col-span-4 min-h-11 px-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
+                >
+                  <option value="all">Toda la party presente</option>
+                  <option value="Vanguardia">Solo vanguardia</option>
+                  <option value="Centro">Solo centro</option>
+                  <option value="Retaguardia">Solo retaguardia</option>
                 </select>
                 <input
                   type="number"
@@ -1594,7 +2845,7 @@ export default function CombatPage() {
                   value={aoeForm.dc}
                   onChange={(e) => setAoeForm((f) => ({ ...f, dc: e.target.value }))}
                   aria-label="CD de salvación"
-                  className="px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary tabular-data"
+                  className="min-h-11 px-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary tabular-data"
                 />
                 <input
                   type="number"
@@ -1602,11 +2853,11 @@ export default function CombatPage() {
                   value={aoeForm.dmg}
                   onChange={(e) => setAoeForm((f) => ({ ...f, dmg: e.target.value }))}
                   aria-label="Daño de área"
-                  className="px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary tabular-data"
+                  className="min-h-11 px-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary tabular-data"
                 />
                 <button
                   type="submit"
-                  className="py-xs px-xs rounded bg-semantic-danger text-on-semantic-danger text-label-sm font-semibold"
+                  className="min-h-11 px-xs rounded bg-semantic-danger text-on-semantic-danger text-label-sm font-semibold"
                 >
                   Área
                 </button>
@@ -1635,6 +2886,7 @@ export default function CombatPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    recordUndo('descanso corto');
                     restParty('short');
                     toast('Descanso corto grupal completado', 'gold');
                   }}
@@ -1652,6 +2904,7 @@ export default function CombatPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    recordUndo('descanso largo');
                     restParty('long');
                     toast('Descanso largo grupal completado', 'heal');
                   }}
@@ -1686,12 +2939,54 @@ export default function CombatPage() {
               </form>
             </section>
 
+            {!playerView && (
+              <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+                <h2 className="epic-heading text-title-md text-accent-gold">Efectos temporales</h2>
+                <form onSubmit={addTemporaryEffect} className="grid grid-cols-2 gap-xs">
+                  <select value={effectForm.targetId} onChange={(e) => setEffectForm((form) => ({ ...form, targetId: e.target.value }))} aria-label="Objetivo del efecto" className="col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                    <option value="">Objetivo del turno actual</option>
+                    {sorted.map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)}</option>)}
+                  </select>
+                  <input value={effectForm.name} onChange={(e) => setEffectForm((form) => ({ ...form, name: e.target.value }))} placeholder="Nombre del efecto" aria-label="Nombre del efecto temporal" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" />
+                  <label className="flex items-center gap-xs text-label-sm text-text-secondary">Turnos <input type="number" min="1" value={effectForm.duration} onChange={(e) => setEffectForm((form) => ({ ...form, duration: e.target.value }))} className="w-16 px-xs py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" /></label>
+                  <button type="submit" className="col-span-2 py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Aplicar efecto</button>
+                </form>
+                <p className="text-label-sm text-text-secondary">La duración baja al terminar el turno del objetivo.</p>
+                {encounter.entries.flatMap((entry) => (entry.effects || []).map((effect) => (
+                  <div key={effect.id} className="flex items-center justify-between gap-sm px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm">
+                    <span className="text-text-primary">{effect.name} — {nameOf(entry)} · {effect.remainingTurns} turno(s)</span>
+                    <button type="button" onClick={() => setEncounter((prev) => ({ ...prev, entries: prev.entries.map((item) => item.id === entry.id ? { ...item, effects: item.effects.filter((activeEffect) => activeEffect.id !== effect.id) } : item) }))} aria-label={`Quitar ${effect.name}`} className="text-text-muted hover:text-semantic-danger">×</button>
+                  </div>
+                )))}
+              </section>
+            )}
+
             <section className="bg-surface-1 border-subtle rounded-lg p-md text-body-sm text-text-secondary">
               <h2 className="epic-heading text-title-md text-accent-gold mb-sm">Cómo usarlo</h2>
               <p>
                 1. Tira iniciativa. 2. Usa los botones + y − para cambiar PG. 3. Pasa el turno (flechas ← →).
                 Los PG de los héroes se guardan también en su hoja.
               </p>
+            </section>
+
+            <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+              <h2 className="epic-heading text-title-md text-accent-gold">Atajos de teclado</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-xs">
+                {[
+                  ['startCombat', 'Iniciar combate'],
+                  ['rollInitiative', 'Tirar iniciativa'],
+                  ['nextTurn', 'Pasar turno'],
+                ].map(([action, label]) => (
+                  <label key={action} className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                    {label}
+                    <select value={shortcuts[action]} onChange={(e) => updateShortcut(action, e.target.value)} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                      <option value="">Desactivado</option>
+                      {SHORTCUT_OPTIONS.filter(Boolean).map((key) => <option key={key} value={key}>{key.toUpperCase()}</option>)}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <p className="text-label-sm text-text-secondary">«Iniciar combate» tira iniciativa y activa el temporizador. No se ejecutan mientras escribes en un campo.</p>
             </section>
 
             <details className="bg-surface-1 border-subtle rounded-lg p-md group">
@@ -1719,9 +3014,35 @@ export default function CombatPage() {
             </details>
           </aside>
         </div>
+        {!playerView && (
+          <div className="fixed inset-x-0 bottom-0 z-40 lg:hidden grid grid-cols-[auto_1fr_1.2fr_1fr] gap-xs border-t border-outline/40 bg-surface-1/95 p-sm backdrop-blur-md">
+            <button type="button" onClick={undoLastAction} disabled={!undoCount} aria-label="Deshacer última acción" className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-text-secondary disabled:opacity-40">
+              <Icon name="undo" size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => selectedTargets.length ? applyMassHp(-massAmount) : activeEntry && changeHp(activeEntry, -1)}
+              disabled={!activeEntry && selectedTargets.length === 0}
+              aria-label={selectedTargets.length ? `Dañar ${massAmount} PG a ${selectedTargets.length} objetivos seleccionados` : 'Dañar un punto al objetivo actual'}
+              className="min-h-11 px-xs rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold disabled:opacity-40"
+            >
+              {selectedTargets.length ? `−${massAmount} · ${selectedTargets.length}` : '−1 PG'}
+            </button>
+            <button type="button" onClick={() => stepTurn(1)} disabled={!sorted.length} className="min-h-11 rounded bg-accent-gold text-on-accent-gold font-semibold disabled:opacity-40">Siguiente turno</button>
+            <button
+              type="button"
+              onClick={() => selectedTargets.length ? applyMassHp(massAmount) : activeEntry && changeHp(activeEntry, 1)}
+              disabled={!activeEntry && selectedTargets.length === 0}
+              aria-label={selectedTargets.length ? `Curar ${massAmount} PG a ${selectedTargets.length} objetivos seleccionados` : 'Curar un punto al objetivo actual'}
+              className="min-h-11 px-xs rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold disabled:opacity-40"
+            >
+              {selectedTargets.length ? `+${massAmount} · ${selectedTargets.length}` : '+1 PG'}
+            </button>
+          </div>
+        )}
       </main>
 
-      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} query={rulesQuery} onQueryChange={setRulesQuery} />
     </div>
   );
 }

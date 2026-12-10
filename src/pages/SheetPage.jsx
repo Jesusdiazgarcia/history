@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import ConfirmDialog from '../components/ConfirmDialog';
+import BeginnerModeToggle from '../components/BeginnerModeToggle';
+import BeginnerTip from '../components/BeginnerTip';
 import RulesModal from '../components/RulesModal';
 import DiceTray from '../components/sheet/DiceTray';
 import LevelUpModal from '../components/sheet/LevelUpModal';
@@ -56,21 +58,30 @@ const CHARACTER_CONDITIONS = [
 ];
 
 const SKILL_HINTS = {
-  atletismo: 'Trepar, saltar, nadar, empujar o agarrar.',
   acrobacias: 'Equilibrio, volteretas o escapar de un agarre.',
+  atletismo: 'Trepar, saltar, nadar, empujar o agarrar.',
+  conArcano: 'Recordar conocimientos sobre magia, conjuros o criaturas mágicas.',
+  engaño: 'Mentir o esconder tus intenciones.',
+  historia: 'Recordar sucesos, culturas y leyendas del pasado.',
+  interpretación: 'Entretener a otros con música, actuación o narración.',
+  intimidación: 'Presionar a alguien con amenazas o una actitud imponente.',
+  investigación: 'Buscar pistas y deducir cómo funciona algo.',
+  juegoManos: 'Esconder objetos, abrir cerraduras o hacer trucos manuales.',
+  medicina: 'Estabilizar a alguien herido o reconocer una enfermedad.',
+  naturaleza: 'Recordar conocimientos sobre animales, plantas y el clima.',
   sigilo: 'Moverte sin ser visto ni oído.',
   percepcion: 'Notar peligros, ruidos o detalles con tus sentidos.',
-  investigación: 'Buscar pistas ocultas o deducir cómo funciona algo.',
   perspicacia: 'Detectar si alguien miente o cuáles son sus intenciones.',
   persuasión: 'Convencer con diplomacia o encanto.',
-  engaño: 'Mentir o disfrazar tus intenciones.',
-  intimidación: 'Coaccionar mediante amenazas.',
+  religión: 'Recordar conocimientos sobre dioses, ritos y símbolos sagrados.',
+  supervivencia: 'Seguir rastros, orientarte y sobrevivir en la naturaleza.',
+  tratoAnimales: 'Calmar, entrenar o interpretar el comportamiento de animales.',
 };
 
 export default function SheetPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { characters, updateCharacter, removeCharacter, toast, broadcastRoll } = useGame();
+  const { characters, updateCharacter, removeCharacter, toast, broadcastRoll, beginnerMode } = useGame();
   const char = characters.find((c) => c.id === id);
   const [tab, setTab] = useState('combate');
   const [log, setLog] = useState(() => {
@@ -86,6 +97,7 @@ export default function SheetPage() {
   const [itemForm, setItemForm] = useState({ name: '', weight: 1, quantity: 1 });
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [rulesQuery, setRulesQuery] = useState('');
   const [formulaInput, setFormulaInput] = useState('2d6+4');
   const [spendForm, setSpendForm] = useState({ amount: 10, unit: 'po' });
   const [resourcePreset, setResourcePreset] = useState(CLASS_RESOURCE_PRESETS[0].name);
@@ -102,6 +114,14 @@ export default function SheetPage() {
   });
   const [delta, setDelta] = useState(8);
   const [rollMode, setRollMode] = useState('normal');
+  const [guidedRoll, setGuidedRoll] = useState({
+    kind: 'skill',
+    skill: SKILLS[0].key,
+    ability: ATTRS[0].key,
+    dc: 12,
+    mode: 'normal',
+  });
+  const [guidedRollResult, setGuidedRollResult] = useState(null);
   const [flash, setFlash] = useState(null);
   const [form, setForm] = useState({ name: '', bonus: 7, dmg: '1d6+4', type: 'Perforante' });
   const flashTimer = useRef(null);
@@ -149,6 +169,11 @@ export default function SheetPage() {
     removeCharacter(char.id);
     toast(`Ficha de ${char.name} eliminada`, 'danger');
     navigate('/');
+  };
+
+  const openRulesFor = (query = '') => {
+    setRulesQuery(query);
+    setRulesOpen(true);
   };
 
   const desMod = mod(char.stats.des) + (char.initBonus || 0);
@@ -220,6 +245,40 @@ export default function SheetPage() {
       total,
       detail: `${rollDetail}${signed(bonus)}`,
     });
+  };
+
+  const rollGuidedCheck = (event) => {
+    event.preventDefault();
+    const skill = SKILLS.find((item) => item.key === guidedRoll.skill) || SKILLS[0];
+    const bonus = guidedRoll.kind === 'skill'
+      ? skillTotal(char, skill)
+      : saveTotal(char, guidedRoll.ability);
+    const first = rand(20);
+    const second = guidedRoll.mode === 'normal' ? null : rand(20);
+    const natural = second === null
+      ? first
+      : guidedRoll.mode === 'adv'
+        ? Math.max(first, second)
+        : Math.min(first, second);
+    const total = natural + bonus;
+    const dc = Math.max(1, Number(guidedRoll.dc) || 10);
+    const success = total >= dc;
+    const label = guidedRoll.kind === 'skill' ? skill.name : `Salvación ${guidedRoll.ability.toUpperCase()}`;
+    const dice = second === null ? `${natural}` : `${first}/${second} → ${natural}`;
+    setGuidedRollResult({ label, dice, bonus, total, dc, success });
+    addLog({
+      kind: 'normal',
+      label: `${label} vs CD ${dc}`,
+      total,
+      detail: `${dice}${signed(bonus)}`,
+    });
+    broadcastRoll?.({
+      player: char.name,
+      label: `${label} vs CD ${dc}`,
+      total,
+      detail: `${dice}${signed(bonus)}`,
+    });
+    toast(`${label}: ${total} vs CD ${dc} · ${success ? 'Éxito' : 'Fallo'}`, success ? 'heal' : 'gold');
   };
 
   const rollDie = (sides) => {
@@ -792,6 +851,7 @@ export default function SheetPage() {
           </button>
 
           <div className="flex items-center gap-sm flex-wrap">
+            <BeginnerModeToggle />
             <div className="hidden sm:flex items-center gap-sm px-md py-xs rounded bg-surface-2 border-subtle">
               <span className="text-label-sm text-text-secondary uppercase">Competencia</span>
               <span className="text-label-lg text-accent-gold font-bold tabular-data">+{prof}</span>
@@ -811,7 +871,7 @@ export default function SheetPage() {
               <span className="hidden sm:inline">Grimorio</span>
             </button>
             <button
-              onClick={() => setRulesOpen(true)}
+              onClick={() => openRulesFor('')}
               aria-label="Compendio de reglas 5e"
               title="Compendio rápido D&D 5e"
               className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center transition-colors"
@@ -883,6 +943,120 @@ export default function SheetPage() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter">
+        {beginnerMode && (
+          <div className="mb-md">
+            <BeginnerTip
+              title="Cómo leer tu hoja"
+              action={{ label: 'Practicar una tirada', onClick: () => navigate('/aprender') }}
+            >
+              Los números junto al dado ya incluyen tus bonificadores. Toca uno cuando el DM te pida
+              esa tirada; si no sabes cuál elegir, dile primero qué intenta hacer tu personaje.
+              <button
+                type="button"
+                onClick={() => openRulesFor('tirar')}
+                className="ml-xs inline-flex min-h-11 items-center gap-1 font-semibold text-accent-gold underline-offset-2 hover:underline"
+              >
+                Ver cómo funcionan las tiradas
+              </button>
+            </BeginnerTip>
+          </div>
+        )}
+        {beginnerMode && (
+          <details className="mb-md rounded-lg border border-outline/35 bg-surface-1 p-sm sm:p-md">
+            <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-sm text-label-lg font-semibold text-accent-gold">
+              <span>El DM te pidió una tirada</span>
+              <Icon name="expand_more" size={18} />
+            </summary>
+            <form onSubmit={rollGuidedCheck} className="mt-sm grid grid-cols-1 gap-sm sm:grid-cols-2">
+              <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                Qué tiras
+                <select
+                  value={guidedRoll.kind}
+                  onChange={(event) => {
+                    setGuidedRoll((current) => ({ ...current, kind: event.target.value }));
+                    setGuidedRollResult(null);
+                  }}
+                  className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                >
+                  <option value="skill">Habilidad</option>
+                  <option value="save">Salvación</option>
+                </select>
+              </label>
+              {guidedRoll.kind === 'skill' ? (
+                <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                  Habilidad
+                  <select
+                    value={guidedRoll.skill}
+                    onChange={(event) => {
+                      setGuidedRoll((current) => ({ ...current, skill: event.target.value }));
+                      setGuidedRollResult(null);
+                    }}
+                    className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                  >
+                    {SKILLS.map((skill) => <option key={skill.key} value={skill.key}>{skill.name}</option>)}
+                  </select>
+                  <span>{SKILL_HINTS[guidedRoll.skill] || 'El DM puede ayudarte a elegirla según lo que intentas.'}</span>
+                </label>
+              ) : (
+                <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                  Atributo de la salvación
+                  <select
+                    value={guidedRoll.ability}
+                    onChange={(event) => {
+                      setGuidedRoll((current) => ({ ...current, ability: event.target.value }));
+                      setGuidedRollResult(null);
+                    }}
+                    className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                  >
+                    {ATTRS.map((ability) => <option key={ability.key} value={ability.key}>{ability.name}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                Dificultad indicada por el DM (CD)
+                <input
+                  type="number"
+                  min="1"
+                  value={guidedRoll.dc}
+                  onChange={(event) => {
+                    setGuidedRoll((current) => ({ ...current, dc: event.target.value }));
+                    setGuidedRollResult(null);
+                  }}
+                  className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                />
+              </label>
+              <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                Ventaja o desventaja
+                <select
+                  value={guidedRoll.mode}
+                  onChange={(event) => {
+                    setGuidedRoll((current) => ({ ...current, mode: event.target.value }));
+                    setGuidedRollResult(null);
+                  }}
+                  className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                >
+                  <option value="normal">Tirada normal</option>
+                  <option value="adv">Ventaja: usa el dado más alto</option>
+                  <option value="dis">Desventaja: usa el dado más bajo</option>
+                </select>
+              </label>
+              <button type="submit" className="min-h-11 rounded bg-accent-gold px-md font-semibold text-on-accent-gold sm:col-span-2">
+                Tirar y comparar con la CD
+              </button>
+            </form>
+            {guidedRollResult && (
+              <div className={`mt-sm rounded border p-sm ${guidedRollResult.success ? 'border-semantic-hp/40 bg-semantic-hp/10' : 'border-semantic-warning/40 bg-semantic-warning/10'}`} role="status" aria-live="polite">
+                <p className="text-label-sm text-text-secondary">{guidedRollResult.label}</p>
+                <p className="mt-xs text-body-md font-semibold text-text-primary">
+                  {guidedRollResult.dice}{signed(guidedRollResult.bonus)} = {guidedRollResult.total} vs CD {guidedRollResult.dc}
+                </p>
+                <p className="mt-xs text-label-sm text-text-secondary">
+                  {guidedRollResult.success ? 'Éxito: igualaste o superaste la CD.' : 'Fallo: no alcanzaste la CD; el DM te dirá qué ocurre.'}
+                </p>
+              </div>
+            )}
+          </details>
+        )}
         <div className="grid grid-cols-1 gap-lg lg:grid-cols-[320px_minmax(0,1fr)_340px] items-start">
           {/* ============ LEFT: ATRIBUTOS / SALVACIONES / HABILIDADES ============ */}
           <aside
@@ -1028,7 +1202,7 @@ export default function SheetPage() {
           </aside>
 
           {/* ============ CENTER: VITALS / HP / ATTACKS / SPELLS ============ */}
-          <div className="flex flex-col gap-md">
+          <div className="flex min-w-0 flex-col gap-md">
             <section
               className={`${tab === 'combate' ? 'flex' : 'hidden'} lg:flex flex-col gap-md`}
             >
@@ -1179,7 +1353,7 @@ export default function SheetPage() {
                 )}
 
                 <div className="flex flex-wrap items-center justify-between gap-sm pt-xs">
-                  <div className="flex items-center gap-sm">
+                  <div className="flex flex-wrap items-center gap-sm">
                     <input
                       type="number"
                       aria-label="Cantidad de daño o curación"
@@ -1251,7 +1425,7 @@ export default function SheetPage() {
               </article>
 
               {/* Attacks */}
-              <article className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+              <article className="min-w-0 bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
                 <div className="flex flex-wrap items-center justify-between gap-sm">
                   <h2 className="epic-heading text-headline-lg text-accent-gold">
                     Ataques y Trucos
@@ -2048,7 +2222,12 @@ export default function SheetPage() {
         onCancel={() => setDeleteOpen(false)}
       />
 
-      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <RulesModal
+        open={rulesOpen}
+        onClose={() => setRulesOpen(false)}
+        query={rulesQuery}
+        onQueryChange={setRulesQuery}
+      />
     </div>
   );
 }

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import Icon from './Icon';
+import { useGame } from '../context/GameContext';
+import { matchesRuleSearch } from '../utils/rulesSearch';
 
 const SECTIONS = [
   {
@@ -69,9 +71,11 @@ const SECTIONS = [
   },
 ];
 
-export default function RulesModal({ open, onClose }) {
-  const [tab, setTab] = useState('condiciones');
-  const [query, setQuery] = useState('');
+export default function RulesModal({ open, onClose, query = '', onQueryChange }) {
+  const { beginnerMode } = useGame();
+  const [tab, setTab] = useState('inicio');
+  const [localQuery, setLocalQuery] = useState('');
+  const searchQuery = onQueryChange ? query : localQuery;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -83,18 +87,17 @@ export default function RulesModal({ open, onClose }) {
   if (!open) return null;
 
   const current = SECTIONS.find((s) => s.id === tab) || SECTIONS[0];
-
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="rules-modal-title"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-lg bg-canvas/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-canvas/80 p-sm backdrop-blur-md sm:p-lg"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[40rem] max-h-[85vh] flex flex-col gap-md shadow-2xl"
+        className="bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg w-full max-w-[40rem] max-h-[90dvh] flex flex-col gap-sm sm:gap-md shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-outline/40 pb-md">
           <div className="flex items-center gap-sm">
@@ -106,7 +109,7 @@ export default function RulesModal({ open, onClose }) {
           <button
             onClick={onClose}
             aria-label="Cerrar compendio"
-            className="p-xs rounded text-text-secondary hover:text-accent-gold"
+            className="min-h-11 min-w-11 rounded text-text-secondary hover:text-accent-gold"
           >
             <Icon name="close" size={20} />
           </button>
@@ -114,20 +117,26 @@ export default function RulesModal({ open, onClose }) {
 
         <input
           type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          value={searchQuery}
+          onChange={(e) => onQueryChange ? onQueryChange(e.target.value) : setLocalQuery(e.target.value)}
           placeholder="Buscar regla, condición o acción..."
           aria-label="Buscar en el compendio"
-          className="w-full px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+          className="min-h-11 w-full px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
         />
 
-        <div className="flex flex-wrap gap-xs">
+        {beginnerMode && (
+          <p className="rounded bg-semantic-magic/10 px-sm py-xs text-label-sm text-text-secondary">
+            Busca también con tus propias palabras, por ejemplo «tirar», «caído» o «hechizo».
+          </p>
+        )}
+
+        <div className="flex gap-xs overflow-x-auto pb-1">
           {SECTIONS.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => setTab(s.id)}
-              className={`px-md py-xs rounded-full text-label-sm font-semibold ${
+              className={`min-h-11 flex-none whitespace-nowrap px-md rounded-full text-label-sm font-semibold ${
                 tab === s.id
                   ? 'bg-accent-gold text-on-accent-gold'
                   : 'bg-surface-2 text-text-secondary hover:text-text-primary'
@@ -139,14 +148,10 @@ export default function RulesModal({ open, onClose }) {
         </div>
 
         <div className="overflow-y-auto flex-1 divide-y divide-outline/20 pr-xs">
-          {(query.trim()
+          {(searchQuery.trim()
             ? SECTIONS.flatMap((section) =>
                 section.items
-                  .filter(([title, desc]) =>
-                    `${title} ${desc} ${section.label}`
-                      .toLocaleLowerCase('es')
-                      .includes(query.trim().toLocaleLowerCase('es')),
-                  )
+                  .filter(([title, desc]) => matchesRuleSearch(searchQuery, title, desc, section.label))
                   .map(([title, desc]) => [section.label, title, desc]),
               )
             : current.items.map(([title, desc]) => [current.label, title, desc])

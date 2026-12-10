@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
 import ConfirmDialog from '../components/ConfirmDialog';
+import BeginnerModeToggle from '../components/BeginnerModeToggle';
+import BeginnerTip from '../components/BeginnerTip';
 import { useGame } from '../context/GameContext';
 import {
   hpTextClass,
@@ -42,6 +44,8 @@ export default function RosterPage() {
     onlineCount,
     isCloudSync,
     syncStatus,
+    beginnerMode,
+    campaignState,
   } = useGame();
   const navigate = useNavigate();
   const [filter, setFilter] = useState('');
@@ -216,6 +220,7 @@ export default function RosterPage() {
       (c) => c.name.toLowerCase().includes(q) || c.classLine.toLowerCase().includes(q),
     );
   }, [characters, filter]);
+  const playerRecap = campaignState.dmTopics?.playerRecap || {};
 
   const avgLevel = characters.length
     ? Math.round(characters.reduce((sum, c) => sum + c.level, 0) / characters.length)
@@ -473,6 +478,16 @@ export default function RosterPage() {
             >
               <Icon name={soundEnabled ? 'volume_up' : 'volume_off'} size={18} />
             </button>
+            <BeginnerModeToggle />
+            <button
+              type="button"
+              onClick={() => navigate('/aprender')}
+              aria-label="Abrir tutorial para aprender a jugar"
+              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border-subtle px-sm text-label-sm text-text-secondary hover:text-accent-gold"
+            >
+              <Icon name="school" size={16} />
+              <span className="hidden sm:inline">Aprender</span>
+            </button>
             <button
               onClick={() => navigate('/dm')}
               className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic hover:bg-surface-hover text-label-lg font-semibold transition-colors"
@@ -569,6 +584,38 @@ export default function RosterPage() {
             </div>
           </div>
         </section>
+
+        {beginnerMode && (
+          <BeginnerTip
+            title="Empieza por tu personaje"
+            action={{ label: 'Practicar con un encuentro guiado', onClick: () => navigate('/aprender') }}
+          >
+            Abre tu hoja para consultar tus opciones. Si no sabes qué tirar, pregunta al DM qué habilidad
+            encaja con lo que quieres intentar.
+          </BeginnerTip>
+        )}
+
+        {(playerRecap.summary || playerRecap.objective || playerRecap.nextLead || playerRecap.knownNames) && (
+          <section className="rounded-lg border border-semantic-magic/35 bg-surface-1 p-md">
+            <div className="mb-sm flex items-center gap-xs">
+              <Icon name="history_edu" size={18} className="text-semantic-magic" />
+              <h2 className="epic-heading text-title-md text-semantic-magic">Dónde quedó la aventura</h2>
+            </div>
+            <div className="grid grid-cols-1 gap-sm sm:grid-cols-2">
+              {[
+                ['Resumen', playerRecap.summary],
+                ['Objetivo del grupo', playerRecap.objective],
+                ['Siguiente pista', playerRecap.nextLead],
+                ['Personas y lugares conocidos', playerRecap.knownNames],
+              ].filter(([, value]) => value).map(([label, value]) => (
+                <div key={label} className="rounded bg-surface-2 p-sm">
+                  <h3 className="text-label-sm font-semibold text-text-primary">{label}</h3>
+                  <p className="mt-1 whitespace-pre-wrap text-body-sm text-text-secondary">{value}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section aria-labelledby="roster-heading" className="flex flex-col gap-md">
           <div className="flex flex-wrap items-center justify-between gap-sm">

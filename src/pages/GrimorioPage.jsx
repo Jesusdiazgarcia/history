@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import BeginnerModeToggle from '../components/BeginnerModeToggle';
+import BeginnerTip from '../components/BeginnerTip';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
 import {
@@ -35,8 +37,17 @@ const loadCustomSpells = () => {
   }
 };
 
-function SpellDetails({ spell, onCast, onRitual, showCast = true, availableLevels = [] }) {
+function SpellDetails({
+  spell,
+  onCast,
+  onRitual,
+  showCast = true,
+  availableLevels = [],
+  beginnerMode = false,
+  currentConcentration = null,
+}) {
   const [castLevel, setCastLevel] = useState(spell.level);
+  const [checkedBeforeCasting, setCheckedBeforeCasting] = useState(false);
 
   return (
     <>
@@ -55,6 +66,32 @@ function SpellDetails({ spell, onCast, onRitual, showCast = true, availableLevel
       </div>
 
       <p className="text-body-md text-text-secondary leading-relaxed">{spell.desc}</p>
+
+      {beginnerMode && showCast && (
+        <section className="rounded-lg border border-accent-gold/35 bg-accent-gold/5 p-sm">
+          <h3 className="text-label-lg font-semibold text-accent-gold">Antes de lanzar</h3>
+          <ul className="mt-xs list-disc space-y-1 pl-lg text-label-sm text-text-secondary">
+            <li>Comprueba el alcance y quién puede ser objetivo.</li>
+            <li>El tiempo de lanzamiento indica si consume acción, acción adicional o más tiempo.</li>
+            <li>
+              {spell.conc
+                ? currentConcentration
+                  ? `Este conjuro requiere concentración y reemplazará «${currentConcentration}».`
+                  : 'Este conjuro requiere concentración; no podrás mantener otro a la vez.'
+                : 'Este conjuro no requiere concentración.'}
+            </li>
+            {spell.comp?.includes('M') && <li>Necesitas los componentes materiales que indique la descripción.</li>}
+          </ul>
+          <label className="mt-xs flex min-h-11 items-center gap-sm text-label-sm text-text-primary">
+            <input
+              type="checkbox"
+              checked={checkedBeforeCasting}
+              onChange={(event) => setCheckedBeforeCasting(event.target.checked)}
+            />
+            Ya revisé alcance, objetivo y coste.
+          </label>
+        </section>
+      )}
 
       <div className="p-md rounded bg-surface-2 border-subtle text-body-sm">
         <span className="epic-heading text-label-sm text-accent-gold block mb-xs">
@@ -88,8 +125,10 @@ function SpellDetails({ spell, onCast, onRitual, showCast = true, availableLevel
       {showCast && (
         <div className="flex flex-col gap-xs">
           <button
+            type="button"
             onClick={() => onCast(castLevel)}
-            className="w-full py-sm rounded bg-semantic-magic text-on-semantic-magic font-semibold text-label-lg hover:brightness-110"
+            disabled={beginnerMode && showCast && !checkedBeforeCasting}
+            className="min-h-11 w-full py-sm rounded bg-semantic-magic text-on-semantic-magic font-semibold text-label-lg hover:brightness-110 disabled:opacity-45"
           >
             {spell.level > 0 && castLevel > spell.level
               ? `Lanzar Conjuro (Nivel ${castLevel})`
@@ -99,7 +138,8 @@ function SpellDetails({ spell, onCast, onRitual, showCast = true, availableLevel
             <button
               type="button"
               onClick={onRitual}
-              className="w-full py-xs rounded bg-surface-2 border border-accent-gold/50 text-accent-gold font-semibold text-label-sm hover:bg-surface-hover"
+              disabled={beginnerMode && showCast && !checkedBeforeCasting}
+              className="min-h-11 w-full py-xs rounded bg-surface-2 border border-accent-gold/50 text-accent-gold font-semibold text-label-sm hover:bg-surface-hover disabled:opacity-45"
             >
               Lanzar como Ritual (+10 min, sin ranura)
             </button>
@@ -113,7 +153,7 @@ function SpellDetails({ spell, onCast, onRitual, showCast = true, availableLevel
 export default function GrimorioPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { characters, updateCharacter, toast } = useGame();
+  const { characters, updateCharacter, toast, beginnerMode } = useGame();
   const [filter, setFilter] = useState('all');
   const [schoolFilter, setSchoolFilter] = useState('all');
   const [concOnly, setConcOnly] = useState(false);
@@ -290,6 +330,11 @@ export default function GrimorioPage() {
 
   const pactSlotKey = '3';
   const isPact = Boolean(char.pactLevel);
+  const availableCastingLevels = [...new Set(
+    Object.keys(char.slots || {}).map((lvl) =>
+      isPact && lvl === PACT_SLOT_KEY ? char.pactLevel : Number(lvl),
+    ),
+  )].filter(Number.isFinite).sort((a, b) => a - b);
   const tierLabel = (lvl) =>
     isPact && lvl === pactSlotKey ? `Pacto (Nv. ${char.pactLevel})` : `Nivel ${lvl}`;
   const slotSummary = Object.keys(char.slots || {}).map((lvl) => {
@@ -343,6 +388,7 @@ export default function GrimorioPage() {
           </button>
 
           <div className="flex flex-wrap items-center gap-md">
+            <BeginnerModeToggle />
             <div className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm">
               <span className="text-label-sm text-text-secondary uppercase">CD Salvación</span>
               <span className="font-stat text-stat-lg text-text-primary tabular-data">{dc}</span>
@@ -373,6 +419,12 @@ export default function GrimorioPage() {
       </header>
 
       <main className="relative z-10 max-w-[1440px] mx-auto px-lg py-lg flex flex-col gap-lg page-enter">
+        {beginnerMode && (
+          <BeginnerTip title="Elige un conjuro por lo que quieres lograr">
+            Revisa el alcance, el tiempo y si requiere concentración. Al lanzarlo, tendrás una última
+            confirmación antes de gastar un espacio.
+          </BeginnerTip>
+        )}
         <section className="grid grid-cols-1 md:grid-cols-3 gap-md">
           {slotSummary.length > 0 && (
             <div className="md:col-span-3 flex justify-end">
@@ -535,11 +587,12 @@ export default function GrimorioPage() {
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        castSpell(spell);
+                        if (beginnerMode) openDetail(spell);
+                        else castSpell(spell);
                       }}
-                      className="px-md py-xs rounded bg-surface-1 border border-accent-gold/40 text-accent-gold hover:bg-surface-hover text-label-sm font-semibold shrink-0"
+                      className="min-h-11 px-md py-xs rounded bg-surface-1 border border-accent-gold/40 text-accent-gold hover:bg-surface-hover text-label-sm font-semibold shrink-0"
                     >
-                      Lanzar
+                      {beginnerMode ? 'Ver y lanzar' : 'Lanzar'}
                     </button>
                   </div>
                 </div>
@@ -575,12 +628,11 @@ export default function GrimorioPage() {
             <SpellDetails
               key={selected.id}
               spell={selected}
-              availableLevels={Object.keys(char.slots || {})
-                .map((lvl) => (isPact && lvl === PACT_SLOT_KEY ? char.pactLevel : Number(lvl)))
-                .filter((lvl) => lvl >= selected.level)
-                .sort((a, b) => a - b)}
+              availableLevels={availableCastingLevels.filter((lvl) => lvl >= selected.level)}
               onCast={(lvl) => castSpell(selected, lvl)}
               onRitual={() => castRitual(selected)}
+              beginnerMode={beginnerMode}
+              currentConcentration={char.concentration}
             />
           </aside>
 
@@ -616,10 +668,7 @@ export default function GrimorioPage() {
                 <SpellDetails
                   key={selected.id}
                   spell={selected}
-                  availableLevels={Object.keys(char.slots || {})
-                    .map((lvl) => (isPact && lvl === PACT_SLOT_KEY ? char.pactLevel : Number(lvl)))
-                    .filter((lvl) => lvl >= selected.level)
-                    .sort((a, b) => a - b)}
+                  availableLevels={availableCastingLevels.filter((lvl) => lvl >= selected.level)}
                   onCast={(lvl) => {
                     castSpell(selected, lvl);
                     setDetailOpen(false);
@@ -628,6 +677,8 @@ export default function GrimorioPage() {
                     castRitual(selected);
                     setDetailOpen(false);
                   }}
+                  beginnerMode={beginnerMode}
+                  currentConcentration={char.concentration}
                 />
               </div>
             </div>
