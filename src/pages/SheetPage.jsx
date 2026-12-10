@@ -49,6 +49,12 @@ const COINS = [
   { key: 'ppt', label: 'PPT', dot: 'bg-text-primary/80 border-accent-gold' },
 ];
 
+const CHARACTER_CONDITIONS = [
+  'Cegado', 'Encantado', 'Ensordecido', 'Asustado', 'Agarrado',
+  'Incapacitado', 'Invisible', 'Paralizado', 'Petrificado', 'Envenenado',
+  'Derribado', 'Restringido', 'Aturdido', 'Inconsciente', 'Concentración',
+];
+
 const SKILL_HINTS = {
   atletismo: 'Trepar, saltar, nadar, empujar o agarrar.',
   acrobacias: 'Equilibrio, volteretas o escapar de un agarre.',
@@ -77,7 +83,7 @@ export default function SheetPage() {
   const [trayOpen, setTrayOpen] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingIndex, setEditingIndex] = useState(null);
-  const [itemForm, setItemForm] = useState({ name: '', weight: 1 });
+  const [itemForm, setItemForm] = useState({ name: '', weight: 1, quantity: 1 });
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [formulaInput, setFormulaInput] = useState('2d6+4');
@@ -307,6 +313,15 @@ export default function SheetPage() {
   const toggleInspiration = () =>
     update((c) => ({ ...c, inspiration: !c.inspiration }));
 
+  const toggleCondition = (condition) =>
+    update((c) => {
+      const current = Array.isArray(c.conditions) ? c.conditions : [];
+      const next = current.includes(condition)
+        ? current.filter((item) => item !== condition)
+        : [...current, condition];
+      return { ...c, conditions: next };
+    });
+
   const toggleSlot = (level, idx) =>
     update((c) => {
       const arr = [...(c.slots?.[level] || [])];
@@ -369,8 +384,9 @@ export default function SheetPage() {
     const name = itemForm.name.trim();
     if (!name) return;
     const weight = Math.max(0, Number(itemForm.weight) || 0);
-    update((c) => ({ ...c, inventory: [...(c.inventory || []), { name, weight }] }));
-    setItemForm({ name: '', weight: 1 });
+    const quantity = Math.max(1, Math.floor(Number(itemForm.quantity) || 1));
+    update((c) => ({ ...c, inventory: [...(c.inventory || []), { name, weight, quantity }] }));
+    setItemForm({ name: '', weight: 1, quantity: 1 });
     toast(`Objeto añadido: ${name}`, 'gold');
   };
 
@@ -466,6 +482,16 @@ export default function SheetPage() {
       ...c,
       inventory: c.inventory.map((item, i) =>
         i === index ? { ...item, weight: Math.max(0, Number(value) || 0) } : item,
+      ),
+    }));
+
+  const setItemQuantity = (index, value) =>
+    update((c) => ({
+      ...c,
+      inventory: c.inventory.map((item, i) =>
+        i === index
+          ? { ...item, quantity: Math.max(1, Math.floor(Number(value) || 1)) }
+          : item,
       ),
     }));
 
@@ -1040,7 +1066,7 @@ export default function SheetPage() {
                 >
                   <span className="epic-heading text-label-sm text-text-secondary">Velocidad</span>
                   <span className="font-stat text-stat-xl text-text-primary tabular-data">
-                    {effectiveSpeedMeters(char)} m
+                    {effectiveSpeedMeters(char).toLocaleString('es-ES')} m
                   </span>
                   <span className="text-label-sm text-text-secondary">
                     {(char.exhaustion || 0) >= 2 ? 'reducida (agot.)' : 'metros / turno'}
@@ -1502,6 +1528,29 @@ export default function SheetPage() {
                   })}
                 </div>
               </div>
+              <div className="pt-xs border-t border-outline/30 flex flex-col gap-xs">
+                <span className="text-label-sm text-text-secondary">Estados activos</span>
+                <div className="flex flex-wrap gap-xs">
+                  {CHARACTER_CONDITIONS.map((condition) => {
+                    const active = (char.conditions || []).includes(condition);
+                    return (
+                      <button
+                        key={condition}
+                        type="button"
+                        onClick={() => toggleCondition(condition)}
+                        aria-pressed={active}
+                        className={`px-xs py-0.5 rounded-full border text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'bg-semantic-warning/20 border-semantic-warning text-semantic-warning'
+                            : 'bg-surface-2 border-outline/40 text-text-secondary hover:border-accent-gold/50'
+                        }`}
+                      >
+                        {condition}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="flex flex-col gap-1 text-body-sm">
                 <span className="text-label-sm text-text-secondary">Resistencias / Inmunidades</span>
                 <input
@@ -1513,9 +1562,9 @@ export default function SheetPage() {
                 />
               </div>
               <div className="pt-xs border-t border-outline/30 text-label-sm text-text-secondary flex flex-wrap gap-x-md gap-y-0.5 tabular-data">
-                <span>Salto largo: <strong className="text-text-primary">{jumpDistances(char).longJump} m</strong></span>
-                <span>Alto: <strong className="text-text-primary">{jumpDistances(char).highJump} m</strong></span>
-                <span>Empuje: <strong className="text-text-primary">{jumpDistances(char).pushDragKg} kg</strong></span>
+                <span>Salto largo: <strong className="text-text-primary">{jumpDistances(char).longJump.toLocaleString('es-ES')} m</strong></span>
+                <span>Alto: <strong className="text-text-primary">{jumpDistances(char).highJump.toLocaleString('es-ES')} m</strong></span>
+                <span>Empuje: <strong className="text-text-primary">{jumpDistances(char).pushDragKg.toLocaleString('es-ES')} kg</strong></span>
               </div>
               {(char.levelHistory || []).length > 0 && (
                 <div className="pt-xs border-t border-outline/30 text-label-sm text-text-muted flex flex-col gap-0.5 max-h-20 overflow-y-auto">
@@ -1603,6 +1652,7 @@ export default function SheetPage() {
               toggleEquip={toggleEquip}
               toggleAttune={toggleAttune}
               setItemWeight={setItemWeight}
+              setItemQuantity={setItemQuantity}
               removeItem={removeItem}
               itemForm={itemForm}
               setItemForm={setItemForm}

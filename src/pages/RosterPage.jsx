@@ -41,6 +41,7 @@ export default function RosterPage() {
     joinCampaignByCode,
     onlineCount,
     isCloudSync,
+    syncStatus,
   } = useGame();
   const navigate = useNavigate();
   const [filter, setFilter] = useState('');
@@ -131,6 +132,9 @@ export default function RosterPage() {
 
   const exportFullCampaign = () => {
     const payload = {
+      format: 'obsidiana-campaign-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
       campaign: activeCampaign?.name || 'Campaña',
       characters,
       partyLoot,
@@ -397,22 +401,54 @@ export default function RosterPage() {
                     + Nueva
                   </button>
                 )}
-                {isCloudSync && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const code = activeCampaign?.id || 'baldur';
+                    try {
+                      await navigator.clipboard.writeText(code);
+                      toast(`Código de sala copiado: ${code.toUpperCase()}`, 'gold');
+                    } catch {
+                      toast(`Código de sala: ${code.toUpperCase()}`, 'gold');
+                    }
+                  }}
+                  title="Copiar código de la campaña"
+                  className="px-xs py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50"
+                >
+                  Sala: {(activeCampaign?.id || 'baldur').toUpperCase()}
+                </button>
+                {isCloudSync ? (
                   <>
                     <button
                       type="button"
                       onClick={() => {
-                        const code = window.prompt('Código de sala (ej. BALDUR):');
+                        const code = window.prompt('Código de sala:');
                         if (code) joinCampaignByCode(code);
                       }}
                       className="px-xs py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50"
                     >
                       Unirse a Sala
                     </button>
-                    <span className="px-1.5 py-0.5 rounded-full bg-semantic-hp/15 text-semantic-hp text-[11px] font-semibold">
-                      ● En línea: {onlineCount}
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                        syncStatus === 'error'
+                          ? 'bg-semantic-danger/15 text-semantic-danger'
+                          : syncStatus === 'syncing'
+                            ? 'bg-semantic-warning/15 text-semantic-warning'
+                            : 'bg-semantic-hp/15 text-semantic-hp'
+                      }`}
+                    >
+                      {syncStatus === 'error'
+                        ? '● Error de sincronización'
+                        : syncStatus === 'syncing'
+                          ? '● Guardando…'
+                          : `● Guardado · ${onlineCount} en línea`}
                     </span>
                   </>
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-[11px] font-semibold">
+                    ● Solo local
+                  </span>
                 )}
               </div>
             </div>
@@ -853,7 +889,7 @@ export default function RosterPage() {
                           <option value="Rastreador">Rastreador</option>
                         </select>
                       </td>
-                      <td className="py-xs pl-sm text-right text-text-secondary">{effectiveSpeedMeters(c)} m</td>
+                      <td className="py-xs pl-sm text-right text-text-secondary">{effectiveSpeedMeters(c).toLocaleString('es-ES')} m</td>
                     </tr>
                   ))}
                 </tbody>

@@ -18,7 +18,11 @@ import {
 
 const STORAGE_KEY = 'dd5e-combat-v1';
 const rand = (sides) => Math.floor(Math.random() * sides) + 1;
-const CONDITIONS = ['Envenenado', 'Derribado', 'Aturdido', 'Concentración', 'Inconsciente'];
+const CONDITIONS = [
+  'Cegado', 'Encantado', 'Ensordecido', 'Asustado', 'Agarrado',
+  'Incapacitado', 'Invisible', 'Paralizado', 'Petrificado', 'Envenenado',
+  'Derribado', 'Restringido', 'Aturdido', 'Inconsciente', 'Concentración',
+];
 const CONDITION_ICONS = {
   Envenenado: 'science',
   Derribado: 'south',
@@ -576,12 +580,15 @@ export default function CombatPage() {
   const resetEncounter = () => {
     setEncounter((prev) => ({
       entries: prev.entries.map((entry) =>
-        entry.kind === 'npc' ? { ...entry, hp: entry.maxHp } : entry,
+        entry.kind === 'npc'
+          ? { ...entry, hp: entry.maxHp, conditions: [], reactionUsed: false }
+          : { ...entry, init: 0, reactionUsed: false },
       ),
       activeId: null,
       round: 1,
+      log: [],
     }));
-    toast('Combate reiniciado: PG de monstruos restaurados', 'gold');
+    toast('Combate reiniciado: iniciativa, PG y estados restaurados', 'gold');
   };
 
   const adjustButtons = [-5, -1, 1, 5];
@@ -942,7 +949,7 @@ export default function CombatPage() {
                       {((entry.conditions || []).includes('Paralizado') ||
                         (entry.conditions || []).includes('Inconsciente')) && (
                         <span className="px-2 py-0.5 rounded bg-semantic-danger/20 border border-semantic-danger/50 text-semantic-danger text-label-sm font-semibold">
-                          Crítico ≤5ft · Falla FUE/DES
+                          Crítico ≤1,5 m · Falla FUE/DES
                         </span>
                       )}
                       {(entry.conditions || []).includes('Derribado') && (

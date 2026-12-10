@@ -237,7 +237,7 @@ export const formatCharacterSummary = (char) => {
     .join('\n');
   const lines = [
     `**${char.name}** — ${char.classLine} (Nivel ${char.level})`,
-    `CA: ${char.ac} | PG: ${char.hp.current}/${char.hp.max}${char.hp.temp ? ` (+${char.hp.temp} temp)` : ''} | Velocidad: ${char.speed} ft | Comp: +${profBonus(char.level)}`,
+    `CA: ${char.ac} | PG: ${char.hp.current}/${char.hp.max}${char.hp.temp ? ` (+${char.hp.temp} temp)` : ''} | Velocidad: ${char.speed.toLocaleString('es-ES')} m | Comp: +${profBonus(char.level)}`,
     `Atributos: ${attrs}`,
   ];
   if (atks) lines.push(`Ataques:\n${atks}`);
@@ -273,16 +273,105 @@ export const effectiveMaxHp = (char) => {
   return (char?.exhaustion || 0) >= 4 ? Math.max(1, Math.floor(base / 2)) : base;
 };
 
-export const feetToMeters = (ft) => Math.round((Number(ft) || 0) * 0.3 * 10) / 10;
+const legacySpeedToMeters = (speed) => Math.round((Number(speed) || 0) * 0.3 * 10) / 10;
+
+const LEGACY_ITEM_WEIGHTS_KG = new Map([
+  ['Ropa de Explorador (sin armadura)|2', 0.9],
+  ['Hacha Grande + Jabalinas (x4)|15', 6.8],
+  ['Paquete de Explorador|59', 26.8],
+  ['Armadura de Cuero|13', 5.9],
+  ['Estoque + Daga|5', 2.3],
+  ['Kit de Artista|12', 5.4],
+  ['Componentes y foco arcano|1', 0.5],
+  ['Dagas (x2) + Foco Arcano|3', 1.4],
+  ['Paquete de Erudito|8', 3.6],
+  ['Cota de Escamas + Escudo|47', 21.3],
+  ['Cota de Escamas + Escudo|48', 21.8],
+  ['Maza + Símbolo Sagrado|6', 2.7],
+  ['Paquete de Sacerdote|20', 9.1],
+  ['Cuero + Escudo de Madera|18', 8.2],
+  ['Arco Largo + Flechas (x20)|3', 1.4],
+  ['Cota de Malla + Escudo|65', 29.5],
+  ['Espada Larga + Jabalinas (x5)|13', 5.9],
+  ['Ropa Arcana|3', 1.4],
+  ['Paquete de Dungeonero|12', 5.4],
+  ['Ropa de Erudito|3', 1.4],
+  ['Bastón + Daga|5', 2.3],
+  ['Grimorio + componentes|4', 1.8],
+  ['Vestiduras de Monje|3', 1.4],
+  ['Cota de Malla + Escudo de Templario|61', 27.7],
+  ['Dagas (x2) + Ballesta Ligera|7', 3.2],
+  ['Herramientas de Ladrón + Disfraz|4', 1.8],
+  ['Paquete de Granuja|10', 4.5],
+  ['Dagas (x2)|2', 0.9],
+  ['Armadura de Placas (Equipada)|65', 29.5],
+  ['Espada Larga Solar +1|3', 1.4],
+  ['Escudo de Templario (+2 CA)|6', 2.7],
+  ['Poción de Curación Superior (x3)|1.5', 0.7],
+  ['Armadura de Cuero Tachonado|13', 5.9],
+  ['Dagas Gemelas (x2)|2', 0.9],
+  ['Herramientas de Ladrón|1', 0.5],
+]);
+
+const LEGACY_ATTACK_RANGES_M = {
+  '30/120': '9/36 m',
+  '80/320': '24/96 m',
+  '150/600': '45/180 m',
+};
+
+export const toMetricDistanceText = (text) => {
+  if (typeof text !== 'string') return text;
+  const toMeters = (value) =>
+    (Math.round(Number(value.replace(',', '.')) * 0.3 * 10) / 10)
+      .toLocaleString('es-ES');
+  return text
+    .replace(
+      /(\d+(?:[.,]\d+)?)\s*\/\s*(\d+(?:[.,]\d+)?)\s*(?:ft|feet|foot|pies|pie)\b/gi,
+      (_, normal, long) => `${toMeters(normal)}/${toMeters(long)} m`,
+    )
+    .replace(/(\d+(?:[.,]\d+)?)\s*(?:ft|feet|foot|pies|pie)\b/gi, (_, value) => `${toMeters(value)} m`);
+};
+
+export const toMetricCharacter = (char) => {
+  if (char?.measurementSystem === 'metric') return char;
+  return {
+    ...char,
+    speed: legacySpeedToMeters(char?.speed),
+    inventory: Array.isArray(char?.inventory)
+      ? char.inventory.map((item) => ({
+          ...item,
+          weight:
+            LEGACY_ITEM_WEIGHTS_KG.get(`${item.name}|${item.weight}`) ?? item.weight,
+        }))
+      : char?.inventory,
+    attacks: Array.isArray(char?.attacks)
+      ? char.attacks.map((attack) => ({
+          ...attack,
+          type: (toMetricDistanceText(attack.type) || '').replace(
+            /\((30\/120|80\/320|150\/600)\)/g,
+            (_, range) => `(${LEGACY_ATTACK_RANGES_M[range]})`,
+          ),
+        }))
+      : char?.attacks,
+    traits: Array.isArray(char?.traits)
+      ? char.traits.map((trait) => ({
+          ...trait,
+          desc: toMetricDistanceText(trait.desc),
+        }))
+      : char?.traits,
+    notes: toMetricDistanceText(char?.notes),
+    measurementSystem: 'metric',
+  };
+};
 
 export const effectiveSpeed = (char) => {
   const ex = char?.exhaustion || 0;
   if (ex >= 5) return 0;
-  const base = Number(char?.speed) || 30;
-  return ex >= 2 ? Math.floor(base / 2) : base;
+  const base = Number(char?.speed) || 9;
+  return ex >= 2 ? base / 2 : base;
 };
 
-export const effectiveSpeedMeters = (char) => feetToMeters(effectiveSpeed(char));
+export const effectiveSpeedMeters = (char) => effectiveSpeed(char);
 
 export const computeArmorAc = (char) => {
   const equipped = (char?.inventory || []).filter((item) => item.equipped);
@@ -353,22 +442,25 @@ export const coinsWeight = (char) => {
     (Number(c.pe) || 0) +
     (Number(c.po) || 0) +
     (Number(c.ppt) || 0);
-  return Math.round((total / 50) * 0.5 * 100) / 100;
+  return Math.round((total / 50) * 0.45 * 100) / 100;
 };
 
 export const inventoryWeight = (char) => {
-  const items = (char.inventory || []).reduce((sum, item) => sum + (Number(item.weight) || 0), 0);
+  const items = (char.inventory || []).reduce(
+    (sum, item) => sum + (Number(item.weight) || 0) * (Math.max(1, Number(item.quantity) || 1)),
+    0,
+  );
   return Math.round((items + (char?.trackCoinWeight ? coinsWeight(char) : 0)) * 100) / 100;
 };
 
-export const carryingCapacity = (char) => Math.round((char?.stats?.fue || 10) * 7.5 * 10) / 10;
+export const carryingCapacity = (char) => Math.round((char?.stats?.fue || 10) * 6.8 * 10) / 10;
 
 export const jumpDistances = (char) => {
   const fue = Number(char?.stats?.fue) || 10;
   return {
     longJump: Math.round(fue * 0.3 * 10) / 10,
-    highJump: Math.max(0.3, Math.round((3 + mod(fue)) * 0.3 * 10) / 10),
-    pushDragKg: fue * 15,
+    highJump: Math.max(0.3, Math.round((0.9 + mod(fue) * 0.3) * 10) / 10),
+    pushDragKg: Math.round(fue * 13.6 * 10) / 10,
   };
 };
 

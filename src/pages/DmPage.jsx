@@ -22,7 +22,15 @@ const DEFAULT_TOPICS = {
 
 export default function DmPage() {
   const navigate = useNavigate();
-  const { characters, updateCharacter, activeCampaign, toast, onlineCount, isCloudSync } = useGame();
+  const {
+    characters,
+    updateCharacter,
+    activeCampaign,
+    toast,
+    onlineCount,
+    isCloudSync,
+    syncStatus,
+  } = useGame();
   const topicsKey = `dd5e-dm-topics-${activeCampaign?.id || 'baldur'}`;
 
   const [topics, setTopics] = useState(() => {
@@ -141,9 +149,25 @@ export default function DmPage() {
               <p className="text-body-sm text-text-secondary truncate">
                 {activeCampaign?.name || 'Campaña'} · Sala:{' '}
                 <strong className="text-accent-gold">{(activeCampaign?.id || 'baldur').toUpperCase()}</strong>
-                {isCloudSync && (
-                  <span className="ml-2 px-1.5 py-0.5 rounded-full bg-semantic-hp/15 text-semantic-hp text-[11px] font-semibold">
-                    ● En línea: {onlineCount}
+                {isCloudSync ? (
+                  <span
+                    className={`ml-2 px-1.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                      syncStatus === 'error'
+                        ? 'bg-semantic-danger/15 text-semantic-danger'
+                        : syncStatus === 'syncing'
+                          ? 'bg-semantic-warning/15 text-semantic-warning'
+                          : 'bg-semantic-hp/15 text-semantic-hp'
+                    }`}
+                  >
+                    {syncStatus === 'error'
+                      ? '● Error de sincronización'
+                      : syncStatus === 'syncing'
+                        ? '● Guardando…'
+                        : `● Guardado · ${onlineCount} en línea`}
+                  </span>
+                ) : (
+                  <span className="ml-2 px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-[11px] font-semibold">
+                    ● Solo local
                   </span>
                 )}
               </p>
@@ -285,7 +309,7 @@ export default function DmPage() {
                           </h3>
                           <p className="text-label-sm text-text-secondary truncate">
                             {hero.classLine} · CA <strong className="text-accent-gold">{hero.ac}</strong> ·{' '}
-                            {effectiveSpeedMeters(hero)} m
+                            {effectiveSpeedMeters(hero).toLocaleString('es-ES')} m
                           </p>
                         </div>
                         <button

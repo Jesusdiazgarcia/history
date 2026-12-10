@@ -3,7 +3,7 @@ export const computeModifier = (stat) => Math.floor((stat - 10) / 2);
 
 export const proficiencyBonus = (level) => Math.floor((level - 1) / 4) + 2;
 
-export const carryingCapacity = (str) => str * 15;
+export const carryingCapacity = (str) => str * 6.8;
 
 export const hpMaxForLevel = (level, conMod, hitDice = 10) => {
   let max = hitDice; // level 1 base

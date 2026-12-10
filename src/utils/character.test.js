@@ -8,6 +8,10 @@ import {
   profBonus,
   effectiveMaxHp,
   effectiveSpeed,
+  toMetricCharacter,
+  toMetricDistanceText,
+  carryingCapacity,
+  jumpDistances,
   computeArmorAc,
   coinsWeight,
   inventoryWeight,
@@ -49,12 +53,41 @@ describe('D&D 5e XP & progression helpers', () => {
 
 describe('D&D 5e Exhaustion, Armor AC, and Encumbrance', () => {
   it('applies exhaustion penalties to speed and max HP', () => {
-    const base = { speed: 30, hp: { max: 40, current: 40 }, exhaustion: 0 };
-    expect(effectiveSpeed(base)).toBe(30);
+    const base = { speed: 9, measurementSystem: 'metric', hp: { max: 40, current: 40 }, exhaustion: 0 };
+    expect(effectiveSpeed(base)).toBe(9);
     expect(effectiveMaxHp(base)).toBe(40);
-    expect(effectiveSpeed({ ...base, exhaustion: 2 })).toBe(15);
+    expect(effectiveSpeed({ ...base, exhaustion: 2 })).toBe(4.5);
     expect(effectiveMaxHp({ ...base, exhaustion: 4 })).toBe(20);
     expect(effectiveSpeed({ ...base, exhaustion: 5 })).toBe(0);
+  });
+
+  it('migrates saved and imported legacy speeds to meters once', () => {
+    expect(toMetricCharacter({ speed: 30 })).toEqual({
+      speed: 9,
+      inventory: undefined,
+      attacks: undefined,
+      traits: undefined,
+      notes: undefined,
+      measurementSystem: 'metric',
+    });
+    const migrated = toMetricCharacter({
+      speed: 30,
+      inventory: [{ name: 'Armadura de Placas (Equipada)', weight: 65 }],
+      attacks: [{ type: 'Perforante (30/120)' }],
+    });
+    expect(migrated.inventory[0].weight).toBe(29.5);
+    expect(migrated.attacks[0].type).toBe('Perforante (9/36 m)');
+    expect(toMetricDistanceText('Visión en la Oscuridad 60 ft')).toBe(
+      'Visión en la Oscuridad 18 m',
+    );
+    const metric = { speed: 10.5, measurementSystem: 'metric' };
+    expect(toMetricCharacter(metric)).toBe(metric);
+  });
+
+  it('calculates carrying capacity and jumps using metric units', () => {
+    const char = { stats: { fue: 10 } };
+    expect(carryingCapacity(char)).toBe(68);
+    expect(jumpDistances(char)).toEqual({ longJump: 3, highJump: 0.9, pushDragKg: 136 });
   });
 
   it('computes AC for light, medium, heavy armor and shields', () => {
@@ -78,14 +111,14 @@ describe('D&D 5e Exhaustion, Armor AC, and Encumbrance', () => {
     ).toBe(20);
   });
 
-  it('tracks coin weight at 50 coins per 0.5 kg when enabled', () => {
+  it('tracks coin weight at 50 coins per 0.45 kg when enabled', () => {
     const char = {
       coins: { pc: 50, pp: 50, pe: 0, po: 0, ppt: 0 },
       inventory: [{ name: 'Daga', weight: 1 }],
       trackCoinWeight: true,
     };
-    expect(coinsWeight(char)).toBe(1);
-    expect(inventoryWeight(char)).toBe(2);
+    expect(coinsWeight(char)).toBe(0.9);
+    expect(inventoryWeight(char)).toBe(1.9);
     expect(inventoryWeight({ ...char, trackCoinWeight: false })).toBe(1);
   });
 });

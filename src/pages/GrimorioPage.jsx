@@ -3,7 +3,14 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
-import { spellStats, signed, CASTING_LABEL, mod } from '../utils/character';
+import {
+  spellStats,
+  signed,
+  CASTING_LABEL,
+  mod,
+  toMetricDistanceText,
+  applyRest,
+} from '../utils/character';
 import arcaneParchment from '../assets/art/arcane-parchment.jpg';
 
 const levelLabel = (level) => (level === 0 ? 'Truco' : `Nivel ${level}`);
@@ -15,7 +22,14 @@ const CUSTOM_SPELLS_KEY = 'dd5e-custom-spells-v1';
 const loadCustomSpells = () => {
   try {
     const parsed = JSON.parse(localStorage.getItem(CUSTOM_SPELLS_KEY) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.map((spell) => ({
+          ...spell,
+          range: toMetricDistanceText(spell.range),
+          desc: toMetricDistanceText(spell.desc),
+          upcast: toMetricDistanceText(spell.upcast),
+        }))
+      : [];
   } catch {
     return [];
   }
@@ -113,7 +127,7 @@ export default function GrimorioPage() {
     level: 1,
     school: 'Evocación',
     time: '1 acción',
-    range: '60 ft',
+    range: '18 m',
     comp: 'V, S',
     dur: 'Instantáneo',
     conc: false,
@@ -203,7 +217,7 @@ export default function GrimorioPage() {
       level: 1,
       school: 'Evocación',
       time: '1 acción',
-      range: '60 ft',
+      range: '18 m',
       comp: 'V, S',
       dur: 'Instantáneo',
       conc: false,
@@ -262,6 +276,11 @@ export default function GrimorioPage() {
       }
     }
     toast(`Sin ranuras de nivel ${desired} disponibles`, 'danger');
+  };
+
+  const restoreSlots = () => {
+    updateCharacter(char.id, (c) => applyRest(c, 'long'));
+    toast('Ranuras restauradas tras descanso largo', 'heal');
   };
 
   const openDetail = (spell) => {
@@ -355,6 +374,18 @@ export default function GrimorioPage() {
 
       <main className="relative z-10 max-w-[1440px] mx-auto px-lg py-lg flex flex-col gap-lg page-enter">
         <section className="grid grid-cols-1 md:grid-cols-3 gap-md">
+          {slotSummary.length > 0 && (
+            <div className="md:col-span-3 flex justify-end">
+              <button
+                type="button"
+                onClick={restoreSlots}
+                className="inline-flex items-center gap-xs px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
+              >
+                <Icon name="hotel" size={16} />
+                Descanso largo: restaurar todo
+              </button>
+            </div>
+          )}
           {slotSummary.map((slot) => (
             <div
               key={slot.lvl}
@@ -663,7 +694,7 @@ export default function GrimorioPage() {
                     />
                     <input
                       type="text"
-                      placeholder="Alcance (ej. 60 ft)"
+                      placeholder="Alcance (ej. 18 m)"
                       value={homebrewForm.range}
                       onChange={(e) => setHomebrewForm((f) => ({ ...f, range: e.target.value }))}
                       className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"

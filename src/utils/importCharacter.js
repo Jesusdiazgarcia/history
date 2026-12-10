@@ -1,3 +1,5 @@
+import { toMetricCharacter } from './character';
+
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
 const ATTR_KEYS = ['fue', 'des', 'con', 'int', 'sab', 'car'];
@@ -36,7 +38,7 @@ export function normalizeCharacter(raw, index) {
   if (!isNumber(raw.ac)) throw new Error(`${where}: falta "ac" (CA) numérica`);
   if (!isNumber(raw.speed)) throw new Error(`${where}: falta "speed" (velocidad) numérica`);
 
-  return {
+  return toMetricCharacter({
     ...raw,
     id,
     name,
@@ -58,6 +60,7 @@ export function normalizeCharacter(raw, index) {
     },
     ac: raw.ac,
     speed: raw.speed,
+    measurementSystem: raw.measurementSystem,
     hitDice:
       typeof raw.hitDice === 'string' && raw.hitDice.trim() ? raw.hitDice : `${raw.level}d8`,
     exp: isNumber(raw.exp) ? Math.max(0, raw.exp) : isNumber(raw.xp) ? Math.max(0, raw.xp) : 0,
@@ -106,7 +109,7 @@ export function normalizeCharacter(raw, index) {
     icon: typeof raw.icon === 'string' ? raw.icon : 'shield_person',
     notes: typeof raw.notes === 'string' ? raw.notes : '',
     concentration: typeof raw.concentration === 'string' ? raw.concentration : null,
-  };
+  });
 }
 
 export const encodeCharacterCode = (char) => {

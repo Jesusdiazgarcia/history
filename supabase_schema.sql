@@ -11,6 +11,9 @@ alter table public.campaigns add column if not exists state jsonb not null defau
 
 alter table public.campaigns enable row level security;
 
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on table public.campaigns to anon, authenticated;
+
 -- Política abierta para sala compartida por código (ajusta si agregas Auth)
 drop policy if exists "Permitir lectura pública de campañas" on public.campaigns;
 create policy "Permitir lectura pública de campañas"

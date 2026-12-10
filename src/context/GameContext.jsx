@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { DEFAULT_CHARACTERS, LYRA_PORTRAIT, PORTRAIT } from '../data/dndData';
-import { applyRest } from '../utils/character';
+import { applyRest, toMetricCharacter } from '../utils/character';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 const STORAGE_KEY = 'dd5e-characters-v1';
@@ -11,6 +11,10 @@ const GameContext = createContext(null);
 
 const storageKeyForCampaign = (campaignId) =>
   !campaignId || campaignId === 'baldur' ? STORAGE_KEY : `dd5e-characters-${campaignId}`;
+
+const hasLegacyMeasurements = (characters) =>
+  Array.isArray(characters) &&
+  characters.some((character) => character?.measurementSystem !== 'metric');
 
 const loadCampaigns = () => {
   try {
@@ -55,10 +59,11 @@ const loadCharacters = (campaignId = 'baldur') => {
       const localPortrait = PORTRAIT_MIGRATIONS[c.id];
       const isExternal = typeof c.portrait === 'string' && c.portrait.startsWith('https://lh3.googleusercontent.com');
       const withPortrait = localPortrait && (!c.portrait || isExternal) ? { ...c, portrait: localPortrait } : c;
-      if (typeof withPortrait.exp !== 'number') {
-        return { ...withPortrait, exp: Number(withPortrait.xp) || 0 };
+      const metricCharacter = toMetricCharacter(withPortrait);
+      if (typeof metricCharacter.exp !== 'number') {
+        return { ...metricCharacter, exp: Number(metricCharacter.xp) || 0 };
       }
-      return withPortrait;
+      return metricCharacter;
     });
   } catch {
     return campaignId === 'baldur' ? DEFAULT_CHARACTERS : [];
@@ -88,7 +93,21 @@ export function GameProvider({ children }) {
   const skipRemotePush = useRef(false);
   const channelRef = useRef(null);
   const toastRef = useRef(null);
+  const lastCloudError = useRef('');
   const [onlineCount, setOnlineCount] = useState(1);
+  const [syncStatus, setSyncStatus] = useState(isSupabaseConfigured ? 'syncing' : 'local');
+  const [lastSyncedAt, setLastSyncedAt] = useState(null);
+
+  const reportCloudError = useCallback((error) => {
+    const message =
+      error?.code === '42501'
+        ? 'Supabase no tiene permisos para campaigns. Ejecuta supabase_schema.sql en el SQL Editor del proyecto.'
+        : error?.message || 'No se pudo sincronizar con Supabase.';
+    setSyncStatus('error');
+    if (lastCloudError.current === message) return;
+    lastCloudError.current = message;
+    toastRef.current?.(message, 'danger');
+  }, []);
 
   const toggleSound = useCallback(() => {
     setSoundEnabled((prev) => {
@@ -127,8 +146,16 @@ export function GameProvider({ children }) {
         },
         { onConflict: 'id' },
       )
-      .then(() => {});
-  }, [characters, campaignState, activeCampaignId, campaigns]);
+      .then(({ error }) => {
+        if (error) {
+          reportCloudError(error);
+          return;
+        }
+        lastCloudError.current = '';
+        setSyncStatus('synced');
+        setLastSyncedAt(new Date());
+      });
+  }, [characters, campaignState, activeCampaignId, campaigns, reportCloudError]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return undefined;
@@ -138,10 +165,22 @@ export function GameProvider({ children }) {
       .select('characters, state')
       .eq('id', activeCampaignId)
       .maybeSingle()
-      .then(({ data }) => {
-        if (!cancelled && data) {
-          skipRemotePush.current = true;
-          if (Array.isArray(data.characters)) setCharacters(data.characters);
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          reportCloudError(error);
+          return;
+        }
+        lastCloudError.current = '';
+        setSyncStatus('synced');
+        setLastSyncedAt(new Date());
+        if (data) {
+          if (Array.isArray(data.characters)) {
+            skipRemotePush.current = !hasLegacyMeasurements(data.characters);
+            setCharacters(data.characters.map(toMetricCharacter));
+          } else {
+            skipRemotePush.current = true;
+          }
           if (data.state && typeof data.state === 'object') setCampaignState(data.state);
         }
       });
@@ -160,11 +199,11 @@ export function GameProvider({ children }) {
           const nextChars = payload.new?.characters;
           const nextState = payload.new?.state;
           if (Array.isArray(nextChars)) {
-            skipRemotePush.current = true;
-            setCharacters(nextChars);
+            skipRemotePush.current = !hasLegacyMeasurements(nextChars);
+            setCharacters(nextChars.map(toMetricCharacter));
           }
           if (nextState && typeof nextState === 'object') {
-            skipRemotePush.current = true;
+            if (!Array.isArray(nextChars)) skipRemotePush.current = true;
             setCampaignState(nextState);
           }
         },
@@ -191,7 +230,7 @@ export function GameProvider({ children }) {
       channelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [activeCampaignId]);
+  }, [activeCampaignId, reportCloudError]);
 
   useEffect(() => {
     try {
@@ -237,9 +276,11 @@ export function GameProvider({ children }) {
     setCampaigns((list) =>
       list.some((c) => c.id === data.id) ? list : [...list, { id: data.id, name: data.name }],
     );
-    skipRemotePush.current = true;
+    skipRemotePush.current = !hasLegacyMeasurements(data.characters || []);
     setActiveCampaignId(data.id);
-    setCharacters(Array.isArray(data.characters) ? data.characters : []);
+    setCharacters(
+      Array.isArray(data.characters) ? data.characters.map(toMetricCharacter) : [],
+    );
     toastRef.current?.(`Conectado a sala: ${data.name}`, 'heal');
     return data;
   }, []);
@@ -319,6 +360,8 @@ export function GameProvider({ children }) {
     campaignState,
     updateCampaignState: setCampaignState,
     onlineCount,
+    syncStatus,
+    lastSyncedAt,
     isCloudSync: isSupabaseConfigured,
   };
 

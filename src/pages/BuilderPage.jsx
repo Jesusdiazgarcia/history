@@ -77,84 +77,84 @@ const GOLD = {
 
 const EQUIPMENT = {
   Bárbaro: [
-    { label: 'Defensa', name: 'Ropa de Explorador (sin armadura)', note: 'CA Resultante: 14 (10 + DES + CON)', weight: 2, ornate: true },
-    { label: 'Arma Principal', name: 'Hacha Grande + Jabalinas (x4)', note: 'Impacto: +5 · Daño: 1d12+3', weight: 15, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    { label: 'Defensa', name: 'Ropa de Explorador (sin armadura)', note: 'CA Resultante: 14 (10 + DES + CON)', weight: 0.9, ornate: true },
+    { label: 'Arma Principal', name: 'Hacha Grande + Jabalinas (x4)', note: 'Impacto: +5 · Daño: 1d12+3', weight: 6.8, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Bardo: [
-    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 13, ornate: true },
-    { label: 'Arma Principal', name: 'Estoque + Daga', note: 'Impacto: +5 · Daño: 1d8+3', weight: 5, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Kit de Artista', note: 'Laúd, disfraz, velas, perfume.', weight: 12 },
-    { label: 'Foco', name: 'Componentes y foco arcano', note: 'Necesario para conjuros de bardo.', weight: 1 },
+    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 5.9, ornate: true },
+    { label: 'Arma Principal', name: 'Estoque + Daga', note: 'Impacto: +5 · Daño: 1d8+3', weight: 2.3, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Kit de Artista', note: 'Laúd, disfraz, velas, perfume.', weight: 5.4 },
+    { label: 'Foco', name: 'Componentes y foco arcano', note: 'Necesario para conjuros de bardo.', weight: 0.5 },
     GOLD,
   ],
   Brujo: [
-    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 13, ornate: true },
-    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +5 · Daño: 1d4+3', weight: 3, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 8 },
+    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 5.9, ornate: true },
+    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +5 · Daño: 1d4+3', weight: 1.4, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 3.6 },
     GOLD,
   ],
   Clérigo: [
-    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 47, ornate: true },
-    { label: 'Arma Principal', name: 'Maza + Símbolo Sagrado', note: 'Impacto: +4 · Daño: 1d6+2', weight: 6, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Sacerdote', note: 'Vestiduras, incienso, raciones.', weight: 20 },
+    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.3, ornate: true },
+    { label: 'Arma Principal', name: 'Maza + Símbolo Sagrado', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.7, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Sacerdote', note: 'Vestiduras, incienso, raciones.', weight: 9.1 },
     GOLD,
   ],
   Druida: [
-    { label: 'Armadura y Escudo', name: 'Cuero + Escudo de Madera', note: 'CA Resultante: 14 (12 + 2 escudo)', weight: 18, ornate: true },
-    { label: 'Arma Principal', name: 'Bastón + Hoz', note: 'Impacto: +4 · Daño: 1d6+2', weight: 5, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    { label: 'Armadura y Escudo', name: 'Cuero + Escudo de Madera', note: 'CA Resultante: 14 (12 + 2 escudo)', weight: 8.2, ornate: true },
+    { label: 'Arma Principal', name: 'Bastón + Hoz', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Explorador: [
-    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 48, ornate: true },
-    { label: 'Arma Principal', name: 'Arco Largo + Flechas (x20)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 3, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.8, ornate: true },
+    { label: 'Arma Principal', name: 'Arco Largo + Flechas (x20)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 1.4, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Guerrero: [
-    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 65, ornate: true },
-    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 13, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 29.5, ornate: true },
+    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 5.9, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Hechicero: [
-    { label: 'Armadura', name: 'Ropa Arcana', note: 'CA Resultante: 12 (10 + DES)', weight: 3, ornate: true },
-    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +4 · Daño: 1d4+2', weight: 3, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Dungeonero', note: 'Palanqueta, púas, cuerda, antorchas.', weight: 12 },
+    { label: 'Armadura', name: 'Ropa Arcana', note: 'CA Resultante: 12 (10 + DES)', weight: 1.4, ornate: true },
+    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +4 · Daño: 1d4+2', weight: 1.4, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Dungeonero', note: 'Palanqueta, púas, cuerda, antorchas.', weight: 5.4 },
     GOLD,
   ],
   Mago: [
-    { label: 'Armadura', name: 'Ropa de Erudito', note: 'CA Resultante: 12 (10 + DES)', weight: 3, ornate: true },
-    { label: 'Arma Principal', name: 'Bastón + Daga', note: 'Impacto: +4 · Daño: 1d6+2', weight: 5, ornate: true },
-    { label: 'Grimorio', name: 'Grimorio + componentes', note: 'Tus conjuros escritos y foco arcano.', weight: 4 },
-    { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 8 },
+    { label: 'Armadura', name: 'Ropa de Erudito', note: 'CA Resultante: 12 (10 + DES)', weight: 1.4, ornate: true },
+    { label: 'Arma Principal', name: 'Bastón + Daga', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
+    { label: 'Grimorio', name: 'Grimorio + componentes', note: 'Tus conjuros escritos y foco arcano.', weight: 1.8 },
+    { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 3.6 },
     GOLD,
   ],
   Monje: [
-    { label: 'Defensa', name: 'Vestiduras de Monje', note: 'CA Resultante: 15 (10 + DES + SAB)', weight: 3, ornate: true },
-    { label: 'Arma Principal', name: 'Bastón + Dardos (x10)', note: 'Impacto: +4 · Daño: 1d6+2', weight: 5, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    { label: 'Defensa', name: 'Vestiduras de Monje', note: 'CA Resultante: 15 (10 + DES + SAB)', weight: 1.4, ornate: true },
+    { label: 'Arma Principal', name: 'Bastón + Dardos (x10)', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Paladín: [
-    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo de Templario', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 61, ornate: true },
-    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+2', weight: 13, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo de Templario', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 27.7, ornate: true },
+    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+2', weight: 5.9, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Pícaro: [
-    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 14', weight: 13, ornate: true },
-    { label: 'Arma Principal', name: 'Dagas (x2) + Ballesta Ligera', note: 'Impacto: +5 · Daño: 1d4+3', weight: 7, ornate: true },
-    { label: 'Herramientas', name: 'Herramientas de Ladrón + Disfraz', note: 'Ganzúas, espejo, cuerdas.', weight: 4 },
-    { label: 'Paquete de Equipo', name: 'Paquete de Granuja', note: 'Mochila, cuerda, campana, yeso.', weight: 10 },
+    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 14', weight: 5.9, ornate: true },
+    { label: 'Arma Principal', name: 'Dagas (x2) + Ballesta Ligera', note: 'Impacto: +5 · Daño: 1d4+3', weight: 3.2, ornate: true },
+    { label: 'Herramientas', name: 'Herramientas de Ladrón + Disfraz', note: 'Ganzúas, espejo, cuerdas.', weight: 1.8 },
+    { label: 'Paquete de Equipo', name: 'Paquete de Granuja', note: 'Mochila, cuerda, campana, yeso.', weight: 4.5 },
     GOLD,
   ],
   default: [
-    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 13, ornate: true },
-    { label: 'Arma Principal', name: 'Dagas (x2)', note: 'Impacto: +4 · Daño: 1d4+2', weight: 2, ornate: true },
-    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 59 },
+    { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 5.9, ornate: true },
+    { label: 'Arma Principal', name: 'Dagas (x2)', note: 'Impacto: +4 · Daño: 1d4+2', weight: 0.9, ornate: true },
+    { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
 };
@@ -162,7 +162,24 @@ const EQUIPMENT = {
 const buildSlots = (classDef, lvl) =>
   classDef.magic ? buildClassSlots(classDef.caster || 'full', lvl) : { slots: {} };
 
-const STEPS = ['1. Linaje', '2. Clase', '3. Atributos', '4. Equipo'];
+const STEPS = ['Raza', 'Trasfondo', 'Clase', 'Atributos', 'Personaje'];
+const LINEAGE_GLOWS = {
+  Humano: 'rgba(86, 145, 172, 0.18)',
+  'Humano Variante': 'rgba(86, 145, 172, 0.18)',
+  'Alto Elfo': 'rgba(92, 163, 119, 0.2)',
+  'Elfo del Bosque': 'rgba(72, 143, 82, 0.22)',
+  'Drow (Elfo Oscuro)': 'rgba(70, 105, 166, 0.22)',
+  'Enano de las Colinas': 'rgba(180, 130, 73, 0.2)',
+  'Enano de la Montaña': 'rgba(168, 104, 60, 0.2)',
+  'Mediano Piesligeros': 'rgba(177, 154, 77, 0.18)',
+  'Mediano Fortachón': 'rgba(153, 113, 69, 0.18)',
+  Dragonborn: 'rgba(180, 79, 58, 0.2)',
+  'Gnomo del Bosque': 'rgba(73, 150, 125, 0.2)',
+  'Gnomo de las Rocas': 'rgba(79, 135, 157, 0.2)',
+  Semielfo: 'rgba(115, 145, 106, 0.18)',
+  Semiorco: 'rgba(104, 137, 65, 0.2)',
+  Tiefling: 'rgba(166, 74, 84, 0.2)',
+};
 
 export default function BuilderPage() {
   const navigate = useNavigate();
@@ -260,16 +277,26 @@ export default function BuilderPage() {
   const chooseClass = (nextCls) => {
     const limit = nextCls.skillCount || 2;
     setCls(nextCls);
-    setPickedSkills((prev) => prev.filter((k) => nextCls.skills.includes(k)).slice(0, limit));
+    setPickedSkills((prev) => {
+      const retained = prev.filter((key) => nextCls.skills.includes(key)).slice(0, limit);
+      const suggested = nextCls.skills.filter((key) => !retained.includes(key));
+      return [...retained, ...suggested.slice(0, limit - retained.length)];
+    });
   };
 
   const resetPoints = () => {
     setBases(Object.fromEntries(ATTRS.map((a) => [a.key, 8])));
-    toast('Atributos reiniciados a 8', 'gold');
+  };
+
+  const distributeRecommended = () => {
+    const priority = RECOMMENDED_ATTRS[cls.name] || [];
+    const ordered = [...priority, ...ATTRS.map((attr) => attr.key).filter((key) => !priority.includes(key))];
+    const scores = [15, 14, 13, 12, 10, 8];
+    setBases(Object.fromEntries(ordered.map((key, index) => [key, scores[index]])));
   };
 
   const go = (target) => {
-    if (target >= 3 && pickedSkills.length !== skillLimit) {
+    if (target >= 4 && pickedSkills.length !== skillLimit) {
       toast(`Elige ${skillLimit} habilidades de clase antes de continuar`, 'danger');
       return;
     }
@@ -279,7 +306,7 @@ export default function BuilderPage() {
   const finalize = () => {
     if (pickedSkills.length !== skillLimit) {
       toast(`Elige ${skillLimit} habilidades de clase antes de crear la hoja`, 'danger');
-      setStep(2);
+      setStep(3);
       return;
     }
     const id = uuidv4();
@@ -300,6 +327,7 @@ export default function BuilderPage() {
       id,
       name: name.trim() || 'Nuevo Héroe',
       race: lineage.name,
+      background: background.name,
       classLine: `${lineage.name} · ${cls.name}${subText} ${level}`,
       shortClass: `${lineage.name} · ${cls.name} ${level}`,
       level,
@@ -314,6 +342,7 @@ export default function BuilderPage() {
       hp: { current: Math.max(1, hpMax), max: Math.max(1, hpMax), temp: 0 },
       ac: finalAc,
       speed: lineage.speed,
+      measurementSystem: 'metric',
       inspiration: false,
       hitDice: `${level}d${cls.die}`,
       exp: xpForLevel(level),
@@ -334,7 +363,12 @@ export default function BuilderPage() {
   const equipment = EQUIPMENT[cls.name] || EQUIPMENT.default;
 
   return (
-    <div className="min-h-screen bg-canvas text-text-primary antialiased">
+    <div
+      className="min-h-screen bg-canvas text-text-primary antialiased"
+      style={{
+        backgroundImage: `radial-gradient(ellipse at 82% 8%, ${LINEAGE_GLOWS[lineage.name] || 'rgba(229, 181, 103, 0.14)'}, transparent 42%)`,
+      }}
+    >
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
           <button onClick={() => navigate('/')} className="flex items-center gap-md text-left">
@@ -346,7 +380,7 @@ export default function BuilderPage() {
                 Forja de Personaje
               </h1>
               <p className="text-body-sm text-text-secondary">
-                D&D 5ª Edición · Paso {step} de 4
+                D&D 5.ª edición · Paso {step} de 5: {STEPS[step - 1]}
               </p>
             </div>
           </button>
@@ -361,15 +395,17 @@ export default function BuilderPage() {
                 )}
                 <button
                   onClick={() => go(i + 1)}
+                  disabled={i + 1 > step}
+                  aria-current={step === i + 1 ? 'step' : undefined}
                   className={`px-md py-xs rounded-full text-label-sm font-semibold transition-colors ${
                     step === i + 1
                       ? 'bg-accent-gold text-on-accent-gold font-bold'
                       : i + 1 < step
                         ? 'bg-surface-2 border border-accent-gold/40 text-accent-gold'
                         : 'bg-surface-2 border-subtle text-text-secondary'
-                  }`}
+                  } disabled:cursor-not-allowed disabled:opacity-50`}
                 >
-                  {label}
+                  {i + 1}. {label}
                 </button>
               </div>
             ))}
@@ -379,23 +415,12 @@ export default function BuilderPage() {
             <button
               type="button"
               onClick={inspireCharacter}
+              aria-label="Generar un personaje de inspiración"
+              title="Generar un personaje de inspiración"
               className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg"
             >
               <Icon name="auto_awesome" size={16} />
               <span className="hidden sm:inline">Inspiración</span>
-            </button>
-            <button
-              onClick={resetPoints}
-              className="px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
-            >
-              Reiniciar
-            </button>
-            <button
-              onClick={finalize}
-              className="hidden sm:inline-flex items-center gap-xs px-lg py-sm rounded bg-accent-gold text-on-accent-gold font-semibold hover:brightness-110 text-label-lg"
-            >
-              <Icon name="check_circle" size={18} />
-              <span>Crear Hoja</span>
             </button>
           </div>
         </div>
@@ -403,22 +428,34 @@ export default function BuilderPage() {
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-28 lg:pb-lg">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
-          <div className="lg:col-span-8">
+          <div
+            className={
+              step === 5
+                ? 'order-last lg:order-first lg:col-span-8'
+                : 'lg:col-span-12'
+            }
+          >
             <div key={step} className="page-enter flex flex-col gap-lg">
             {step === 1 && (
               <>
                 <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
                   <div className="flex items-center justify-between">
                     <h2 className="epic-heading text-headline-lg text-accent-gold">
-                      1. Selecciona tu Linaje (Raza)
+                      Elige una raza
                     </h2>
-                    <span className="text-label-sm text-text-secondary">{lineage.bonusLabel}</span>
+                    <span className="text-label-sm text-text-secondary">
+                      {lineage.bonusLabel} · {lineage.speed.toLocaleString('es-ES')} m
+                    </span>
                   </div>
+                  <p className="text-body-sm text-text-secondary -mt-sm">
+                    Sus bonificaciones y velocidad se aplican automáticamente.
+                  </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
                     {LINEAGES.map((l) => (
                       <button
                         key={l.name}
                         onClick={() => setLineage(l)}
+                        aria-pressed={lineage.name === l.name}
                         className={`group p-0 rounded-lg bg-surface-2 text-left flex flex-col overflow-hidden transition-colors ${
                           lineage.name === l.name
                             ? 'border-ornate'
@@ -442,42 +479,49 @@ export default function BuilderPage() {
                   </div>
                 </section>
 
-                <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
-                  <h2 className="epic-heading text-headline-lg text-accent-gold">
-                    2. Elige tu Trasfondo
-                  </h2>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
-                    {BACKGROUNDS.map((b) => (
-                      <button
-                        key={b.name}
-                        onClick={() => setBackground(b)}
-                        className={`p-md rounded-lg bg-surface-2 text-left flex flex-col gap-xs transition-colors ${
-                          background.name === b.name
-                            ? 'border-ornate'
-                            : 'border-subtle hover:border-accent-gold/50'
-                        }`}
-                      >
-                        <span className="font-semibold text-text-primary text-body-md">{b.name}</span>
-                        <span
-                          className={`text-label-sm ${
-                            background.name === b.name ? 'text-accent-gold' : 'text-text-secondary'
-                          }`}
-                        >
-                          Habilidades: {b.skillsLabel}
-                        </span>
-                        <span className="text-body-sm text-text-secondary">{b.desc}</span>
-                      </button>
-                    ))}
-                  </div>
-                </section>
               </>
             )}
 
             {step === 2 && (
+              <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+                <h2 className="epic-heading text-headline-lg text-accent-gold">
+                  Elige tu trasfondo
+                </h2>
+                <p className="text-body-sm text-text-secondary -mt-sm">
+                  Tu historia define las habilidades y ventajas con las que empieza tu personaje.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-md">
+                  {BACKGROUNDS.map((b) => (
+                    <button
+                      key={b.name}
+                      onClick={() => setBackground(b)}
+                      aria-pressed={background.name === b.name}
+                      className={`p-md rounded-lg bg-surface-2 text-left flex flex-col gap-xs transition-colors ${
+                        background.name === b.name
+                          ? 'border-ornate'
+                          : 'border-subtle hover:border-accent-gold/50'
+                      }`}
+                    >
+                      <span className="font-semibold text-text-primary text-body-md">{b.name}</span>
+                      <span
+                        className={`text-label-sm ${
+                          background.name === b.name ? 'text-accent-gold' : 'text-text-secondary'
+                        }`}
+                      >
+                        Habilidades: {b.skillsLabel}
+                      </span>
+                      <span className="text-body-sm text-text-secondary">{b.desc}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {step === 3 && (
               <>
                 <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
                   <div className="flex items-center justify-between">
-                    <h2 className="epic-heading text-headline-lg text-accent-gold">Clase Principal</h2>
+                    <h2 className="epic-heading text-headline-lg text-accent-gold">Elige una clase</h2>
                     <div className="flex items-center gap-sm">
                       <label htmlFor="lvl-select" className="text-label-sm text-text-secondary uppercase">
                         Nivel Inicial
@@ -545,12 +589,15 @@ export default function BuilderPage() {
                 <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
                   <div className="flex items-center justify-between gap-sm flex-wrap">
                     <h2 className="epic-heading text-headline-lg text-accent-gold">
-                      Elige {skillLimit} Habilidades de {cls.name}
+                      Habilidades de {cls.name}
                     </h2>
                     <span className="px-sm py-xs rounded-full bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-bold tabular-data">
                       {pickedSkills.length} / {skillLimit} elegidas
                     </span>
                   </div>
+                  <p className="text-body-sm text-text-secondary -mt-sm">
+                    Marca {skillLimit} que quieras dominar. Al cambiar de clase te sugeriremos opciones válidas.
+                  </p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-sm">
                     {cls.skills.map((key) => {
                       const checked = pickedSkills.includes(key);
@@ -584,15 +631,15 @@ export default function BuilderPage() {
               </>
             )}
 
-            {step === 3 && (
+            {step === 4 && (
               <section className="bg-surface-1 border-ornate rounded-lg p-lg flex flex-col gap-md">
                 <div className="flex flex-wrap items-center justify-between gap-sm border-b border-outline/40 pb-md">
                   <div>
                     <h2 className="epic-heading text-headline-lg text-accent-gold">
-                      Asignación de Atributos (Point Buy)
+                      Reparte tus atributos
                     </h2>
                     <p className="text-body-sm text-text-secondary">
-                      Ajusta los valores base entre 8 y 15. Los bonos raciales se suman automáticamente.
+                      No hace falta conocer las reglas: sigue las recomendaciones o ajusta cada valor.
                     </p>
                   </div>
                   <div className="px-md py-sm rounded-lg bg-surface-2 border border-accent-gold/45 flex items-center gap-sm">
@@ -604,6 +651,28 @@ export default function BuilderPage() {
                     >
                       {remaining} / {POINT_BUDGET}
                     </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-sm">
+                  <p className="text-label-sm text-text-secondary">
+                    Los valores recomendados favorecen a {cls.name}; el bono de {lineage.name} ya está incluido.
+                  </p>
+                  <div className="flex gap-sm">
+                    <button
+                      type="button"
+                      onClick={resetPoints}
+                      className="px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-sm"
+                    >
+                      Reiniciar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={distributeRecommended}
+                      className="px-md py-sm rounded bg-accent-gold/15 border border-accent-gold/45 text-accent-gold hover:bg-accent-gold/25 text-label-sm font-semibold"
+                    >
+                      Usar distribución sugerida
+                    </button>
                   </div>
                 </div>
 
@@ -668,8 +737,16 @@ export default function BuilderPage() {
               </section>
             )}
 
-            {step === 4 && (
+            {step === 5 && (
               <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+                <div>
+                  <h2 className="epic-heading text-headline-lg text-accent-gold">
+                    Últimos detalles
+                  </h2>
+                  <p className="text-body-sm text-text-secondary">
+                    Ponle nombre, añade un retrato si quieres y revisa tu equipo inicial.
+                  </p>
+                </div>
                 <h2 className="epic-heading text-headline-lg text-accent-gold">
                   Equipamiento Inicial de Clase
                 </h2>
@@ -696,10 +773,49 @@ export default function BuilderPage() {
               </section>
             )}
             </div>
+            {step < 5 && (
+              <div className="hidden lg:flex items-center justify-between gap-md">
+                <button
+                  type="button"
+                  onClick={() => go(step - 1)}
+                  disabled={step === 1}
+                  className="px-lg py-sm rounded bg-surface-2 border-subtle text-text-secondary font-semibold text-label-lg disabled:opacity-40"
+                >
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  onClick={() => go(step + 1)}
+                  className="px-lg py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg hover:brightness-110"
+                >
+                  Siguiente: {STEPS[step]}
+                </button>
+              </div>
+            )}
           </div>
 
-          {/* Live preview / inspector */}
-          <aside className="lg:col-span-4 bg-surface-1 border-ornate rounded-lg p-lg flex flex-col gap-md lg:sticky lg:top-24">
+          {step === 5 && (
+            <aside className="order-first lg:order-last lg:col-span-4 bg-surface-1/95 border-ornate rounded-lg p-lg flex flex-col gap-md lg:sticky lg:top-24">
+            <div className="relative h-32 overflow-hidden rounded-lg border-subtle">
+              <img
+                key={lineage.name}
+                src={lineage.art}
+                alt=""
+                className="h-full w-full object-cover object-[center_35%] transition-transform duration-500"
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background: `linear-gradient(90deg, rgba(9,11,16,.92), rgba(9,11,16,.18)), linear-gradient(0deg, ${LINEAGE_GLOWS[lineage.name]} 0%, transparent 90%)`,
+                }}
+              />
+              <div className="absolute inset-x-4 bottom-3">
+                <span className="text-label-sm uppercase tracking-wider text-text-secondary">
+                  Raza elegida
+                </span>
+                <h2 className="epic-heading text-title-lg text-text-primary">{lineage.name}</h2>
+              </div>
+            </div>
             <div className="flex items-center gap-md border-b border-outline/40 pb-md">
               <div className="relative w-16 h-16 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0 overflow-hidden">
                 <Icon name="shield_person" size={30} />
@@ -712,7 +828,14 @@ export default function BuilderPage() {
                 )}
               </div>
               <div className="min-w-0 flex-1">
+                <label
+                  htmlFor="character-name"
+                  className="text-label-sm text-text-secondary block mb-xs"
+                >
+                  Nombre del personaje
+                </label>
                 <input
+                  id="character-name"
                   type="text"
                   aria-label="Nombre del personaje"
                   value={name}
@@ -720,7 +843,7 @@ export default function BuilderPage() {
                   className="w-full bg-surface-2 border-subtle rounded px-sm py-xs epic-heading text-title-md text-text-primary focus:border-accent-gold focus:outline-none"
                 />
                 <p className="text-body-sm text-text-secondary mt-xs truncate">
-                  {lineage.name} · {cls.name} Nivel {level}
+                  {cls.name} · Nivel {level}
                 </p>
                 <label className="mt-xs inline-flex items-center gap-xs text-label-sm text-accent-gold cursor-pointer hover:underline">
                   <Icon name="photo_camera" size={14} />
@@ -739,19 +862,19 @@ export default function BuilderPage() {
               <div className="bg-surface-2 border-subtle rounded p-sm">
                 <span className="text-label-sm text-text-secondary block">PG Inicial</span>
                 <span className="font-stat text-stat-lg text-semantic-hp tabular-data">
-                  {step === 4 ? Math.max(1, hpMax) : Math.max(1, hpInitial)}
+                  {Math.max(1, hpMax)}
                 </span>
               </div>
               <div className="bg-surface-2 border-subtle rounded p-sm">
                 <span className="text-label-sm text-text-secondary block">CA Base</span>
                 <span className="font-stat text-stat-lg text-accent-gold tabular-data">
-                  {step === 4 ? finalAc : cls.ac}
+                  {finalAc}
                 </span>
               </div>
               <div className="bg-surface-2 border-subtle rounded p-sm">
                 <span className="text-label-sm text-text-secondary block">Velocidad</span>
                 <span className="font-stat text-stat-lg text-text-primary tabular-data">
-                  {lineage.speed} ft
+                  {lineage.speed.toLocaleString('es-ES')} m
                 </span>
               </div>
             </div>
@@ -806,22 +929,14 @@ export default function BuilderPage() {
               <p className="text-text-secondary">{cls.features} · {cls.desc}</p>
             </div>
 
-            {step < 4 ? (
-              <button
-                onClick={() => go(step + 1)}
-                className="w-full py-sm rounded bg-accent-gold text-on-accent-gold font-semibold hover:brightness-110 text-label-lg"
-              >
-                Continuar a Paso {step + 1} →
-              </button>
-            ) : (
               <button
                 onClick={finalize}
                 className="w-full py-sm rounded bg-semantic-hp text-on-semantic-hp font-bold hover:brightness-110 text-label-lg"
               >
                 Confirmar y Abrir Hoja de Combate
               </button>
-            )}
-          </aside>
+            </aside>
+          )}
         </div>
       </main>
 
@@ -834,7 +949,7 @@ export default function BuilderPage() {
         >
           Anterior
         </button>
-        {step < 4 ? (
+        {step < 5 ? (
           <button
             onClick={() => go(step + 1)}
             className="flex-1 py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg"

@@ -9,6 +9,7 @@ export default function InventoryPanel({
   toggleEquip,
   toggleAttune,
   setItemWeight,
+  setItemQuantity,
   removeItem,
   itemForm,
   setItemForm,
@@ -17,7 +18,7 @@ export default function InventoryPanel({
   adjustItemUses,
   enableItemUses,
 }) {
-  const coinLb = coinsWeight(char);
+  const coinWeightKg = coinsWeight(char);
 
   return (
     <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
@@ -43,9 +44,9 @@ export default function InventoryPanel({
         />
       </div>
       <label className="inline-flex items-center justify-between text-label-sm text-text-secondary cursor-pointer">
-        <span>Incluir peso de monedas (50 = 0,5 kg)</span>
+        <span>Incluir peso de monedas (50 = 0,45 kg)</span>
         <span className="inline-flex items-center gap-xs tabular-data">
-          <span className="text-text-muted">({coinLb} kg)</span>
+          <span className="text-text-muted">({coinWeightKg} kg)</span>
           <input
             type="checkbox"
             checked={Boolean(char.trackCoinWeight)}
@@ -90,6 +91,18 @@ export default function InventoryPanel({
               className="inline-editable w-12 text-right text-label-sm text-text-secondary tabular-data p-0"
             />
             <span className="text-label-sm text-text-muted shrink-0">kg</span>
+            <div className="flex items-center gap-xs shrink-0">
+              <span className="text-label-sm text-text-muted">×</span>
+              <input
+                type="number"
+                aria-label={`Cantidad de ${item.name}`}
+                value={item.quantity ?? 1}
+                min="1"
+                step="1"
+                onChange={(e) => setItemQuantity(index, e.target.value)}
+                className="inline-editable w-10 text-center text-label-sm text-accent-gold tabular-data p-0"
+              />
+            </div>
             {item.maxUses ? (
               <div className="flex items-center gap-0.5 text-label-sm tabular-data shrink-0">
                 <button
@@ -156,6 +169,15 @@ export default function InventoryPanel({
           placeholder="Nuevo objeto"
           aria-label="Nombre del nuevo objeto"
           className="flex-1 min-w-0 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+        />
+        <input
+          type="number"
+          value={itemForm.quantity ?? 1}
+          min="1"
+          step="1"
+          onChange={(e) => setItemForm({ ...itemForm, quantity: e.target.value })}
+          aria-label="Cantidad del nuevo objeto"
+          className="w-14 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-accent-gold tabular-data focus:border-accent-gold focus:outline-none"
         />
         <input
           type="number"
