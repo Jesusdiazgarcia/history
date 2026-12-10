@@ -188,6 +188,7 @@ language plpgsql
 security definer
 set search_path = pg_catalog, public, auth, extensions, pg_temp
 as $$
+#variable_conflict use_column
 declare
   matched_campaign_id text;
 begin
