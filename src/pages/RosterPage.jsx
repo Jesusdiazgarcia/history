@@ -24,6 +24,25 @@ import { normalizeCharacter, encodeCharacterCode, decodeCharacterCode } from '..
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 
 const NOTES_KEY = 'dd5e-campaign-notes-v1';
+const EMPTY_PARTY_LOOT = { po: 0, pp: 0, pc: 0, items: [] };
+
+const readLocalValue = (key, fallback) => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const normalizePartyLoot = (value) => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return EMPTY_PARTY_LOOT;
+  return {
+    ...EMPTY_PARTY_LOOT,
+    ...value,
+    items: Array.isArray(value.items) ? value.items.filter((item) => typeof item === 'string') : [],
+  };
+};
 
 export default function RosterPage() {
   const {
@@ -46,6 +65,7 @@ export default function RosterPage() {
     syncStatus,
     beginnerMode,
     campaignState,
+    updateCampaignState,
   } = useGame();
   const navigate = useNavigate();
   const [filter, setFilter] = useState('');
@@ -57,57 +77,73 @@ export default function RosterPage() {
   const [lootItemText, setLootItemText] = useState('');
   const [journalFilter, setJournalFilter] = useState('Todos');
   const [journalForm, setJournalForm] = useState({ session: '#15', tag: 'Misión', text: '' });
-  const lootKey = `dd5e-party-loot-${activeCampaign?.id || 'baldur'}`;
-  const journalKey = `dd5e-journal-${activeCampaign?.id || 'baldur'}`;
-  const [partyLoot, setPartyLoot] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(lootKey) || 'null') || { po: 0, pp: 0, pc: 0, items: [] };
-    } catch {
-      return { po: 0, pp: 0, pc: 0, items: [] };
-    }
-  });
-  const [journalEntries, setJournalEntries] = useState(() => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(journalKey) || '[]');
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
-  const notesKey = `${NOTES_KEY}-${activeCampaign?.id || 'baldur'}`;
-  const [campaignNotes, setCampaignNotes] = useState(() => {
-    try {
-      return localStorage.getItem(notesKey) || localStorage.getItem(NOTES_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const campaignId = activeCampaign?.id || 'baldur';
+  const lootKey = `dd5e-party-loot-${campaignId}`;
+  const journalKey = `dd5e-journal-${campaignId}`;
+  const notesKey = `${NOTES_KEY}-${campaignId}`;
+  const localFallback = useMemo(() => ({
+    partyLoot: normalizePartyLoot(readLocalValue(lootKey, EMPTY_PARTY_LOOT)),
+    journalEntries: (() => {
+      const entries = readLocalValue(journalKey, []);
+      return Array.isArray(entries) ? entries : [];
+    })(),
+    campaignNotes: (() => {
+      try {
+        return localStorage.getItem(notesKey) ||
+          (campaignId === 'baldur' ? localStorage.getItem(NOTES_KEY) : '') ||
+          '';
+      } catch {
+        return '';
+      }
+    })(),
+  }), [campaignId, lootKey, journalKey, notesKey]);
+  const partyLoot = normalizePartyLoot(campaignState.sharedPartyLoot ?? localFallback.partyLoot);
+  const journalEntries = Array.isArray(campaignState.sharedJournal)
+    ? campaignState.sharedJournal
+    : localFallback.journalEntries;
+  const campaignNotes = typeof campaignState.sharedNotes === 'string'
+    ? campaignState.sharedNotes
+    : localFallback.campaignNotes;
+  const setPartyLoot = (updater) => updateCampaignState((current) => ({
+    sharedPartyLoot: typeof updater === 'function'
+      ? updater(normalizePartyLoot(current.sharedPartyLoot ?? localFallback.partyLoot))
+      : updater,
+  }));
+  const setJournalEntries = (updater) => updateCampaignState((current) => ({
+    sharedJournal: typeof updater === 'function'
+      ? updater(Array.isArray(current.sharedJournal) ? current.sharedJournal : localFallback.journalEntries)
+      : updater,
+  }));
+  const setCampaignNotes = (notes) => updateCampaignState({ sharedNotes: notes });
   const importRef = useRef(null);
   const searchRef = useRef(null);
 
   useEffect(() => {
+    if (isCloudSync && syncStatus === 'syncing') return;
+    const legacy = {};
+    if (campaignState.sharedPartyLoot === undefined) legacy.sharedPartyLoot = localFallback.partyLoot;
+    if (campaignState.sharedJournal === undefined) legacy.sharedJournal = localFallback.journalEntries;
+    if (campaignState.sharedNotes === undefined) legacy.sharedNotes = localFallback.campaignNotes;
+    if (Object.keys(legacy).length) updateCampaignState(legacy);
+  }, [
+    campaignState.sharedJournal,
+    campaignState.sharedNotes,
+    campaignState.sharedPartyLoot,
+    isCloudSync,
+    localFallback,
+    syncStatus,
+    updateCampaignState,
+  ]);
+
+  useEffect(() => {
     try {
       localStorage.setItem(notesKey, campaignNotes);
-    } catch {
-      /* storage unavailable */
-    }
-  }, [campaignNotes, notesKey]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(lootKey, JSON.stringify(partyLoot));
-    } catch {
-      /* storage unavailable */
-    }
-  }, [partyLoot, lootKey]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(journalKey, JSON.stringify(journalEntries));
     } catch {
       /* storage unavailable */
     }
-  }, [journalEntries, journalKey]);
+  }, [campaignNotes, journalEntries, journalKey, lootKey, notesKey, partyLoot]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -144,6 +180,9 @@ export default function RosterPage() {
       partyLoot,
       journalEntries,
       campaignNotes,
+      dmTopics: campaignState.dmTopics || null,
+      playerPoll: campaignState.playerPoll || null,
+      liveTable: campaignState.liveTable || null,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -169,6 +208,11 @@ export default function RosterPage() {
             if (parsed.partyLoot) setPartyLoot(parsed.partyLoot);
             if (Array.isArray(parsed.journalEntries)) setJournalEntries(parsed.journalEntries);
             if (typeof parsed.campaignNotes === 'string') setCampaignNotes(parsed.campaignNotes);
+            const importedState = {};
+            if (parsed.dmTopics && typeof parsed.dmTopics === 'object') importedState.dmTopics = parsed.dmTopics;
+            if (Object.prototype.hasOwnProperty.call(parsed, 'playerPoll')) importedState.playerPoll = parsed.playerPoll;
+            if (Object.prototype.hasOwnProperty.call(parsed, 'liveTable')) importedState.liveTable = parsed.liveTable;
+            if (Object.keys(importedState).length) updateCampaignState(importedState);
             toast(`Campaña restaurada (${normalized.length} fichas)`, 'heal');
             return;
           }
@@ -345,15 +389,7 @@ export default function RosterPage() {
                   aria-label="Seleccionar campaña"
                   value={activeCampaign?.id || 'baldur'}
                   onChange={(e) => {
-                    const nextId = e.target.value;
-                    switchCampaign(nextId);
-                    try {
-                      setCampaignNotes(
-                        localStorage.getItem(`${NOTES_KEY}-${nextId}`) || '',
-                      );
-                    } catch {
-                      setCampaignNotes('');
-                    }
+                    switchCampaign(e.target.value);
                   }}
                   className="bg-surface-2 border-subtle rounded px-xs py-0.5 text-label-sm text-accent-gold focus:outline-none"
                 >
@@ -369,7 +405,6 @@ export default function RosterPage() {
                       e.preventDefault();
                       const created = createCampaign(newCampaignName);
                       if (created) {
-                        setCampaignNotes('');
                         setNewCampaignName('');
                         setCreatingCampaign(false);
                         toast(`Campaña creada: ${created.name}`, 'heal');
@@ -489,15 +524,23 @@ export default function RosterPage() {
               <span className="hidden sm:inline">Aprender</span>
             </button>
             <button
+              type="button"
+              onClick={() => navigate('/mesa')}
+              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border-subtle px-md text-label-lg text-text-primary hover:text-accent-gold"
+            >
+              <Icon name="groups" size={18} />
+              <span>Mesa</span>
+            </button>
+            <button
               onClick={() => navigate('/dm')}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic hover:bg-surface-hover text-label-lg font-semibold transition-colors"
+              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border border-semantic-magic/50 px-md text-semantic-magic hover:bg-surface-hover text-label-lg font-semibold transition-colors"
             >
               <Icon name="shield_person" size={18} />
               <span>Mesa DM</span>
             </button>
             <button
               onClick={() => navigate('/combate')}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg font-semibold transition-colors"
+              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border border-accent-gold/50 px-md text-accent-gold hover:bg-surface-hover text-label-lg font-semibold transition-colors"
             >
               <Icon name="swords" size={18} />
               <span>Combate</span>
@@ -656,6 +699,11 @@ export default function RosterPage() {
                 </div>
               ))}
             </div>
+            {playerRecap.rewards && (
+              <p className="mt-sm text-label-sm text-accent-gold">
+                Recompensas: {playerRecap.rewards}
+              </p>
+            )}
           </section>
         )}
 

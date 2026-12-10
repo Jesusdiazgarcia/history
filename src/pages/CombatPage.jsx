@@ -19,6 +19,7 @@ import {
   skillTotal,
 } from '../utils/character';
 import { decrementActorEffects } from '../utils/dmTools';
+import { createLiveTableSnapshot } from '../utils/sessionBoard';
 
 const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
 const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
@@ -141,6 +142,7 @@ export default function CombatPage() {
     submitPartyCheckResult,
     clearPartyCheck,
     beginnerMode,
+    updateCampaignState,
   } = useGame();
   const campaignId = activeCampaign?.id || 'baldur';
   const [encountersByCampaign, setEncountersByCampaign] = useState(() => ({
@@ -170,6 +172,16 @@ export default function CombatPage() {
   const [turnSeconds, setTurnSeconds] = useState(60);
   const [timerRunning, setTimerRunning] = useState(false);
   const [playerView, setPlayerView] = useState(false);
+  const [sharingLiveTable, setSharingLiveTable] = useState(() => {
+    try {
+      return localStorage.getItem(`dd5e-share-live-table-${campaignId}`) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [sharingLiveTableCampaignId, setSharingLiveTableCampaignId] = useState(campaignId);
+  const sharingForActiveCampaign =
+    sharingLiveTable && sharingLiveTableCampaignId === campaignId;
   const [playerDisplaySettings, setPlayerDisplaySettings] = useState(() => loadPlayerDisplay(campaignId));
   const playerChannelRef = useRef(null);
   const [focusMode, setFocusMode] = useState(false);
@@ -292,6 +304,15 @@ export default function CombatPage() {
 
   useEffect(() => {
     try {
+      setSharingLiveTable(localStorage.getItem(`dd5e-share-live-table-${campaignId}`) === 'true');
+    } catch {
+      setSharingLiveTable(false);
+    }
+    setSharingLiveTableCampaignId(campaignId);
+  }, [campaignId]);
+
+  useEffect(() => {
+    try {
       localStorage.setItem('dd5e-combat-shortcuts-v1', JSON.stringify(shortcuts));
     } catch {
       /* storage unavailable */
@@ -373,6 +394,31 @@ export default function CombatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [encounter.entries, heroById, presentCharacterIds],
   );
+
+  const liveTableSnapshot = useMemo(() => createLiveTableSnapshot({
+    entries: sorted,
+    activeId: encounter.activeId,
+    round: encounter.round,
+    nameOf: (entry) => heroById[entry.charId]?.name || 'Héroe',
+    showInitiative: playerDisplaySettings.showInitiative,
+    showHealth: playerDisplaySettings.showHealth,
+    showConditions: playerDisplaySettings.showConditions,
+  }), [
+    sorted,
+    encounter.activeId,
+    encounter.round,
+    heroById,
+    playerDisplaySettings.showInitiative,
+    playerDisplaySettings.showHealth,
+    playerDisplaySettings.showConditions,
+  ]);
+
+  useEffect(() => {
+    if (!sharingForActiveCampaign || !liveTableSnapshot) return;
+    const currentSnapshot = campaignState.liveTable;
+    if (JSON.stringify(currentSnapshot) === JSON.stringify(liveTableSnapshot)) return;
+    updateCampaignState({ liveTable: liveTableSnapshot });
+  }, [campaignState.liveTable, liveTableSnapshot, sharingForActiveCampaign, updateCampaignState]);
 
   const activeIndex = sorted.findIndex((entry) => entry.id === encounter.activeId);
   const activeEntry = activeIndex >= 0 ? sorted[activeIndex] : null;
@@ -1186,6 +1232,7 @@ export default function CombatPage() {
 
   const resetEncounter = () => {
     recordUndo('reiniciar combate');
+    if (sharingForActiveCampaign) updateCampaignState({ liveTable: null });
     setEncounter((prev) => ({
       entries: prev.entries.map((entry) =>
         entry.kind === 'npc'
@@ -1197,6 +1244,18 @@ export default function CombatPage() {
       log: [],
     }));
     toast('Combate reiniciado: iniciativa, PG y estados restaurados', 'gold');
+  };
+
+  const toggleLiveTableSharing = () => {
+    const next = !sharingForActiveCampaign;
+    setSharingLiveTable(next);
+    setSharingLiveTableCampaignId(campaignId);
+    try {
+      localStorage.setItem(`dd5e-share-live-table-${campaignId}`, String(next));
+    } catch {
+      toast('No se pudo guardar la preferencia de mesa compartida', 'danger');
+    }
+    if (!next) updateCampaignState({ liveTable: null });
   };
 
   const toggleTarget = (id) =>
@@ -1359,6 +1418,19 @@ export default function CombatPage() {
               <Icon name={playerView ? 'visibility_off' : 'visibility'} size={16} />
               <span className="hidden sm:inline">{playerView ? 'Vista Jugadores' : 'Vista DM'}</span>
             </button>}
+            {!playerView && <button
+              type="button"
+              onClick={toggleLiveTableSharing}
+              aria-pressed={sharingForActiveCampaign}
+              className={`inline-flex min-h-11 items-center gap-xs rounded border px-md text-label-sm font-semibold ${
+                sharingForActiveCampaign
+                  ? 'border-semantic-hp/50 bg-semantic-hp/10 text-semantic-hp'
+                  : 'border-subtle bg-surface-2 text-text-secondary'
+              }`}
+            >
+              <Icon name="cast" size={16} />
+              <span>{sharingForActiveCampaign ? 'Mesa compartida' : 'Compartir mesa'}</span>
+            </button>}
             <button
               type="button"
               onClick={() => {
@@ -1369,6 +1441,14 @@ export default function CombatPage() {
               className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
             >
               <Icon name="menu_book" size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/mesa')}
+              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border-subtle px-sm text-label-sm text-text-secondary hover:text-accent-gold"
+            >
+              <Icon name="groups" size={16} />
+              <span className="hidden sm:inline">Mesa compartida</span>
             </button>
             {!playerView && <button
               type="button"

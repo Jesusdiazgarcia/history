@@ -5,6 +5,7 @@ import RulesModal from '../components/RulesModal';
 import DmToolsPanel from '../components/DmToolsPanel';
 import { useGame } from '../context/GameContext';
 import { CAMPAIGN_MODULES } from '../data/dndData';
+import { countPlayerPollVotes, normalizePlayerPoll } from '../utils/sessionBoard';
 import {
   hpPct,
   hpTextClass,
@@ -31,9 +32,17 @@ const DEFAULT_TOPICS = {
   },
   playerRecap: {
     summary: '',
+    sessionTitle: '',
+    rewards: '',
     objective: '',
     nextLead: '',
     knownNames: '',
+  },
+  playerBoard: {
+    objectives: [],
+    clues: [],
+    sceneTitle: '',
+    sceneText: '',
   },
   session: {
     objectives: [],
@@ -44,12 +53,21 @@ const DEFAULT_TOPICS = {
   },
 };
 
+const normalizeLines = (value) =>
+  Array.isArray(value) ? value.filter((line) => typeof line === 'string') : [];
+
 const normalizeTopics = (parsed) => ({
   ...DEFAULT_TOPICS,
   ...parsed,
   session: { ...DEFAULT_TOPICS.session, ...(parsed?.session || {}) },
   sessionPrep: { ...DEFAULT_TOPICS.sessionPrep, ...(parsed?.sessionPrep || {}) },
   playerRecap: { ...DEFAULT_TOPICS.playerRecap, ...(parsed?.playerRecap || {}) },
+  playerBoard: {
+    ...DEFAULT_TOPICS.playerBoard,
+    ...(parsed?.playerBoard || {}),
+    objectives: normalizeLines(parsed?.playerBoard?.objectives),
+    clues: normalizeLines(parsed?.playerBoard?.clues),
+  },
   attendance: { ...DEFAULT_TOPICS.attendance, ...(parsed?.attendance || {}) },
 });
 
@@ -96,6 +114,7 @@ export default function DmPage() {
   const [tab, setTab] = useState('quests');
   const [prepStep, setPrepStep] = useState(0);
   const [sessionText, setSessionText] = useState({ objective: '', clue: '', npc: '' });
+  const [pollForm, setPollForm] = useState({ question: '', options: '' });
   const [sessionArchiveForm, setSessionArchiveForm] = useState({
     title: '',
     summary: '',
@@ -117,6 +136,8 @@ export default function DmPage() {
       ? CAMPAIGN_MODULES.filter((m) => avgPartyLevel >= m.minLevel && avgPartyLevel <= m.maxLevel)
       : CAMPAIGN_MODULES;
   const sessionPrep = { ...DEFAULT_TOPICS.sessionPrep, ...(topics.sessionPrep || {}) };
+  const activePoll = normalizePlayerPoll(campaignState.playerPoll);
+  const pollCounts = countPlayerPollVotes(activePoll);
   const needsAttention = characters
     .filter((character) => topics.attendance[character.id] !== false)
     .map((character) => {
@@ -258,6 +279,46 @@ export default function DmPage() {
       playerRecap: { ...DEFAULT_TOPICS.playerRecap, ...(current.playerRecap || {}), ...patch },
     }));
 
+  const updatePlayerBoard = (patch) =>
+    setTopics((current) => ({
+      ...current,
+      playerBoard: { ...DEFAULT_TOPICS.playerBoard, ...(current.playerBoard || {}), ...patch },
+    }));
+
+  const createPlayerPoll = (event) => {
+    event.preventDefault();
+    const question = pollForm.question.trim();
+    const labels = pollForm.options.split('\n').map((option) => option.trim()).filter(Boolean);
+    if (!question || labels.length < 2) {
+      toast('Escribe una pregunta y al menos dos opciones', 'danger');
+      return;
+    }
+    if (labels.length > 6) {
+      toast('Limita la votación a seis opciones para que sea fácil desde el móvil', 'danger');
+      return;
+    }
+    updateCampaignState({
+      playerPoll: {
+        id: crypto.randomUUID(),
+        question,
+        options: labels.map((label) => ({ id: crypto.randomUUID(), label })),
+        votes: {},
+        createdAt: new Date().toISOString(),
+      },
+    });
+    setPollForm({ question: '', options: '' });
+    toast('Votación publicada en la mesa del grupo', 'heal');
+  };
+
+  const publishArchiveToPlayers = (archive) => {
+    updatePlayerRecap({
+      summary: archive.summary,
+      sessionTitle: archive.title,
+      rewards: archive.rewards || '',
+    });
+    toast('Resumen de sesión publicado para la party', 'heal');
+  };
+
   const updateSession = (patch) =>
     setTopics((current) => ({
       ...current,
@@ -332,8 +393,16 @@ export default function DmPage() {
               <Icon name="menu_book" size={18} />
             </button>
             <button
+              type="button"
+              onClick={() => navigate('/mesa')}
+              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border-subtle px-md text-label-lg text-text-primary hover:text-accent-gold"
+            >
+              <Icon name="groups" size={16} />
+              <span>Mesa compartida</span>
+            </button>
+            <button
               onClick={() => navigate('/combate')}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg font-semibold"
+              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border border-accent-gold/50 px-md text-accent-gold hover:bg-surface-hover text-label-lg font-semibold"
             >
               <Icon name="swords" size={16} />
               <span>Combate</span>
@@ -948,6 +1017,108 @@ export default function DmPage() {
                   </div>
                 </section>
 
+                <section className="rounded-lg border border-accent-gold/35 bg-accent-gold/5 p-md">
+                  <h3 className="text-label-lg font-semibold text-accent-gold">Tablero y escena para la party</h3>
+                  <p className="mt-xs text-label-sm text-text-secondary">
+                    Solo lo que escribas aquí aparece en la mesa compartida. Mantén las notas privadas en las secciones del DM.
+                  </p>
+                  <div className="mt-sm grid grid-cols-1 gap-sm sm:grid-cols-2">
+                    {[
+                      ['objectives', 'Objetivos compartidos', 'Un objetivo por línea.'],
+                      ['clues', 'Pistas que ya conocen', 'Una pista por línea.'],
+                    ].map(([key, label, placeholder]) => (
+                      <label key={key} className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                        {label}
+                        <textarea
+                          rows={3}
+                          value={(Array.isArray(topics.playerBoard?.[key]) ? topics.playerBoard[key] : []).join('\n')}
+                          onChange={(event) => updatePlayerBoard({
+                            [key]: event.target.value.split('\n').map((line) => line.trim()).filter(Boolean),
+                          })}
+                          placeholder={placeholder}
+                          className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+                        />
+                      </label>
+                    ))}
+                    <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                      Título de la escena actual
+                      <input
+                        type="text"
+                        value={topics.playerBoard?.sceneTitle || ''}
+                        onChange={(event) => updatePlayerBoard({ sceneTitle: event.target.value })}
+                        placeholder="Ej. El puente bajo la lluvia"
+                        className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                      Descripción o handout de texto
+                      <textarea
+                        rows={3}
+                        value={topics.playerBoard?.sceneText || ''}
+                        onChange={(event) => updatePlayerBoard({ sceneText: event.target.value })}
+                        placeholder="Describe lo que el grupo puede ver o leer."
+                        className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+                      />
+                    </label>
+                  </div>
+                </section>
+
+                <section className="rounded-lg border border-semantic-magic/35 bg-surface-1 p-md">
+                  <div className="flex flex-wrap items-center justify-between gap-sm">
+                    <div>
+                      <h3 className="text-label-lg font-semibold text-semantic-magic">Decisión del grupo</h3>
+                      <p className="mt-xs text-label-sm text-text-secondary">
+                        Publica una pregunta breve; cada jugador puede votar desde su teléfono.
+                      </p>
+                    </div>
+                    {activePoll && (
+                      <button
+                        type="button"
+                        onClick={() => updateCampaignState({ playerPoll: null })}
+                        className="min-h-11 rounded bg-surface-2 px-sm text-label-sm text-semantic-danger"
+                      >
+                        Cerrar votación
+                      </button>
+                    )}
+                  </div>
+                  {activePoll ? (
+                    <div className="mt-sm flex flex-col gap-xs">
+                      <p className="text-body-sm font-semibold text-text-primary">{activePoll.question}</p>
+                      {activePoll.options.map((option) => (
+                        <div key={option.id} className="flex items-center justify-between gap-sm rounded bg-surface-2 px-sm py-xs text-body-sm">
+                          <span>{option.label}</span>
+                          <span className="text-label-sm text-accent-gold">{pollCounts[option.id] || 0}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <form onSubmit={createPlayerPoll} className="mt-sm flex flex-col gap-xs">
+                      <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                        Pregunta
+                        <input
+                          value={pollForm.question}
+                          onChange={(event) => setPollForm((current) => ({ ...current, question: event.target.value }))}
+                          placeholder="¿Qué camino tomamos?"
+                          className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                        />
+                      </label>
+                      <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                        Opciones · una por línea · máximo seis
+                        <textarea
+                          rows={3}
+                          value={pollForm.options}
+                          onChange={(event) => setPollForm((current) => ({ ...current, options: event.target.value }))}
+                          placeholder={'Investigar la torre\nSeguir al mercader'}
+                          className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+                        />
+                      </label>
+                      <button type="submit" className="min-h-11 rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold">
+                        Publicar votación
+                      </button>
+                    </form>
+                  )}
+                </section>
+
                 <section className="border-t border-outline/30 pt-md flex flex-col gap-sm">
                   <h3 className="text-label-lg font-semibold text-accent-gold">Archivar sesión</h3>
                   <form onSubmit={archiveSession} className="grid grid-cols-1 sm:grid-cols-2 gap-xs">
@@ -1002,8 +1173,29 @@ export default function DmPage() {
                         {archive.decisions && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Decisiones:</strong> {archive.decisions}</p>}
                         {archive.rewards && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Recompensas:</strong> {archive.rewards}</p>}
                         {archive.pending && <p className="mt-xs text-label-sm text-text-primary whitespace-pre-wrap"><strong>Pendiente:</strong> {archive.pending}</p>}
-                        <button type="button" onClick={() => prepareShareDraft(archive)} className="mt-xs mr-sm text-label-sm text-accent-gold">Preparar resumen público</button>
-                        <button type="button" onClick={() => setTopics((current) => ({ ...current, sessionArchives: current.sessionArchives.filter((item) => item.id !== archive.id) }))} className="mt-xs text-label-sm text-semantic-danger">Eliminar archivo</button>
+                        <div className="mt-xs flex flex-col gap-xs sm:flex-row">
+                          <button
+                            type="button"
+                            onClick={() => prepareShareDraft(archive)}
+                            className="min-h-11 rounded bg-surface-1 px-sm text-left text-label-sm text-accent-gold"
+                          >
+                            Preparar resumen para copiar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => publishArchiveToPlayers(archive)}
+                            className="min-h-11 rounded bg-semantic-magic/15 px-sm text-left text-label-sm text-semantic-magic"
+                          >
+                            Publicar recap en la mesa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTopics((current) => ({ ...current, sessionArchives: current.sessionArchives.filter((item) => item.id !== archive.id) }))}
+                            className="min-h-11 rounded px-sm text-left text-label-sm text-semantic-danger"
+                          >
+                            Eliminar archivo
+                          </button>
+                        </div>
                       </details>
                     ))}
                     {(topics.sessionArchives || []).length === 0 && <p className="text-label-sm text-text-muted">Todavía no hay sesiones archivadas.</p>}

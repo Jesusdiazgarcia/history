@@ -7,6 +7,7 @@ import BuilderPage from './pages/BuilderPage';
 import GrimorioPage from './pages/GrimorioPage';
 import CombatPage from './pages/CombatPage';
 import DmPage from './pages/DmPage';
+import TablePage from './pages/TablePage';
 import PracticePage from './pages/PracticePage';
 
 const TOAST_BORDER = {
@@ -85,6 +86,7 @@ export default function App() {
           <Route path="/grimorio/:id" element={<GrimorioPage />} />
           <Route path="/combate" element={<CombatPage />} />
           <Route path="/dm" element={<DmPage />} />
+          <Route path="/mesa" element={<TablePage />} />
           <Route path="/aprender" element={<PracticePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
