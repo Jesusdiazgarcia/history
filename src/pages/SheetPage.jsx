@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import PlayerMobileNav from '../components/PlayerMobileNav';
 import ConfirmDialog from '../components/ConfirmDialog';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
@@ -10,6 +11,7 @@ import LevelUpModal from '../components/sheet/LevelUpModal';
 import InventoryPanel from '../components/sheet/InventoryPanel';
 import { useGame } from '../context/GameContext';
 import { ATTRS, CLASS_RESOURCE_PRESETS, FEATS, SKILLS } from '../data/dndData';
+import { suggestActionChecks } from '../utils/actionGuidance';
 import {
   mod,
   profBonus,
@@ -82,6 +84,7 @@ const QUICK_SKILL_KEYS = ['percepcion', 'sigilo', 'perspicacia', 'atletismo'];
 export default function SheetPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const {
     characters,
     activeCampaign,
@@ -95,7 +98,7 @@ export default function SheetPage() {
   const recentCharacterId = char?.id;
   const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.id || 'baldur'}-${id}`;
   const [tab, setTab] = useState('combate');
-  const [quickTurnOpen, setQuickTurnOpen] = useState(false);
+  const [quickTurnOpen, setQuickTurnOpen] = useState(() => searchParams.get('turno') === '1');
   const [personalNotesState, setPersonalNotesState] = useState({ key: '', value: '' });
   const [goalDraft, setGoalDraft] = useState('');
   const [log, setLog] = useState(() => {
@@ -157,6 +160,8 @@ export default function SheetPage() {
     mode: 'normal',
   });
   const [guidedRollResult, setGuidedRollResult] = useState(null);
+  const [explainedRoll, setExplainedRoll] = useState(null);
+  const [actionDescription, setActionDescription] = useState('');
   const [flash, setFlash] = useState(null);
   const [form, setForm] = useState({ name: '', bonus: 7, dmg: '1d6+4', type: 'Perforante' });
   const flashTimer = useRef(null);
@@ -269,6 +274,13 @@ export default function SheetPage() {
     const res = rollDamageFormula(formula, critical);
     if (!res) return;
     const tag = critical ? ' (CRÍTICO)' : '';
+    const modifier = Number(formula.match(/[+-]\d+$/)?.[0] || 0);
+    setExplainedRoll({
+      label: `Daño: ${name}${tag}`,
+      equation: `${res.rolls.join(' + ')}${modifier ? ` ${signed(modifier)}` : ''} = ${res.total}`,
+      outcome: `${res.diceExpr}${critical ? ' · dados duplicados por crítico' : ''}`,
+      tone: critical ? 'heal' : 'gold',
+    });
     addLog({
       kind: critical ? 'crit' : 'normal',
       label: `Daño${tag}: ${name}`,
@@ -294,6 +306,20 @@ export default function SheetPage() {
     const total = d20 + bonus;
     const modeTag = effectiveMode === 'adv' ? ' [Ventaja]' : effectiveMode === 'dis' ? ' [Desventaja]' : '';
     const rollDetail = effectiveMode === 'normal' ? `${d20}` : `${r1}/${r2}→${d20}`;
+    setExplainedRoll({
+      label: `${label}${modeTag}`,
+      equation: `d20: ${rollDetail} ${signed(bonus)} = ${total}`,
+      outcome: d20 === 20
+        ? '20 natural · crítico'
+        : d20 === 1
+          ? '1 natural · pifia'
+          : effectiveMode === 'adv'
+            ? 'Ventaja: se conserva el dado más alto'
+            : effectiveMode === 'dis'
+              ? 'Desventaja: se conserva el dado más bajo'
+              : 'Tirada normal',
+      tone: d20 === 20 ? 'heal' : d20 === 1 ? 'danger' : 'gold',
+    });
     if (d20 === 20) {
       toast(
         `${label}${modeTag}: ¡CRÍTICO NATURAL! (${total})`,
@@ -334,6 +360,12 @@ export default function SheetPage() {
     const label = guidedRoll.kind === 'skill' ? skill.name : `Salvación ${guidedRoll.ability.toUpperCase()}`;
     const dice = second === null ? `${natural}` : `${first}/${second} → ${natural}`;
     setGuidedRollResult({ label, dice, bonus, total, dc, success });
+    setExplainedRoll({
+      label,
+      equation: `d20: ${dice} ${signed(bonus)} = ${total}`,
+      outcome: `${success ? 'Éxito' : 'Fallo'} contra CD ${dc}`,
+      tone: success ? 'heal' : 'gold',
+    });
     addLog({
       kind: 'normal',
       label: `${label} vs CD ${dc}`,
@@ -345,6 +377,12 @@ export default function SheetPage() {
 
   const rollDie = (sides) => {
     const value = rand(sides);
+    setExplainedRoll({
+      label: `Dado d${sides}`,
+      equation: `1d${sides} = ${value}`,
+      outcome: 'Resultado del dado',
+      tone: 'gold',
+    });
     addLog({
       kind: sides === 20 && value === 20 ? 'crit' : sides === 20 && value === 1 ? 'fumble' : 'normal',
       label: `Dado d${sides}`,
@@ -610,6 +648,12 @@ export default function SheetPage() {
       toast('Fórmula inválida (ej. 2d6+4 o 1d20+1d4)', 'danger');
       return;
     }
+    setExplainedRoll({
+      label: `Fórmula ${formulaInput}`,
+      equation: `${res.detail} = ${res.total}`,
+      outcome: 'Resultado de la tirada',
+      tone: 'gold',
+    });
     addLog({ kind: 'normal', label: `Fórmula ${formulaInput}`, total: res.total, detail: res.detail });
     toast(`${formulaInput}: ${res.total} (${res.detail})`, 'gold');
   };
@@ -1073,6 +1117,37 @@ export default function SheetPage() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter">
+        {explainedRoll && (
+          <aside
+            role="status"
+            aria-live="polite"
+            className={`mb-md rounded-lg border p-md ${
+              explainedRoll.tone === 'heal'
+                ? 'border-semantic-hp/40 bg-semantic-hp/10'
+                : explainedRoll.tone === 'danger'
+                  ? 'border-semantic-danger/40 bg-semantic-danger/10'
+                  : 'border-accent-gold/40 bg-surface-1'
+            }`}
+          >
+            <div className="flex items-start justify-between gap-sm">
+              <div>
+                <h2 className="text-label-lg font-semibold text-text-primary">{explainedRoll.label}</h2>
+                <p className="mt-xs text-body-md font-semibold text-accent-gold tabular-data">
+                  {explainedRoll.equation}
+                </p>
+                <p className="mt-xs text-label-sm text-text-secondary">{explainedRoll.outcome}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setExplainedRoll(null)}
+                aria-label="Cerrar resultado de tirada"
+                className="min-h-11 min-w-11 rounded bg-surface-2 text-text-secondary"
+              >
+                ×
+              </button>
+            </div>
+          </aside>
+        )}
         {quickTurnOpen && (
           <section
             aria-labelledby="quick-turn-title"
@@ -1206,6 +1281,48 @@ export default function SheetPage() {
               </button>
             </BeginnerTip>
           </div>
+        )}
+        {beginnerMode && (
+          <section className="mb-md rounded-lg border border-semantic-magic/35 bg-surface-1 p-sm sm:p-md">
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+              ¿Qué intenta hacer tu personaje?
+              <textarea
+                rows={2}
+                value={actionDescription}
+                onChange={(event) => setActionDescription(event.target.value)}
+                placeholder="Ej. Busco pistas en el escritorio."
+                className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+              />
+            </label>
+            <p className="mt-xs text-label-sm text-text-muted">
+              Son ideas para orientarte; el DM decide si hace falta una tirada.
+            </p>
+            {suggestActionChecks(actionDescription).length > 0 && (
+              <div className="mt-sm flex flex-col gap-xs" aria-live="polite">
+                {suggestActionChecks(actionDescription).map(({ key, reason }) => {
+                  const skill = SKILLS.find((item) => item.key === key);
+                  if (!skill) return null;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setGuidedRoll((current) => ({ ...current, kind: 'skill', skill: key }));
+                        setGuidedRollResult(null);
+                      }}
+                      className="flex min-h-11 items-center justify-between gap-sm rounded bg-surface-2 px-sm text-left"
+                    >
+                      <span>
+                        <span className="block text-body-sm font-semibold text-text-primary">{skill.name}</span>
+                        <span className="text-label-sm text-text-secondary">{reason}</span>
+                      </span>
+                      <span className="shrink-0 text-label-sm text-accent-gold">Elegir</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         )}
         {beginnerMode && (
           <details className="mb-md rounded-lg border border-outline/35 bg-surface-1 p-sm sm:p-md">
@@ -2424,6 +2541,8 @@ export default function SheetPage() {
           </aside>
         </div>
       </main>
+
+      <PlayerMobileNav characterId={char.id} activePage="sheet" />
 
       <DiceTray
         trayOpen={trayOpen}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
+import PlayerMobileNav from '../components/PlayerMobileNav';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
 import RulesModal from '../components/RulesModal';
@@ -24,7 +25,12 @@ import { createLiveTableSnapshot } from '../utils/sessionBoard';
 const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
 const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
 const DEFAULT_SHORTCUTS = { startCombat: 's', rollInitiative: 'i', nextTurn: 'n' };
-const DEFAULT_PLAYER_DISPLAY = { showInitiative: true, showHealth: true, showConditions: true };
+const DEFAULT_PLAYER_DISPLAY = {
+  showInitiative: true,
+  showHealth: true,
+  showConditions: true,
+  showHeroEffects: false,
+};
 const SHORTCUT_OPTIONS = ['', 's', 'i', 'n', 'q', 'w', 'e', 'a', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'u', 'b', 'm'];
 const rand = (sides) => Math.floor(Math.random() * sides) + 1;
 const CONDITIONS = [
@@ -404,6 +410,7 @@ export default function CombatPage() {
     showInitiative: playerDisplaySettings.showInitiative,
     showHealth: playerDisplaySettings.showHealth,
     showConditions: playerDisplaySettings.showConditions,
+    showHeroEffects: playerDisplaySettings.showHeroEffects,
   }), [
     sorted,
     encounter.activeId,
@@ -412,6 +419,7 @@ export default function CombatPage() {
     playerDisplaySettings.showInitiative,
     playerDisplaySettings.showHealth,
     playerDisplaySettings.showConditions,
+    playerDisplaySettings.showHeroEffects,
   ]);
 
   useEffect(() => {
@@ -3148,6 +3156,12 @@ export default function CombatPage() {
         )}
       </main>
 
+      {playerView && (
+        <PlayerMobileNav
+          characterId={activeHero?.id || characters[0]?.id}
+          activePage="combat"
+        />
+      )}
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} query={rulesQuery} onQueryChange={setRulesQuery} />
     </div>
   );

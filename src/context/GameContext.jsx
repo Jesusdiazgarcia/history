@@ -250,6 +250,12 @@ export function GameProvider({ children }) {
       return { ...current, ...updates };
     });
   }, [setPrivateCampaignState]);
+  const replaceCampaignState = useCallback((state) => {
+    setCampaignState(state && typeof state === 'object' && !Array.isArray(state) ? state : {});
+  }, [setCampaignState]);
+  const replacePrivateCampaignState = useCallback((state) => {
+    setPrivateCampaignState(state && typeof state === 'object' && !Array.isArray(state) ? state : {});
+  }, [setPrivateCampaignState]);
 
   const recordRoll = useCallback((candidate) => {
     if (candidate?.campaignId && candidate.campaignId !== activeCampaignId) return;
@@ -1002,8 +1008,10 @@ export function GameProvider({ children }) {
     clearPartyCheck,
     campaignState,
     updateCampaignState,
+    replaceCampaignState,
     privateCampaignState,
     updatePrivateCampaignState,
+    replacePrivateCampaignState,
     onlineCount,
     syncStatus,
     lastSyncedAt,

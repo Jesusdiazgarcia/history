@@ -1,7 +1,9 @@
+import { PUBLIC_DM_TOPIC_KEYS } from './dmTopicState';
+
 const asObject = (value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 
-const PUBLISHED_TOPIC_KEYS = ['attendance', 'playerRecap', 'playerBoard'];
+const PUBLISHED_TOPIC_KEYS = PUBLIC_DM_TOPIC_KEYS;
 
 export const separateCampaignData = (campaignState, storedPrivateState = {}) => {
   const source = asObject(campaignState);

@@ -36,6 +36,37 @@ describe('createLiveTableSnapshot', () => {
     expect(hidden.turns[0].initiative).toBeNull();
     expect(createLiveTableSnapshot({ entries: [], activeId: null })).toBeNull();
   });
+
+  it('shares hero effects only when enabled and never publishes enemy effects', () => {
+    const snapshot = createLiveTableSnapshot({
+      entries: [
+        {
+          id: 'hero-1',
+          kind: 'hero',
+          charId: '1',
+          init: 18,
+          effects: [{ id: 'effect-1', name: 'Bendición', remainingTurns: 2 }],
+        },
+        {
+          id: 'enemy-1',
+          kind: 'npc',
+          name: 'Enemigo secreto',
+          init: 12,
+          effects: [{ id: 'effect-2', name: 'Debilidad oculta', remainingTurns: 1 }],
+        },
+      ],
+      activeId: 'hero-1',
+      round: 1,
+      nameOf: () => 'Aventurero',
+      showHeroEffects: true,
+    });
+
+    expect(snapshot.turns[0].effects).toEqual([
+      { id: 'effect-1', name: 'Bendición', remainingTurns: 2 },
+    ]);
+    expect(snapshot.turns[1].effects).toEqual([]);
+    expect(JSON.stringify(snapshot)).not.toContain('Debilidad oculta');
+  });
 });
 
 describe('player polls', () => {

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import PlayerMobileNav from '../components/PlayerMobileNav';
 import { useGame } from '../context/GameContext';
 import { hpBarClass, hpPct, hpTextClass } from '../utils/character';
 import {
@@ -8,8 +9,14 @@ import {
   normalizePlayerPoll,
   recordPlayerVote,
 } from '../utils/sessionBoard';
+import {
+  appendCampaignActivity,
+  toggleCharacterQuestProgress,
+  toggleLootInterest,
+} from '../utils/campaignInteractions';
 
 const CONDITION_LIMIT = 3;
+const DEFAULT_ALERT_SETTINGS = { turnAlerts: true, haptics: false };
 
 const readSelectedCharacterId = (campaignId) => {
   try {
@@ -27,17 +34,11 @@ const readLocalJson = (key, fallback) => {
   }
 };
 
-const updateSharedValue = (updateCampaignState, key, updater, fallback) =>
-  updateCampaignState((current) => ({
-    [key]: typeof updater === 'function'
-      ? updater(current[key] ?? fallback)
-      : updater,
-  }));
-
 export default function TablePage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const previewMode = searchParams.get('preview') === 'dm';
+  const projectorMode = searchParams.get('projector') === '1';
   const {
     characters,
     activeCampaign,
@@ -48,8 +49,18 @@ export default function TablePage() {
     onlineCount,
     rollHistory,
     clearRollHistory,
+    toast,
   } = useGame();
   const campaignId = activeCampaign?.id || 'baldur';
+  const alertStorageKey = `dd5e-table-alerts-${campaignId}`;
+  const [alertPreferences, setAlertPreferences] = useState(() => ({
+    key: alertStorageKey,
+    value: readLocalJson(alertStorageKey, DEFAULT_ALERT_SETTINGS),
+  }));
+  const alertSettings = alertPreferences.key === alertStorageKey
+    ? alertPreferences.value
+    : readLocalJson(alertStorageKey, DEFAULT_ALERT_SETTINGS);
+  const lastActiveTurnId = useRef(undefined);
   const [selectedCharacters, setSelectedCharacters] = useState(() => ({
     [campaignId]: readSelectedCharacterId(campaignId),
   }));
@@ -84,6 +95,9 @@ export default function TablePage() {
           name: kind === 'hero' && typeof turn.name === 'string' ? turn.name : `Enemigo ${index + 1}`,
           initiative,
           active: Boolean(turn.active),
+          effects: kind === 'hero' && liveTable.showHeroEffects !== false && Array.isArray(turn.effects)
+            ? turn.effects.filter((effect) => effect && typeof effect.name === 'string')
+            : [],
         };
       })
     : [];
@@ -109,13 +123,59 @@ export default function TablePage() {
   const sharedNotes = typeof campaignState.sharedNotes === 'string' ? campaignState.sharedNotes : '';
   const showHealth = liveTable?.showHealth !== false;
   const showConditions = liveTable?.showConditions !== false;
+  const playerInfo = campaignState.playerInfo || {};
+  const playerQuests = Array.isArray(playerInfo.playerQuests) ? playerInfo.playerQuests : [];
+  const playerNpcs = Array.isArray(playerInfo.playerNpcs) ? playerInfo.playerNpcs : [];
+  const publishedRecaps = Array.isArray(playerInfo.publishedRecaps) ? playerInfo.publishedRecaps : [];
+  const campaignDecisions = Array.isArray(playerInfo.campaignDecisions) ? playerInfo.campaignDecisions : [];
+  const worldConsequences = Array.isArray(playerInfo.worldConsequences) ? playerInfo.worldConsequences : [];
+  const lootOffers = Array.isArray(campaignState.lootOffers) ? campaignState.lootOffers : [];
+  const sessionReadiness = campaignState.sessionReadiness || {};
+  const selectedReadiness = selectedCharacter ? sessionReadiness[selectedCharacter.id] || {} : {};
   const syncLabel = !isCloudSync || !activeCampaign?.isRemote
     ? 'Solo este dispositivo'
     : syncStatus === 'synced'
-      ? `${onlineCount} en línea`
+      ? `Guardado · ${onlineCount} en línea`
       : syncStatus === 'error'
         ? 'Error de sincronización'
-        : 'Conectando...';
+        : 'Sincronizando…';
+  const recentActivity = Array.isArray(campaignState.campaignActivity)
+    ? campaignState.campaignActivity.slice(0, 5)
+    : [];
+  const activeCharacterTurn =
+    activeLiveTurn?.kind === 'hero' && activeLiveTurn.characterId === selectedCharacter?.id;
+
+  useEffect(() => {
+    if (alertPreferences.key !== alertStorageKey) return;
+    try {
+      localStorage.setItem(alertStorageKey, JSON.stringify(alertSettings));
+    } catch (error) {
+      console.error('No se pudieron guardar las preferencias de avisos.', error);
+    }
+  }, [alertPreferences.key, alertSettings, alertStorageKey]);
+
+  useEffect(() => {
+    const turnKey = activeLiveTurn?.id
+      ? `${liveTable?.round || 0}:${activeLiveTurn.id}`
+      : null;
+    if (lastActiveTurnId.current === undefined) {
+      lastActiveTurnId.current = turnKey;
+      return;
+    }
+    if (lastActiveTurnId.current !== turnKey && activeCharacterTurn && alertSettings.turnAlerts) {
+      toast(`Es tu turno, ${selectedCharacter?.name || 'aventurero'}.`, 'gold');
+      if (alertSettings.haptics && typeof navigator.vibrate === 'function') navigator.vibrate(35);
+    }
+    lastActiveTurnId.current = turnKey;
+  }, [
+    activeCharacterTurn,
+    activeLiveTurn?.id,
+    alertSettings.haptics,
+    alertSettings.turnAlerts,
+    liveTable?.round,
+    selectedCharacter?.name,
+    toast,
+  ]);
 
   useEffect(() => {
     if (isCloudSync && syncStatus === 'syncing') return;
@@ -162,50 +222,143 @@ export default function TablePage() {
     if (previewMode) return;
     const text = journalDraft.trim();
     if (!text) return;
-    updateSharedValue(
-      updateCampaignState,
-      'sharedJournal',
-      (entries) => [{
+    updateCampaignState((current) => ({
+      sharedJournal: [{
         id: crypto.randomUUID(),
         session: recap.sessionTitle || 'Actual',
         tag: journalTag,
         text,
         author: selectedCharacter?.name || 'Party',
         createdAt: new Date().toISOString(),
-      }, ...(Array.isArray(entries) ? entries : [])],
-      [],
-    );
+      }, ...(Array.isArray(current.sharedJournal) ? current.sharedJournal : [])],
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: selectedCharacter?.name || 'Party',
+        action: 'añadió una nota al diario compartido',
+      }),
+    }));
     setJournalDraft('');
   };
 
   const vote = (optionId) => {
     if (previewMode || !selectedCharacter || !poll) return;
+    const previousOptionId = poll.votes[selectedCharacter.id];
     updateCampaignState((current) => ({
       playerPoll: recordPlayerVote(current.playerPoll, selectedCharacter.id, optionId),
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: selectedCharacter.name,
+        action: 'votó en la decisión del grupo',
+      }),
     }));
+    toast('Voto guardado.', 'gold', {
+      label: 'Deshacer',
+      onClick: () => updateCampaignState((current) => {
+        const currentPoll = normalizePlayerPoll(current.playerPoll);
+        if (!currentPoll) return {};
+        const votes = { ...currentPoll.votes };
+        if (previousOptionId) votes[selectedCharacter.id] = previousOptionId;
+        else delete votes[selectedCharacter.id];
+        return {
+          playerPoll: { ...currentPoll, votes },
+          campaignActivity: appendCampaignActivity(current.campaignActivity, {
+            actor: selectedCharacter.name,
+            action: 'deshizo su voto',
+          }),
+        };
+      }),
+    });
   };
 
   const updateSharedNotes = (notes) =>
     !previewMode && updateCampaignState({ sharedNotes: notes });
 
+  const updateSessionReadiness = (patch) => {
+    if (previewMode || !selectedCharacter) return;
+    updateCampaignState((current) => ({
+      sessionReadiness: {
+        ...(current.sessionReadiness || {}),
+        [selectedCharacter.id]: {
+          ...(current.sessionReadiness?.[selectedCharacter.id] || {}),
+          ...patch,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: selectedCharacter.name,
+        action: 'actualizó su preparación para la sesión',
+      }),
+    }));
+  };
+
+  const reportQuestProgress = (questId) => {
+    if (previewMode || !selectedCharacter) return;
+    const quest = playerQuests.find((item) => item.id === questId);
+    const hadReported = Boolean(quest?.progressByCharacter?.[selectedCharacter.id]);
+    updateCampaignState((current) => ({
+      playerInfo: {
+        ...(current.playerInfo || {}),
+        playerQuests: toggleCharacterQuestProgress(
+          current.playerInfo?.playerQuests,
+          questId,
+          selectedCharacter.id,
+        ),
+      },
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: selectedCharacter.name,
+        action: hadReported ? 'retiró un avance de misión' : 'reportó un avance de misión',
+      }),
+    }));
+    toast(hadReported ? 'Avance retirado.' : 'Avance reportado.', 'gold', {
+      label: 'Deshacer',
+      onClick: () => updateCampaignState((current) => ({
+        playerInfo: {
+          ...(current.playerInfo || {}),
+          playerQuests: toggleCharacterQuestProgress(
+            current.playerInfo?.playerQuests,
+            questId,
+            selectedCharacter.id,
+          ),
+        },
+      })),
+    });
+  };
+
+  const toggleInterest = (offerId) => {
+    if (previewMode || !selectedCharacter) return;
+    const offer = lootOffers.find((item) => item.id === offerId);
+    const wasInterested = Boolean(offer?.interestedCharacterIds?.includes(selectedCharacter.id));
+    updateCampaignState((current) => ({
+      lootOffers: toggleLootInterest(current.lootOffers, offerId, selectedCharacter.id),
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: selectedCharacter.name,
+        action: wasInterested ? 'retiró su interés en un objeto' : 'marcó interés en un objeto',
+      }),
+    }));
+    toast(wasInterested ? 'Interés retirado.' : 'Interés guardado.', 'gold', {
+      label: 'Deshacer',
+      onClick: () => updateCampaignState((current) => ({
+        lootOffers: toggleLootInterest(current.lootOffers, offerId, selectedCharacter.id),
+      })),
+    });
+  };
+
   const objectiveLines = Array.isArray(board.objectives) ? board.objectives : [];
   const clueLines = Array.isArray(board.clues) ? board.clues : [];
-  const activeCharacterTurn =
-    activeLiveTurn?.kind === 'hero' && activeLiveTurn.characterId === selectedCharacter?.id;
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="mx-auto flex max-w-[1000px] items-center justify-between gap-sm px-md py-sm sm:px-lg">
           <div className="min-w-0">
-            <p className="text-label-sm text-text-muted">Mesa compartida</p>
+            <p className="text-label-sm text-text-muted">
+              {projectorMode ? 'Proyector de mesa' : 'Mesa compartida'}
+            </p>
             <h1 className="epic-heading truncate text-title-lg text-accent-gold">
               {activeCampaign?.name || 'Campaña'}
             </h1>
-            <p className="text-label-sm text-text-muted sm:hidden">{syncLabel}</p>
+            {!projectorMode && <p className="text-label-sm text-text-muted sm:hidden">{syncLabel}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-xs">
-            <span className={`hidden rounded-full px-sm py-xs text-label-sm sm:inline ${
+            {!projectorMode && <span className={`hidden rounded-full px-sm py-xs text-label-sm sm:inline ${
               isCloudSync && syncStatus === 'synced'
                 ? 'bg-semantic-hp/15 text-semantic-hp'
                 : syncStatus === 'error'
@@ -213,8 +366,17 @@ export default function TablePage() {
                   : 'bg-surface-2 text-text-secondary'
             }`}>
               {syncLabel}
-            </span>
-            {previewMode ? (
+            </span>}
+            {projectorMode ? (
+              <button
+                type="button"
+                onClick={() => navigate('/mesa')}
+                className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 px-sm text-label-sm text-text-primary"
+              >
+                <Icon name="close" size={16} />
+                Salir
+              </button>
+            ) : previewMode ? (
               <button
                 type="button"
                 onClick={() => navigate('/dm')}
@@ -237,7 +399,54 @@ export default function TablePage() {
         </div>
       </header>
 
-      <main className="mx-auto flex max-w-[1000px] flex-col gap-md px-md py-md pb-24 sm:px-lg sm:py-lg">
+      <main className={`mx-auto flex ${projectorMode ? 'max-w-[1400px]' : 'max-w-[1000px]'} flex-col gap-md px-md py-md pb-24 sm:px-lg sm:py-lg`}>
+        {projectorMode ? (
+          <section className="flex min-h-[calc(100vh-7rem)] flex-col justify-center gap-lg rounded-xl border border-accent-gold/35 bg-surface-1 p-lg text-center sm:p-2xl">
+            <div>
+              <p className="text-label-sm font-semibold uppercase tracking-[0.2em] text-accent-gold">
+                {activeCampaign?.name || 'Campaña'}
+              </p>
+              <h2 className="mt-sm epic-heading text-3xl text-text-primary sm:text-5xl">
+                {board.sceneTitle || 'La aventura continúa'}
+              </h2>
+              {board.sceneText && (
+                <p className="mx-auto mt-md max-w-3xl whitespace-pre-wrap text-body-md text-text-secondary sm:text-title-md">
+                  {board.sceneText}
+                </p>
+              )}
+            </div>
+            {activeLiveTurn && (
+              <div className="mx-auto w-full max-w-2xl rounded-lg border border-semantic-magic/35 bg-surface-2 p-md">
+                <p className="text-label-sm uppercase tracking-wide text-semantic-magic">
+                  Combate · Ronda {liveTable.round}
+                </p>
+                <p className="mt-xs epic-heading text-title-lg text-text-primary">
+                  {activeLiveTurn.name}
+                </p>
+                <p className="mt-xs text-label-sm text-text-secondary">
+                  {liveTurns.slice(0, 3).map((turn) => turn.name).join(' · ')}
+                </p>
+              </div>
+            )}
+            {(objectiveLines.length > 0 || clueLines.length > 0) && (
+              <div className="mx-auto grid w-full max-w-3xl grid-cols-1 gap-sm text-left sm:grid-cols-2">
+                {objectiveLines.slice(0, 2).map((objective, index) => (
+                  <p key={`objective-${index}`} className="rounded bg-surface-2 p-sm text-body-sm text-text-primary">
+                    <span className="block text-label-sm text-accent-gold">Objetivo</span>
+                    {objective}
+                  </p>
+                ))}
+                {clueLines.slice(0, 2).map((clue, index) => (
+                  <p key={`clue-${index}`} className="rounded bg-surface-2 p-sm text-body-sm text-text-primary">
+                    <span className="block text-label-sm text-semantic-magic">Pista</span>
+                    {clue}
+                  </p>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          <>
         {previewMode && (
           <aside className="rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 p-md">
             <p className="flex items-center gap-xs text-label-lg font-semibold text-semantic-magic">
@@ -263,6 +472,108 @@ export default function TablePage() {
               ))}
             </select>
           </label>
+        )}
+
+        {selectedCharacter && !previewMode && (
+          <details className="group rounded-lg border-subtle bg-surface-1 px-md">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm text-label-sm font-semibold text-text-secondary">
+              <span className="flex items-center gap-xs">
+                <Icon name="notifications" size={16} className="text-accent-gold" />
+                Avisos de turno
+              </span>
+              <Icon name="expand_more" size={16} className="transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="pb-sm">
+              <label className="flex min-h-11 items-center gap-sm text-body-sm text-text-primary">
+                <input
+                  type="checkbox"
+                  checked={Boolean(alertSettings.turnAlerts)}
+                  onChange={(event) => setAlertPreferences({
+                    key: alertStorageKey,
+                    value: { ...alertSettings, turnAlerts: event.target.checked },
+                  })}
+                />
+                Avisarme cuando empiece mi turno
+              </label>
+              <label className="flex min-h-11 items-center gap-sm text-body-sm text-text-primary">
+                <input
+                  type="checkbox"
+                  checked={Boolean(alertSettings.haptics)}
+                  onChange={(event) => setAlertPreferences({
+                    key: alertStorageKey,
+                    value: { ...alertSettings, haptics: event.target.checked },
+                  })}
+                />
+                Vibrar al avisar (si el dispositivo lo permite)
+              </label>
+              <p className="text-label-sm text-text-muted">El sonido sigue la preferencia global de audio.</p>
+            </div>
+          </details>
+        )}
+
+        {(recap.objective || board.sceneTitle || recentActivity.length > 0) && (
+          <section className="rounded-lg border border-accent-gold/25 bg-surface-1 p-md">
+            <div className="flex items-center gap-xs">
+              <Icon name="explore" size={18} className="text-accent-gold" />
+              <h2 className="epic-heading text-title-sm text-accent-gold">Situación de la mesa</h2>
+            </div>
+            {(board.sceneTitle || recap.objective) && (
+              <p className="mt-xs text-body-sm text-text-primary">
+                <strong>{board.sceneTitle || 'Objetivo actual'}:</strong> {recap.objective || board.sceneText}
+              </p>
+            )}
+            {recentActivity.length > 0 && (
+              <details className="group mt-xs">
+                <summary className="flex min-h-11 cursor-pointer items-center justify-between text-label-sm text-text-secondary">
+                  <span>Cambios recientes · {recentActivity.length}</span>
+                  <Icon name="expand_more" size={16} className="transition-transform group-open:rotate-180" />
+                </summary>
+                <ul className="flex flex-col gap-xs pb-xs">
+                  {recentActivity.map((entry) => (
+                    <li key={entry.id} className="rounded bg-surface-2 px-sm py-xs text-label-sm text-text-secondary">
+                      <strong className="text-text-primary">{entry.actor}</strong> {entry.action}
+                      {Number.isFinite(Date.parse(entry.createdAt)) && (
+                        <time className="ml-xs text-text-muted" dateTime={entry.createdAt}>
+                          {new Date(entry.createdAt).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
+                        </time>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+        )}
+
+        {selectedCharacter && (
+          <section className="rounded-lg border border-accent-gold/35 bg-surface-1 p-md">
+            <div className="flex flex-col gap-xs">
+              <h2 className="epic-heading text-title-md text-accent-gold">¿Listo para la sesión?</h2>
+              <p className="text-body-sm text-text-secondary">
+                Confirma que tu ficha y tus recursos están al día. Si necesitas ayuda, avisa al DM aquí.
+              </p>
+            </div>
+            <div className="mt-sm grid grid-cols-1 gap-xs sm:grid-cols-3">
+              {[
+                ['sheetReady', 'Ficha revisada'],
+                ['resourcesReady', 'Recursos revisados'],
+                ['needsHelp', 'Necesito ayuda'],
+              ].map(([key, label]) => (
+                <label key={key} className="flex min-h-11 items-center gap-sm rounded bg-surface-2 px-sm text-body-sm text-text-primary">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedReadiness[key])}
+                    onChange={(event) => updateSessionReadiness({ [key]: event.target.checked })}
+                    disabled={previewMode}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            {previewMode && (
+              <p className="mt-xs text-label-sm text-text-muted">La vista previa no permite enviar confirmaciones.</p>
+            )}
+          </section>
         )}
 
         {activeLiveTurn ? (
@@ -309,6 +620,15 @@ export default function TablePage() {
                   <p className="truncate text-body-sm font-semibold text-text-primary">{turn.name}</p>
                   {turn.initiative !== null && (
                     <p className="text-label-sm text-text-secondary">Iniciativa {turn.initiative}</p>
+                  )}
+                  {turn.kind === 'hero' && turn.effects?.length > 0 && (
+                    <ul className="mt-xs flex flex-col gap-1">
+                      {turn.effects.map((effect) => (
+                        <li key={effect.id} className="text-label-sm text-semantic-magic">
+                          {effect.name}{Number.isFinite(effect.remainingTurns) ? ` · ${effect.remainingTurns} turnos` : ''}
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
               ))}
@@ -416,6 +736,130 @@ export default function TablePage() {
             {recap.rewards && (
               <p className="mt-sm text-label-sm text-accent-gold">Recompensas: {recap.rewards}</p>
             )}
+          </section>
+        )}
+
+        {publishedRecaps.length > 0 && (
+          <details className="group rounded-lg border-subtle bg-surface-1 p-md">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
+              <span className="flex items-center gap-xs">
+                <Icon name="history_edu" size={18} className="text-semantic-magic" />
+                <span className="epic-heading text-title-md text-text-primary">Resúmenes anteriores</span>
+                <span className="text-label-sm text-text-muted">{publishedRecaps.length}</span>
+              </span>
+              <Icon name="expand_more" size={18} className="text-text-secondary transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="mt-sm flex flex-col gap-xs">
+              {publishedRecaps.map((archive) => (
+                <article key={archive.id} className="rounded bg-surface-2 p-sm">
+                  <h3 className="text-body-sm font-semibold text-text-primary">{archive.title}</h3>
+                  <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-secondary">{archive.summary}</p>
+                  {archive.rewards && <p className="mt-xs text-label-sm text-accent-gold">Recompensas: {archive.rewards}</p>}
+                </article>
+              ))}
+            </div>
+          </details>
+        )}
+
+        {playerQuests.length > 0 && (
+          <section className="rounded-lg border-subtle bg-surface-1 p-md">
+            <h2 className="epic-heading text-title-md text-accent-gold">Misiones de la party</h2>
+            <div className="mt-sm flex flex-col gap-xs">
+              {playerQuests.map((quest) => {
+                const assignedToCharacter = !quest.characterIds?.length ||
+                  quest.characterIds.includes(selectedCharacter?.id);
+                const reportedProgress = Boolean(quest.progressByCharacter?.[selectedCharacter?.id]);
+                return (
+                  <article key={quest.id} className="flex flex-col gap-xs rounded bg-surface-2 p-sm sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <h3 className="text-body-sm font-semibold text-text-primary">{quest.title}</h3>
+                      <p className="text-label-sm text-text-secondary">
+                        {quest.status}{assignedToCharacter ? ' · Para ti' : ' · Para otro personaje'}
+                      </p>
+                    </div>
+                    {quest.status === 'Activa' && assignedToCharacter && (
+                      <button
+                        type="button"
+                        onClick={() => reportQuestProgress(quest.id)}
+                        disabled={previewMode || !selectedCharacter}
+                        aria-pressed={reportedProgress}
+                        className={`min-h-11 rounded px-md text-label-sm font-semibold ${
+                          reportedProgress ? 'bg-semantic-hp/15 text-semantic-hp' : 'bg-surface-1 text-accent-gold'
+                        } disabled:opacity-50`}
+                      >
+                        {reportedProgress ? 'Avance reportado' : 'Reportar avance'}
+                      </button>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {playerNpcs.length > 0 && (
+          <section className="rounded-lg border-subtle bg-surface-1 p-md">
+            <h2 className="epic-heading text-title-md text-semantic-magic">Personas conocidas</h2>
+            <div className="mt-sm grid grid-cols-1 gap-xs sm:grid-cols-2">
+              {playerNpcs.map((npc) => (
+                <article key={npc.id} className="rounded bg-surface-2 p-sm">
+                  <h3 className="text-body-sm font-semibold text-text-primary">{npc.name}</h3>
+                  {npc.description && <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-secondary">{npc.description}</p>}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {(campaignDecisions.length > 0 || worldConsequences.length > 0) && (
+          <section className="grid grid-cols-1 gap-md sm:grid-cols-2">
+            {campaignDecisions.length > 0 && (
+              <div className="rounded-lg border-subtle bg-surface-1 p-md">
+                <h2 className="text-label-lg font-semibold text-semantic-magic">Decisiones de la party</h2>
+                <ul className="mt-sm flex flex-col gap-xs">
+                  {campaignDecisions.slice(0, 5).map((decision) => (
+                    <li key={decision.id} className="rounded bg-surface-2 p-sm text-body-sm text-text-primary">{decision.text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {worldConsequences.length > 0 && (
+              <div className="rounded-lg border-subtle bg-surface-1 p-md">
+                <h2 className="text-label-lg font-semibold text-accent-gold">Cambios en el mundo</h2>
+                <ul className="mt-sm flex flex-col gap-xs">
+                  {worldConsequences.slice(0, 5).map((consequence) => (
+                    <li key={consequence.id} className="rounded bg-surface-2 p-sm text-body-sm text-text-primary">{consequence.text}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+        )}
+
+        {lootOffers.some((offer) => offer.status !== 'assigned') && (
+          <section className="rounded-lg border-subtle bg-surface-1 p-md">
+            <h2 className="epic-heading text-title-md text-accent-gold">Botín disponible</h2>
+            <p className="mt-xs text-body-sm text-text-secondary">Marca qué objetos te interesan para que el DM pueda repartirlos.</p>
+            <div className="mt-sm flex flex-col gap-xs">
+              {lootOffers.filter((offer) => offer.status !== 'assigned').map((offer) => {
+                const interested = Boolean(selectedCharacter && offer.interestedCharacterIds?.includes(selectedCharacter.id));
+                return (
+                  <button
+                    key={offer.id}
+                    type="button"
+                    onClick={() => toggleInterest(offer.id)}
+                    disabled={previewMode || !selectedCharacter}
+                    aria-pressed={interested}
+                    className={`flex min-h-11 items-center justify-between gap-sm rounded px-sm text-left text-body-sm ${
+                      interested ? 'bg-accent-gold/15 text-accent-gold' : 'bg-surface-2 text-text-primary'
+                    } disabled:opacity-50`}
+                  >
+                    <span>{offer.name}</span>
+                    <span className="text-label-sm">{interested ? 'Me interesa' : `${offer.interestedCharacterIds?.length || 0} interesados`}</span>
+                  </button>
+                );
+              })}
+            </div>
           </section>
         )}
 
@@ -616,7 +1060,12 @@ export default function TablePage() {
             />
           </label>
         </details>
+          </>
+        )}
       </main>
+      {!previewMode && !projectorMode && (
+        <PlayerMobileNav characterId={selectedCharacter?.id} activePage="table" />
+      )}
     </div>
   );
 }

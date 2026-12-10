@@ -6,6 +6,7 @@ export function createLiveTableSnapshot({
   showInitiative = true,
   showHealth = true,
   showConditions = true,
+  showHeroEffects = false,
 }) {
   if (!Array.isArray(entries) || !activeId) return null;
   const activeIndex = entries.findIndex((entry) => entry.id === activeId);
@@ -23,6 +24,17 @@ export function createLiveTableSnapshot({
     name: entry.kind === 'hero' ? nameOf(entry) : enemyLabels.get(entry.id),
     initiative: showInitiative ? Number(entry.init) || 0 : null,
     active: entry.id === activeId,
+    effects: entry.kind === 'hero' && showHeroEffects && Array.isArray(entry.effects)
+      ? entry.effects
+        .filter((effect) => effect && typeof effect.name === 'string')
+        .map((effect) => ({
+          id: effect.id,
+          name: effect.name,
+          remainingTurns: Number.isFinite(Number(effect.remainingTurns))
+            ? Number(effect.remainingTurns)
+            : null,
+        }))
+      : [],
   });
   const turns = Array.from({ length: Math.min(entries.length, 3) }, (_, offset) =>
     publicEntry(entries[(activeIndex + offset) % entries.length]),
@@ -38,6 +50,7 @@ export function createLiveTableSnapshot({
     showInitiative,
     showHealth,
     showConditions,
+    showHeroEffects,
     updatedAt: new Date().toISOString(),
   };
 }

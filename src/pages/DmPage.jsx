@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import RulesModal from '../components/RulesModal';
 import DmToolsPanel from '../components/DmToolsPanel';
@@ -8,6 +8,9 @@ import { useGame } from '../context/GameContext';
 import { CAMPAIGN_MODULES } from '../data/dndData';
 import { countPlayerPollVotes, normalizePlayerPoll, revealPendingClue } from '../utils/sessionBoard';
 import { buildSessionArchiveDraft } from '../utils/sessionWrapUp';
+import { buildSessionContinuityNotices } from '../utils/sessionContinuity';
+import { appendCampaignActivity, assignLootOffer } from '../utils/campaignInteractions';
+import { splitDmTopics } from '../utils/dmTopicState';
 import {
   hpPct,
   hpTextClass,
@@ -40,11 +43,17 @@ const DEFAULT_TOPICS = {
     nextLead: '',
     knownNames: '',
   },
+  playerQuests: [],
+  playerNpcs: [],
+  publishedRecaps: [],
+  campaignDecisions: [],
+  worldConsequences: [],
   playerBoard: {
     objectives: [],
     clues: [],
     sceneTitle: '',
     sceneText: '',
+    sceneId: '',
   },
   session: {
     objectives: [],
@@ -64,6 +73,11 @@ const normalizeTopics = (parsed) => ({
   session: { ...DEFAULT_TOPICS.session, ...(parsed?.session || {}) },
   sessionPrep: { ...DEFAULT_TOPICS.sessionPrep, ...(parsed?.sessionPrep || {}) },
   playerRecap: { ...DEFAULT_TOPICS.playerRecap, ...(parsed?.playerRecap || {}) },
+  playerQuests: Array.isArray(parsed?.playerQuests) ? parsed.playerQuests : [],
+  playerNpcs: Array.isArray(parsed?.playerNpcs) ? parsed.playerNpcs : [],
+  publishedRecaps: Array.isArray(parsed?.publishedRecaps) ? parsed.publishedRecaps : [],
+  campaignDecisions: Array.isArray(parsed?.campaignDecisions) ? parsed.campaignDecisions : [],
+  worldConsequences: Array.isArray(parsed?.worldConsequences) ? parsed.worldConsequences : [],
   playerBoard: {
     ...DEFAULT_TOPICS.playerBoard,
     ...(parsed?.playerBoard || {}),
@@ -86,6 +100,8 @@ const loadTopics = (key) => {
 
 export default function DmPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedTool = searchParams.get('tool');
   const {
     characters,
     updateCharacter,
@@ -122,9 +138,11 @@ export default function DmPage() {
     const next = normalizeTopics(typeof updater === 'function' ? updater(previous) : updater);
     setTopicsByCampaign((current) => ({ ...current, [topicsKey]: next }));
     if (!isCloudSync || syncStatus !== 'syncing') {
-      const { attendance, playerRecap, playerBoard, ...privateTopicState } = next;
-      updatePrivateCampaignState({ dmTopics: privateTopicState });
-      updateCampaignState({ playerInfo: { attendance, playerRecap, playerBoard } });
+      const { privateTopics, publicTopics } = splitDmTopics(next);
+      updatePrivateCampaignState({ dmTopics: privateTopics });
+      updateCampaignState((current) => ({
+        playerInfo: { ...(current.playerInfo || {}), ...publicTopics },
+      }));
     }
   }, [
     campaignState.playerInfo,
@@ -153,6 +171,14 @@ export default function DmPage() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesQuery, setRulesQuery] = useState('');
 
+  useEffect(() => {
+    if (!requestedTool) return;
+    const timer = window.setTimeout(() => {
+      document.getElementById('dm-tools')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [requestedTool]);
+
   const avgPartyLevel = characters.length
     ? Math.max(1, Math.round(characters.reduce((s, c) => s + c.level, 0) / characters.length))
     : 1;
@@ -164,6 +190,7 @@ export default function DmPage() {
   const sessionPrep = { ...DEFAULT_TOPICS.sessionPrep, ...(topics.sessionPrep || {}) };
   const activePoll = normalizePlayerPoll(campaignState.playerPoll);
   const pollCounts = countPlayerPollVotes(activePoll);
+  const lootOffers = Array.isArray(campaignState.lootOffers) ? campaignState.lootOffers : [];
   const needsAttention = characters
     .filter((character) => topics.attendance[character.id] !== false)
     .map((character) => {
@@ -177,6 +204,18 @@ export default function DmPage() {
     })
     .filter(({ reasons }) => reasons.length > 0)
     .sort((a, b) => hpPct(a.character) - hpPct(b.character));
+  const sessionParticipants = characters.filter(
+    (character) => topics.attendance[character.id] !== false,
+  );
+  const readinessByCharacter = campaignState.sessionReadiness || {};
+  const readyCharacterCount = sessionParticipants.filter((character) => {
+    const readiness = readinessByCharacter[character.id] || {};
+    return readiness.sheetReady && readiness.resourcesReady && !readiness.needsHelp;
+  }).length;
+  const helpRequestedCharacters = sessionParticipants.filter(
+    (character) => readinessByCharacter[character.id]?.needsHelp,
+  );
+  const continuityNotices = buildSessionContinuityNotices(topics);
 
   const loadCampaignModule = (mod) => {
     setTopics((current) => ({
@@ -188,9 +227,24 @@ export default function DmPage() {
     toast(`Campaña cargada: ${mod.name} (Nv. ${mod.minLevel}–${mod.maxLevel})`, 'heal');
   };
 
-  const [questForm, setQuestForm] = useState({ title: '', status: 'Activa' });
-  const [npcForm, setNpcForm] = useState({ name: '', role: '', attitude: 'Neutral', voice: '', motivation: '' });
+  const [questForm, setQuestForm] = useState({
+    title: '',
+    status: 'Activa',
+    characterIds: [],
+    publish: false,
+  });
+  const [npcForm, setNpcForm] = useState({
+    name: '',
+    role: '',
+    attitude: 'Neutral',
+    voice: '',
+    motivation: '',
+    publicDescription: '',
+  });
   const [placeForm, setPlaceForm] = useState({ name: '', secret: '' });
+  const [lootOfferDraft, setLootOfferDraft] = useState('');
+  const [decisionDraft, setDecisionDraft] = useState('');
+  const [worldConsequenceDraft, setWorldConsequenceDraft] = useState('');
 
   useEffect(() => {
     try {
@@ -203,9 +257,11 @@ export default function DmPage() {
   useEffect(() => {
     if (isCloudSync && syncStatus === 'syncing') return;
     if (!privateCampaignState.dmTopics || Object.keys(privateCampaignState.dmTopics).length === 0) {
-      const { attendance, playerRecap, playerBoard, ...privateTopicState } = topics;
-      updatePrivateCampaignState({ dmTopics: privateTopicState });
-      updateCampaignState({ playerInfo: { attendance, playerRecap, playerBoard } });
+      const { privateTopics, publicTopics } = splitDmTopics(topics);
+      updatePrivateCampaignState({ dmTopics: privateTopics });
+      updateCampaignState((current) => ({
+        playerInfo: { ...(current.playerInfo || {}), ...publicTopics },
+      }));
     }
   }, [
     isCloudSync,
@@ -225,23 +281,43 @@ export default function DmPage() {
     e.preventDefault();
     const title = questForm.title.trim();
     if (!title) return;
+    const quest = {
+      id: crypto.randomUUID(),
+      title,
+      status: questForm.status,
+      characterIds: questForm.characterIds,
+      progressByCharacter: {},
+    };
     setTopics((t) => ({
       ...t,
-      quests: [{ id: crypto.randomUUID(), title, status: questForm.status }, ...t.quests],
+      quests: [quest, ...t.quests],
+      playerQuests: questForm.publish
+        ? [quest, ...t.playerQuests]
+        : t.playerQuests,
     }));
-    setQuestForm({ title: '', status: 'Activa' });
+    setQuestForm({ title: '', status: 'Activa', characterIds: [], publish: false });
     toast(`Trama añadida: ${title}`, 'gold');
   };
 
   const cycleQuestStatus = (id) => {
     const order = ['Activa', 'Completada', 'Fallida'];
-    setTopics((t) => ({
-      ...t,
-      quests: t.quests.map((q) =>
-        q.id === id ? { ...q, status: order[(order.indexOf(q.status) + 1) % order.length] } : q,
-      ),
-    }));
+    setTopics((current) => {
+      const quest = current.quests.find((item) => item.id === id);
+      if (!quest) return current;
+      const status = order[(Math.max(0, order.indexOf(quest.status)) + 1) % order.length];
+      return {
+        ...current,
+        quests: current.quests.map((item) => item.id === id ? { ...item, status } : item),
+        playerQuests: current.playerQuests.map((item) => item.id === id ? { ...item, status } : item),
+      };
+    });
   };
+
+  const deleteQuest = (id) => setTopics((current) => ({
+    ...current,
+    quests: current.quests.filter((item) => item.id !== id),
+    playerQuests: current.playerQuests.filter((item) => item.id !== id),
+  }));
 
   const addNpc = (e) => {
     e.preventDefault();
@@ -257,12 +333,130 @@ export default function DmPage() {
           attitude: npcForm.attitude,
           voice: npcForm.voice.trim(),
           motivation: npcForm.motivation.trim(),
+          publicDescription: npcForm.publicDescription.trim(),
         },
         ...t.npcs,
       ],
     }));
-    setNpcForm({ name: '', role: '', attitude: 'Neutral', voice: '', motivation: '' });
+    setNpcForm({
+      name: '',
+      role: '',
+      attitude: 'Neutral',
+      voice: '',
+      motivation: '',
+      publicDescription: '',
+    });
     toast(`PNJ añadido: ${name}`, 'gold');
+  };
+
+  const publishNpcCard = (npc) => {
+    const publicNpc = {
+      id: npc.id,
+      name: npc.name,
+      description: npc.publicDescription || '',
+      updatedAt: new Date().toISOString(),
+    };
+    setTopics((current) => ({
+      ...current,
+      playerNpcs: [
+        publicNpc,
+        ...current.playerNpcs.filter((item) => item.id !== npc.id),
+      ],
+    }));
+    toast(`Tarjeta pública de ${npc.name} actualizada`, 'heal');
+  };
+
+  const deleteNpc = (id) => setTopics((current) => ({
+    ...current,
+    npcs: current.npcs.filter((npc) => npc.id !== id),
+    playerNpcs: current.playerNpcs.filter((npc) => npc.id !== id),
+  }));
+
+  const addLootOffer = (event) => {
+    event.preventDefault();
+    const name = lootOfferDraft.trim();
+    if (!name) return;
+    updateCampaignState((current) => ({
+      lootOffers: [{
+        id: crypto.randomUUID(),
+        name,
+        status: 'open',
+        interestedCharacterIds: [],
+        createdAt: new Date().toISOString(),
+      }, ...(Array.isArray(current.lootOffers) ? current.lootOffers : [])],
+    }));
+    setLootOfferDraft('');
+    toast('Objeto abierto para que la party indique interés', 'gold');
+  };
+
+  const assignLootOfferToCharacter = (offerId, characterId) => {
+    const offers = Array.isArray(campaignState.lootOffers) ? campaignState.lootOffers : [];
+    const offer = offers.find((item) => item.id === offerId);
+    const recipient = characters.find((character) => character.id === characterId);
+    if (!offer || offer.status === 'assigned' || !recipient) return;
+    updateCharacter(recipient.id, (character) => ({
+      ...character,
+      inventory: [...(Array.isArray(character.inventory) ? character.inventory : []), {
+        name: offer.name,
+        weight: 0,
+        quantity: 1,
+      }],
+    }));
+    updateCampaignState((current) => ({
+      lootOffers: assignLootOffer(current.lootOffers, offerId, characterId),
+    }));
+    toast(`${offer.name} entregado a ${recipient.name}`, 'heal');
+  };
+
+  const addCampaignDecision = (event) => {
+    event.preventDefault();
+    const text = decisionDraft.trim();
+    if (!text) return;
+    setTopics((current) => ({
+      ...current,
+      campaignDecisions: [{
+        id: crypto.randomUUID(),
+        text,
+        createdAt: new Date().toISOString(),
+      }, ...current.campaignDecisions].slice(0, 40),
+    }));
+    setDecisionDraft('');
+    toast('Decisión añadida a la crónica de la party', 'heal');
+  };
+
+  const closePlayerPoll = () => {
+    if (!activePoll) return;
+    const highestVoteCount = Math.max(...activePoll.options.map((option) => pollCounts[option.id] || 0));
+    if (highestVoteCount > 0) {
+      const winners = activePoll.options
+        .filter((option) => (pollCounts[option.id] || 0) === highestVoteCount)
+        .map((option) => option.label);
+      setTopics((current) => ({
+        ...current,
+        campaignDecisions: [{
+          id: crypto.randomUUID(),
+          text: `${activePoll.question} — ${winners.join(' / ')}`,
+          createdAt: new Date().toISOString(),
+        }, ...current.campaignDecisions].slice(0, 40),
+      }));
+    }
+    updateCampaignState({ playerPoll: null });
+  };
+
+  const addWorldConsequence = (event) => {
+    event.preventDefault();
+    const text = worldConsequenceDraft.trim();
+    if (!text) return;
+    setTopics((current) => ({
+      ...current,
+      worldConsequences: [{
+        id: crypto.randomUUID(),
+        text,
+        createdAt: new Date().toISOString(),
+      }, ...current.worldConsequences].slice(0, 40),
+    }));
+    setWorldConsequenceDraft('');
+    toast('Cambio del mundo publicado para la party', 'heal');
   };
 
   const archiveSession = (event) => {
@@ -333,7 +527,35 @@ export default function DmPage() {
       playerBoard: { ...DEFAULT_TOPICS.playerBoard, ...(current.playerBoard || {}), ...patch },
     }));
 
+  const publishScene = (scene) => {
+    updatePlayerBoard({
+      sceneTitle: scene.title,
+      sceneText: scene.description,
+      sceneId: scene.id,
+    });
+    updateCampaignState((current) => ({
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: 'DM',
+        action: `publicó la escena «${scene.title}»`,
+      }),
+    }));
+  };
+
+  const clearPublishedScene = (scene) => {
+    const isCurrentScene = topics.playerBoard.sceneId === scene.id ||
+      (!topics.playerBoard.sceneId && topics.playerBoard.sceneTitle === scene.title);
+    if (!isCurrentScene) return;
+    updatePlayerBoard({ sceneTitle: '', sceneText: '', sceneId: '' });
+    updateCampaignState((current) => ({
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: 'DM',
+        action: `retiró la escena «${scene.title}»`,
+      }),
+    }));
+  };
+
   const revealSessionClue = (clueIndex) => {
+    let didReveal = false;
     setTopics((current) => {
       const revealed = revealPendingClue(
         current.session,
@@ -341,11 +563,22 @@ export default function DmPage() {
         clueIndex,
       );
       if (!revealed) return current;
+      didReveal = true;
       return {
         ...current,
         ...revealed,
       };
     });
+    if (!didReveal) {
+      toast('No hay una pista pendiente para revelar.', 'danger');
+      return;
+    }
+    updateCampaignState((current) => ({
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: 'DM',
+        action: 'reveló una pista al grupo',
+      }),
+    }));
     toast('Pista revelada en el tablero de jugadores', 'heal');
   };
 
@@ -361,25 +594,45 @@ export default function DmPage() {
       toast('Limita la votación a seis opciones para que sea fácil desde el móvil', 'danger');
       return;
     }
-    updateCampaignState({
-      playerPoll: {
+    const playerPoll = {
         id: crypto.randomUUID(),
         question,
         options: labels.map((label) => ({ id: crypto.randomUUID(), label })),
         votes: {},
         createdAt: new Date().toISOString(),
-      },
-    });
+      };
+    updateCampaignState((current) => ({
+      playerPoll,
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: 'DM',
+        action: 'publicó una votación para la party',
+      }),
+    }));
     setPollForm({ question: '', options: '' });
     toast('Votación publicada en la mesa del grupo', 'heal');
   };
 
   const publishArchiveToPlayers = (archive) => {
-    updatePlayerRecap({
-      summary: archive.summary,
+    const recap = {
+      id: archive.id,
       sessionTitle: archive.title,
+      summary: archive.summary,
       rewards: archive.rewards || '',
-    });
+      publishedAt: new Date().toISOString(),
+    };
+    setTopics((current) => ({
+      ...current,
+      playerRecap: {
+        ...current.playerRecap,
+        summary: recap.summary,
+        sessionTitle: recap.sessionTitle,
+        rewards: recap.rewards,
+      },
+      publishedRecaps: [
+        recap,
+        ...current.publishedRecaps.filter((item) => item.id !== recap.id),
+      ].slice(0, 24),
+    }));
     toast('Resumen de sesión publicado para la party', 'heal');
   };
 
@@ -537,6 +790,18 @@ export default function DmPage() {
             ) : (
               <p className="text-body-sm text-text-secondary">Sin PG críticos, agotamiento ni recursos agotados.</p>
             )}
+            <div className="rounded bg-surface-2 p-sm">
+              <p className="text-label-lg font-semibold text-text-primary">
+                {sessionParticipants.length
+                  ? `Preparación · ${readyCharacterCount}/${sessionParticipants.length} listos`
+                  : 'Preparación · sin personajes presentes'}
+              </p>
+              <p className="mt-xs text-label-sm text-text-secondary">
+                {helpRequestedCharacters.length
+                  ? `Piden ayuda: ${helpRequestedCharacters.map((character) => character.name).join(', ')}`
+                  : 'Los jugadores pueden confirmar su ficha y recursos desde la mesa.'}
+              </p>
+            </div>
             <div className="flex flex-wrap gap-xs">
               <button type="button" onClick={() => navigate('/')} className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-secondary hover:text-text-primary">Revisar personajes</button>
               <button type="button" onClick={() => navigate('/combate')} className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Abrir combate</button>
@@ -552,6 +817,29 @@ export default function DmPage() {
             <p className="text-label-sm text-text-muted">
               {(topics.session?.objectives || []).length} objetivos abiertos · {(topics.session?.clues || []).length} pistas pendientes
             </p>
+            <div className="rounded bg-surface-2 p-sm">
+              <p className="text-label-sm font-semibold text-text-primary">Cabos sueltos para revisar</p>
+              {continuityNotices.length ? (
+                <ul className="mt-xs flex flex-col gap-xs">
+                  {continuityNotices.map((notice) => (
+                    <li key={notice.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTab(notice.tab);
+                          document.getElementById('dm-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className="min-h-11 w-full rounded bg-surface-1 px-sm text-left text-label-sm text-accent-gold"
+                      >
+                        {notice.text}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-xs text-label-sm text-text-secondary">No hay pendientes registrados.</p>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => {
@@ -833,6 +1121,21 @@ export default function DmPage() {
                           ))}
                         </div>
                       )}
+                      {readinessByCharacter[hero.id] && (
+                        <p className={`text-label-sm ${
+                          readinessByCharacter[hero.id].needsHelp
+                            ? 'text-semantic-warning'
+                            : readinessByCharacter[hero.id].sheetReady && readinessByCharacter[hero.id].resourcesReady
+                              ? 'text-semantic-hp'
+                              : 'text-text-muted'
+                        }`}>
+                          {readinessByCharacter[hero.id].needsHelp
+                            ? 'Necesita ayuda antes de jugar'
+                            : readinessByCharacter[hero.id].sheetReady && readinessByCharacter[hero.id].resourcesReady
+                              ? 'Preparación confirmada'
+                              : 'Preparación incompleta'}
+                        </p>
+                      )}
                     </article>
                   );
                 })}
@@ -868,54 +1171,109 @@ export default function DmPage() {
 
             {tab === 'quests' && (
               <div className="flex flex-col gap-sm">
-                <form onSubmit={addQuest} className="flex items-center gap-xs">
+                <form onSubmit={addQuest} className="flex flex-col gap-xs">
                   <input
                     type="text"
                     value={questForm.title}
                     onChange={(e) => setQuestForm((f) => ({ ...f, title: e.target.value }))}
+                    aria-label="Nombre de la misión"
                     placeholder="Nueva misión o trama..."
-                    className="flex-1 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    className="min-h-11 w-full rounded bg-surface-2 px-sm text-body-sm text-text-primary"
                   />
+                  <details className="rounded bg-surface-2 px-sm">
+                    <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-sm text-label-sm text-text-secondary">
+                      Asignar a personajes
+                      <span>{questForm.characterIds.length ? `${questForm.characterIds.length} seleccionados` : 'Toda la party'}</span>
+                    </summary>
+                    <div className="grid grid-cols-1 gap-xs pb-sm sm:grid-cols-2">
+                      {characters.map((character) => (
+                        <label key={character.id} className="flex min-h-11 items-center gap-sm rounded bg-surface-1 px-sm text-body-sm text-text-primary">
+                          <input
+                            type="checkbox"
+                            checked={questForm.characterIds.includes(character.id)}
+                            onChange={(event) => setQuestForm((current) => ({
+                              ...current,
+                              characterIds: event.target.checked
+                                ? [...current.characterIds, character.id]
+                                : current.characterIds.filter((id) => id !== character.id),
+                            }))}
+                          />
+                          {character.name}
+                        </label>
+                      ))}
+                    </div>
+                  </details>
+                  <label className="flex min-h-11 items-center gap-sm text-body-sm text-text-secondary">
+                    <input
+                      type="checkbox"
+                      checked={questForm.publish}
+                      onChange={(event) => setQuestForm((current) => ({ ...current, publish: event.target.checked }))}
+                    />
+                    Compartir misión y progreso con la party
+                  </label>
                   <button
                     type="submit"
-                    className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold"
+                    className="min-h-11 w-full rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold"
                   >
-                    Añadir
+                    Añadir misión
                   </button>
                 </form>
                 <div className="flex flex-col gap-xs max-h-96 overflow-y-auto">
-                  {topics.quests.map((q) => (
-                    <div
-                      key={q.id}
-                      className="flex items-center justify-between gap-sm p-sm rounded bg-surface-2 border-subtle text-body-sm"
-                    >
-                      <span className="text-text-primary">{q.title}</span>
-                      <div className="flex items-center gap-xs shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => cycleQuestStatus(q.id)}
-                          className={`px-2 py-0.5 rounded-full text-label-sm font-semibold ${
-                            q.status === 'Completada'
-                              ? 'bg-semantic-hp/20 text-semantic-hp'
-                              : q.status === 'Fallida'
-                                ? 'bg-semantic-danger/20 text-semantic-danger'
-                                : 'bg-accent-gold/20 text-accent-gold'
-                          }`}
-                        >
-                          {q.status}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTopics((t) => ({ ...t, quests: t.quests.filter((x) => x.id !== q.id) }))
-                          }
-                          className="text-text-muted hover:text-semantic-danger"
-                        >
-                          ×
-                        </button>
+                  {topics.quests.map((q) => {
+                    const progressByCharacter =
+                      topics.playerQuests.find((item) => item.id === q.id)?.progressByCharacter ||
+                      q.progressByCharacter ||
+                      {};
+                    const progressNames = Object.entries(progressByCharacter)
+                      .filter(([, progressed]) => progressed)
+                      .map(([characterId]) => characters.find((character) => character.id === characterId)?.name)
+                      .filter(Boolean);
+                    return (
+                      <div
+                        key={q.id}
+                        className="flex flex-col gap-xs p-sm rounded bg-surface-2 border-subtle text-body-sm"
+                      >
+                      <div className="flex items-center justify-between gap-sm">
+                        <span className="min-w-0 text-text-primary">{q.title}</span>
+                        <div className="flex shrink-0 items-center gap-xs">
+                          <button
+                            type="button"
+                            onClick={() => cycleQuestStatus(q.id)}
+                            className={`min-h-11 rounded-full px-sm text-label-sm font-semibold ${
+                              q.status === 'Completada'
+                                ? 'bg-semantic-hp/20 text-semantic-hp'
+                                : q.status === 'Fallida'
+                                  ? 'bg-semantic-danger/20 text-semantic-danger'
+                                  : 'bg-accent-gold/20 text-accent-gold'
+                            }`}
+                          >
+                            {q.status}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteQuest(q.id)}
+                            aria-label={`Eliminar misión ${q.title}`}
+                            className="min-h-11 min-w-11 rounded text-text-muted hover:text-semantic-danger"
+                          >
+                            ×
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                      <p className="text-label-sm text-text-muted">
+                        {q.characterIds?.length
+                          ? `Asignada a: ${characters.filter((character) => q.characterIds.includes(character.id)).map((character) => character.name).join(', ')}`
+                          : 'Asignada a toda la party'}
+                        {' · '}
+                        {topics.playerQuests.some((item) => item.id === q.id) ? 'Visible para jugadores' : 'Privada'}
+                      </p>
+                      {progressNames.length > 0 && (
+                        <p className="text-label-sm text-semantic-hp">
+                          Avance reportado: {progressNames.join(', ')}
+                        </p>
+                      )}
+                      </div>
+                    );
+                  })}
                   {topics.quests.length === 0 && (
                     <p className="text-label-sm text-text-muted">Sin misiones registradas.</p>
                   )}
@@ -926,18 +1284,20 @@ export default function DmPage() {
             {tab === 'npcs' && (
               <div className="flex flex-col gap-sm">
                 <form onSubmit={addNpc} className="flex flex-col gap-xs">
-                  <div className="grid grid-cols-2 gap-xs">
+                  <div className="grid grid-cols-1 gap-xs sm:grid-cols-2">
                     <input
                       type="text"
                       value={npcForm.name}
                       onChange={(e) => setNpcForm((f) => ({ ...f, name: e.target.value }))}
+                      aria-label="Nombre del PNJ"
                       placeholder="Nombre del PNJ"
-                      className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                      className="min-h-11 rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary"
                     />
                     <select
                       value={npcForm.attitude}
                       onChange={(e) => setNpcForm((f) => ({ ...f, attitude: e.target.value }))}
-                      className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                      aria-label="Actitud del PNJ"
+                      className="min-h-11 rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary"
                     >
                       <option value="Aliado">Aliado</option>
                       <option value="Neutral">Neutral</option>
@@ -949,48 +1309,64 @@ export default function DmPage() {
                       type="text"
                       value={npcForm.role}
                       onChange={(e) => setNpcForm((f) => ({ ...f, role: e.target.value }))}
+                      aria-label="Rol privado del PNJ"
                       placeholder="Rol o ubicación (ej. Tabernero en Baldur)"
-                      className="flex-1 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                      className="min-h-11 flex-1 rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary"
                     />
-                    <button
-                      type="submit"
-                      className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold"
-                    >
-                      Añadir
-                    </button>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-xs">
                     <input
                       type="text"
                       value={npcForm.voice}
                       onChange={(e) => setNpcForm((f) => ({ ...f, voice: e.target.value }))}
+                      aria-label="Voz privada del PNJ"
                       placeholder="Voz o gesto distintivo"
-                      className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                      className="min-h-11 rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary"
                     />
                     <input
                       type="text"
                       value={npcForm.motivation}
                       onChange={(e) => setNpcForm((f) => ({ ...f, motivation: e.target.value }))}
+                      aria-label="Motivación privada del PNJ"
                       placeholder="Motivación o deseo"
-                      className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                      className="min-h-11 rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary"
                     />
                   </div>
+                  <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                    Lo que ya conocen los jugadores
+                    <textarea
+                      rows={2}
+                      value={npcForm.publicDescription}
+                      onChange={(event) => setNpcForm((current) => ({ ...current, publicDescription: event.target.value }))}
+                      placeholder="Solo este texto se compartirá en la tarjeta pública."
+                      className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+                    />
+                  </label>
+                  <p className="text-label-sm text-text-muted">
+                    La voz, motivación y notas del DM permanecen privadas.
+                  </p>
+                  <button
+                    type="submit"
+                    className="min-h-11 w-full rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold"
+                  >
+                    Añadir PNJ privado
+                  </button>
                 </form>
                 <div className="flex flex-col gap-xs max-h-96 overflow-y-auto">
                   {topics.npcs.map((n) => (
                     <div
                       key={n.id}
-                      className="flex items-center justify-between gap-sm p-sm rounded bg-surface-2 border-subtle text-body-sm"
+                      className="flex flex-col gap-sm p-sm rounded bg-surface-2 border-subtle text-body-sm"
                     >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-text-primary truncate">{n.name}</p>
-                        {n.role && <p className="text-label-sm text-text-secondary truncate">{n.role}</p>}
-                        {n.voice && <p className="text-label-sm text-text-secondary">Voz: {n.voice}</p>}
-                        {n.motivation && <p className="text-label-sm text-text-secondary">Busca: {n.motivation}</p>}
-                      </div>
-                      <div className="flex items-center gap-xs shrink-0">
+                      <div className="flex items-start justify-between gap-sm">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-text-primary break-words">{n.name}</p>
+                          {n.role && <p className="text-label-sm text-text-secondary">{n.role}</p>}
+                          {n.voice && <p className="text-label-sm text-text-secondary">Voz: {n.voice}</p>}
+                          {n.motivation && <p className="text-label-sm text-text-secondary">Busca: {n.motivation}</p>}
+                        </div>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-label-sm font-semibold ${
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-label-sm font-semibold ${
                             n.attitude === 'Aliado'
                               ? 'bg-semantic-hp/20 text-semantic-hp'
                               : n.attitude === 'Hostil'
@@ -1000,14 +1376,38 @@ export default function DmPage() {
                         >
                           {n.attitude}
                         </span>
+                      </div>
+                      <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                        Descripción pública
+                        <textarea
+                          rows={2}
+                          value={n.publicDescription || ''}
+                          onChange={(event) => setTopics((current) => ({
+                            ...current,
+                            npcs: current.npcs.map((npc) => npc.id === n.id
+                              ? { ...npc, publicDescription: event.target.value }
+                              : npc),
+                          }))}
+                          className="min-h-20 resize-y rounded bg-surface-1 px-sm py-xs text-body-sm text-text-primary"
+                        />
+                      </label>
+                      <div className="flex flex-col gap-xs sm:flex-row">
                         <button
                           type="button"
-                          onClick={() =>
-                            setTopics((t) => ({ ...t, npcs: t.npcs.filter((x) => x.id !== n.id) }))
-                          }
-                          className="text-text-muted hover:text-semantic-danger"
+                          onClick={() => publishNpcCard(n)}
+                          className="min-h-11 flex-1 rounded bg-semantic-magic/15 px-sm text-label-sm text-semantic-magic"
                         >
-                          ×
+                          {topics.playerNpcs.some((npc) => npc.id === n.id)
+                            ? 'Actualizar tarjeta pública'
+                            : 'Publicar tarjeta'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteNpc(n.id)}
+                          aria-label={`Eliminar PNJ ${n.name}`}
+                          className="min-h-11 rounded px-sm text-label-sm text-semantic-danger"
+                        >
+                          Eliminar
                         </button>
                       </div>
                     </div>
@@ -1186,10 +1586,10 @@ export default function DmPage() {
                     {activePoll && (
                       <button
                         type="button"
-                        onClick={() => updateCampaignState({ playerPoll: null })}
+                        onClick={closePlayerPoll}
                         className="min-h-11 rounded bg-surface-2 px-sm text-label-sm text-semantic-danger"
                       >
-                        Cerrar votación
+                        Cerrar y guardar resultado
                       </button>
                     )}
                   </div>
@@ -1229,6 +1629,110 @@ export default function DmPage() {
                       </button>
                     </form>
                   )}
+                </section>
+
+                <section className="rounded-lg border border-accent-gold/35 bg-surface-1 p-md">
+                  <div className="flex flex-col gap-xs">
+                    <h3 className="text-label-lg font-semibold text-accent-gold">Reparto de botín</h3>
+                    <p className="text-label-sm text-text-secondary">
+                      La party marca lo que le interesa. Al asignarlo, el objeto se añade al inventario del personaje.
+                    </p>
+                    <form onSubmit={addLootOffer} className="flex flex-col gap-xs sm:flex-row">
+                      <input
+                        value={lootOfferDraft}
+                        onChange={(event) => setLootOfferDraft(event.target.value)}
+                        aria-label="Nombre del objeto de botín"
+                        placeholder="Nombre del objeto"
+                        className="min-h-11 flex-1 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                      />
+                      <button type="submit" className="min-h-11 rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold">
+                        Ofrecer botín
+                      </button>
+                    </form>
+                  </div>
+                  <div className="mt-sm flex flex-col gap-xs">
+                    {lootOffers.map((offer) => (
+                      <div key={offer.id} className="flex flex-col gap-xs rounded bg-surface-2 p-sm sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <p className="text-body-sm font-semibold text-text-primary">{offer.name}</p>
+                          <p className="text-label-sm text-text-secondary">
+                            {offer.status === 'assigned'
+                              ? `Entregado a ${characters.find((character) => character.id === offer.assignedTo)?.name || 'personaje'}`
+                              : `${offer.interestedCharacterIds?.length || 0} interesados`}
+                          </p>
+                        </div>
+                        {offer.status !== 'assigned' && (
+                          <div className="flex flex-col gap-xs sm:flex-row">
+                            <select
+                              aria-label={`Elegir destinatario para ${offer.name}`}
+                              defaultValue=""
+                              onChange={(event) => {
+                                if (event.target.value) assignLootOfferToCharacter(offer.id, event.target.value);
+                              }}
+                              className="min-h-11 rounded bg-surface-1 px-sm text-body-sm text-text-primary"
+                            >
+                              <option value="">Asignar a...</option>
+                              {characters.map((character) => (
+                                <option key={character.id} value={character.id}>{character.name}</option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                    {lootOffers.length === 0 && (
+                      <p className="text-label-sm text-text-muted">Todavía no hay objetos para repartir.</p>
+                    )}
+                  </div>
+                </section>
+
+                <section className="grid grid-cols-1 gap-md lg:grid-cols-2">
+                  <div className="rounded-lg border-subtle bg-surface-1 p-md">
+                    <h3 className="text-label-lg font-semibold text-semantic-magic">Decisiones de la party</h3>
+                    <form onSubmit={addCampaignDecision} className="mt-sm flex flex-col gap-xs">
+                      <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                        Decisión que debe quedar en la crónica
+                        <textarea
+                          value={decisionDraft}
+                          onChange={(event) => setDecisionDraft(event.target.value)}
+                          rows={2}
+                          className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+                          placeholder="Ej. El grupo prometió ayudar a la guardia."
+                        />
+                      </label>
+                      <button type="submit" className="min-h-11 rounded bg-surface-2 text-label-sm font-semibold text-semantic-magic">
+                        Guardar decisión
+                      </button>
+                    </form>
+                    <ul className="mt-sm flex flex-col gap-xs">
+                      {(topics.campaignDecisions || []).slice(0, 5).map((decision) => (
+                        <li key={decision.id} className="rounded bg-surface-2 p-sm text-body-sm text-text-primary">{decision.text}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="rounded-lg border-subtle bg-surface-1 p-md">
+                    <h3 className="text-label-lg font-semibold text-accent-gold">Consecuencias del mundo</h3>
+                    <form onSubmit={addWorldConsequence} className="mt-sm flex flex-col gap-xs">
+                      <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                        Cambio visible para los jugadores
+                        <textarea
+                          value={worldConsequenceDraft}
+                          onChange={(event) => setWorldConsequenceDraft(event.target.value)}
+                          rows={2}
+                          className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+                          placeholder="Ej. La aldea ahora está vigilada por soldados."
+                        />
+                      </label>
+                      <button type="submit" className="min-h-11 rounded bg-surface-2 text-label-sm font-semibold text-accent-gold">
+                        Publicar consecuencia
+                      </button>
+                    </form>
+                    <ul className="mt-sm flex flex-col gap-xs">
+                      {(topics.worldConsequences || []).slice(0, 5).map((consequence) => (
+                        <li key={consequence.id} className="rounded bg-surface-2 p-sm text-body-sm text-text-primary">{consequence.text}</li>
+                      ))}
+                    </ul>
+                  </div>
                 </section>
 
                 <section className="border-t border-outline/30 pt-md flex flex-col gap-sm">
@@ -1391,12 +1895,20 @@ export default function DmPage() {
         </div>
         <DmToolsPanel
           activeCampaign={activeCampaign}
+          npcs={topics.npcs}
+          characters={sessionParticipants}
           toast={toast}
           onOpenCombat={() => navigate('/combate')}
           privateCampaignState={privateCampaignState}
           updatePrivateCampaignState={updatePrivateCampaignState}
           isCloudSync={isCloudSync}
           syncStatus={syncStatus}
+          initialTab={requestedTool}
+          publicSceneTitle={topics.playerBoard.sceneTitle}
+          publicSceneId={topics.playerBoard.sceneId}
+          onPublishScene={publishScene}
+          onClearPublishedScene={clearPublishedScene}
+          onOpenProjector={() => window.open('/mesa?projector=1', 'dm-projector', 'popup=yes,width=1280,height=800')}
         />
       </main>
 

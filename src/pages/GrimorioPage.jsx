@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import PlayerMobileNav from '../components/PlayerMobileNav';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
 import { useGame } from '../context/GameContext';
@@ -833,6 +834,7 @@ export default function GrimorioPage() {
           )}
         </div>
       </main>
+      <PlayerMobileNav characterId={char.id} activePage="spells" />
     </div>
   );
 }

@@ -19,6 +19,13 @@
   --border-ornate: rgba(229, 181, 103, 0.45);
 }
 
+:root[data-high-contrast="true"] {
+  --text-secondary: #d1d5db;
+  --text-muted: #cbd5e1;
+  --border-subtle: rgba(203, 213, 225, 0.5);
+  --border-ornate: rgba(229, 181, 103, 0.8);
+}
+
 .material-symbols-outlined {
   display: inline-block;
   width: 1em;
@@ -78,6 +85,10 @@ body {
   background: rgba(17, 21, 31, 0.88);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+}
+
+.player-mobile-nav {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
 }
 
 @media print {

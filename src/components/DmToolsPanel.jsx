@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
+import { SRD_MONSTERS } from '../data/dndData';
+import { evaluateEncounter } from '../utils/character';
 
 const QUICK_NAMES = ['Mirael', 'Tharion', 'Ysara', 'Corven', 'Liora', 'Varkan', 'Elara', 'Rhydan'];
 const RUMORS = [
@@ -21,6 +23,22 @@ const TRAVEL_EVENTS = {
   Tormenta: ['Un árbol caído bloquea el sendero.', 'La tormenta obliga al grupo a buscar refugio.'],
   Niebla: ['Una figura se mueve a poca distancia del camino.', 'La niebla oculta una bifurcación.'],
 };
+const DEFAULT_PREP_CHECKLIST = [
+  'Repasar continuidad pendiente',
+  'Preparar escena y descripción inicial',
+  'Revisar PNJ y facciones relevantes',
+  'Dejar pistas listas para revelar',
+  'Comprobar encuentro y recompensas',
+];
+const DM_TOOL_TABS = [
+  ['notas', 'Notas'], ['mapa', 'Mapa'], ['secretos', 'Cartas'], ['generador', 'Generador'],
+  ['timeline', 'Cronología'], ['escenas', 'Escenas'], ['pantalla', 'DM Screen'], ['preparacion', 'Preparación'],
+  ['timer', 'Temporizador'], ['plantillas', 'Plantillas'], ['relaciones', 'Relaciones'],
+  ['encuentros', 'Encuentros'], ['segunda', '2ª pantalla'],
+  ['trampas', 'Trampas'], ['pistas', 'Pistas'], ['tesoro', 'Tesoro'],
+  ['viaje', 'Viaje'], ['desafios', 'Desafíos'], ['tiradas', 'Tiradas ocultas'],
+];
+const SIMPLE_TOOL_TABS = new Set(['notas', 'preparacion', 'timer', 'encuentros', 'segunda']);
 
 const randomFrom = (items) => items[Math.floor(Math.random() * items.length)];
 const EMPTY_DATA = {
@@ -29,7 +47,9 @@ const EMPTY_DATA = {
   mapMarkers: [],
   secretCards: [],
   timeline: [],
+  scenes: [],
   preparation: [],
+  relationships: [],
   templates: [],
   traps: [],
   clues: [],
@@ -37,12 +57,48 @@ const EMPTY_DATA = {
   hiddenRolls: [],
   travel: { days: 1, partySize: 4, pace: 'Normal', weather: 'Despejado', route: '', events: [] },
   treasureDraft: null,
-  playerDisplay: { showInitiative: true, showHealth: true, showConditions: true },
+  playerDisplay: { showInitiative: true, showHealth: true, showConditions: true, showHeroEffects: false },
 };
 
 const normalizeData = (data) => ({
   ...EMPTY_DATA,
   ...data,
+  preparation: Array.isArray(data.preparation)
+    ? data.preparation.filter((item) => item && typeof item === 'object').map((item, index) => {
+      const checklist = Array.isArray(item.checklist)
+        ? item.checklist.filter((step) => typeof step === 'string' || (step && typeof step === 'object'))
+        : DEFAULT_PREP_CHECKLIST.map((label, step) => ({
+          id: `legacy-${item.id || index}-${step}`,
+          label,
+          completed: false,
+        }));
+      return {
+        ...item,
+        checklist: checklist.map((step, stepIndex) => typeof step === 'string'
+          ? { id: `legacy-${item.id || index}-${stepIndex}`, label: step, completed: false }
+          : {
+            ...step,
+            id: typeof step.id === 'string' ? step.id : `legacy-${item.id || index}-${stepIndex}`,
+            label: typeof step.label === 'string' ? step.label : '',
+            completed: Boolean(step.completed),
+          }),
+      };
+    })
+    : [],
+  relationships: Array.isArray(data.relationships)
+    ? data.relationships.filter((item) => item && typeof item === 'object')
+    : [],
+  scenes: Array.isArray(data.scenes)
+    ? data.scenes.filter((item) => item && typeof item === 'object' && typeof item.title === 'string').map((item) => ({
+      ...item,
+      description: typeof item.description === 'string' ? item.description : '',
+      npcs: typeof item.npcs === 'string' ? item.npcs : '',
+      clues: typeof item.clues === 'string' ? item.clues : '',
+      encounter: typeof item.encounter === 'string' ? item.encounter : '',
+      notes: typeof item.notes === 'string' ? item.notes : '',
+      status: ['Preparada', 'Actual', 'Cerrada'].includes(item.status) ? item.status : 'Preparada',
+    }))
+    : [],
   travel: { ...EMPTY_DATA.travel, ...(data.travel || {}) },
   playerDisplay: { ...EMPTY_DATA.playerDisplay, ...(data.playerDisplay || {}) },
 });
@@ -58,12 +114,20 @@ const loadData = (key) => {
 
 export default function DmToolsPanel({
   activeCampaign,
+  npcs = [],
+  characters = [],
   toast,
   onOpenCombat,
   privateCampaignState,
   updatePrivateCampaignState,
   isCloudSync,
   syncStatus,
+  initialTab,
+  publicSceneTitle = '',
+  publicSceneId = '',
+  onPublishScene,
+  onClearPublishedScene,
+  onOpenProjector,
 }) {
   const campaignId = activeCampaign?.id || 'baldur';
   const storageKey = `dd5e-dm-tools-${campaignId}`;
@@ -78,17 +142,47 @@ export default function DmToolsPanel({
   const [secretForm, setSecretForm] = useState({ title: '', text: '' });
   const [timelineForm, setTimelineForm] = useState({ title: '', detail: '' });
   const [generator, setGenerator] = useState('');
+  const [monsterForm, setMonsterForm] = useState({
+    name: SRD_MONSTERS[0]?.name || '',
+    quantity: '1',
+  });
+  const [encounterDraft, setEncounterDraft] = useState({ name: '', monsters: [] });
+  const [relationshipForm, setRelationshipForm] = useState({
+    from: '',
+    to: '',
+    type: 'Alianza',
+    detail: '',
+  });
   const [sceneSeconds, setSceneSeconds] = useState(300);
+  const [sceneTotalSeconds, setSceneTotalSeconds] = useState(300);
   const [sceneRunning, setSceneRunning] = useState(false);
+  const [customTimerMinutes, setCustomTimerMinutes] = useState('2');
+  const [timerPurpose, setTimerPurpose] = useState('Escena');
   const [templateForm, setTemplateForm] = useState({ type: 'PNJ', name: '', detail: '' });
-  const [prepForm, setPrepForm] = useState({ name: '', monsters: '', notes: '' });
+  const [prepForm, setPrepForm] = useState({
+    name: '',
+    scene: '',
+    monsters: '',
+    npcs: '',
+    clues: '',
+    notes: '',
+  });
   const [trapForm, setTrapForm] = useState({ name: '', trigger: '', dc: 13, damage: '2d6', clue: '', disarm: '' });
   const [clueForm, setClueForm] = useState({ title: '', type: 'Pista', detail: '', relatedId: '' });
   const [challengeForm, setChallengeForm] = useState({ title: '', skill: '', dc: 13, consequence: '', contributors: '' });
   const [treasureForm, setTreasureForm] = useState({ level: 1, partySize: 4, quality: 'comun' });
   const [treasureItem, setTreasureItem] = useState('');
   const [rollForm, setRollForm] = useState({ label: '', formula: '1d20' });
+  const [sceneForm, setSceneForm] = useState({
+    title: '',
+    description: '',
+    npcs: '',
+    clues: '',
+    encounter: '',
+    notes: '',
+  });
   const broadcastRef = useRef(null);
+  const lastInitialTab = useRef(null);
 
   useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(data)); } catch { /* storage unavailable */ }
@@ -127,6 +221,48 @@ export default function DmToolsPanel({
     }));
     if (!isCloudSync || syncStatus !== 'syncing') updatePrivateCampaignState?.({ dmTools: next });
   }, [data, storageKey, isCloudSync, syncStatus, updatePrivateCampaignState]);
+
+  useEffect(() => {
+    if (!initialTab) {
+      lastInitialTab.current = null;
+      return;
+    }
+    if (lastInitialTab.current === initialTab || !DM_TOOL_TABS.some(([key]) => key === initialTab)) return;
+    lastInitialTab.current = initialTab;
+    if (!SIMPLE_TOOL_TABS.has(initialTab) && data.workspaceMode !== 'advanced') {
+      update({ workspaceMode: 'advanced' });
+    }
+    setTab(initialTab);
+  }, [data.workspaceMode, initialTab, update]);
+
+  const setWorkspaceMode = (mode) => {
+    update({ workspaceMode: mode });
+    if (mode === 'simple' && !SIMPLE_TOOL_TABS.has(tab)) setTab('notas');
+  };
+
+  const addScene = (event) => {
+    event.preventDefault();
+    const title = sceneForm.title.trim();
+    if (!title) return;
+    update({
+      scenes: [...data.scenes, {
+        id: crypto.randomUUID(),
+        ...sceneForm,
+        title,
+        status: data.scenes.length ? 'Preparada' : 'Actual',
+      }],
+    });
+    setSceneForm({ title: '', description: '', npcs: '', clues: '', encounter: '', notes: '' });
+  };
+
+  const moveScene = (sceneId, direction) => {
+    const currentIndex = data.scenes.findIndex((scene) => scene.id === sceneId);
+    const nextIndex = currentIndex + direction;
+    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= data.scenes.length) return;
+    const scenes = [...data.scenes];
+    [scenes[currentIndex], scenes[nextIndex]] = [scenes[nextIndex], scenes[currentIndex]];
+    update({ scenes });
+  };
   const updateTravel = (patch) =>
     update({ travel: { ...EMPTY_DATA.travel, ...data.travel, ...patch } });
 
@@ -233,6 +369,154 @@ export default function DmToolsPanel({
     setTemplateForm({ type: 'PNJ', name: '', detail: '' });
   };
 
+  const addPreparation = (event) => {
+    event.preventDefault();
+    const name = prepForm.name.trim();
+    if (!name) return;
+    update({
+      preparation: [{
+        id: crypto.randomUUID(),
+        ...prepForm,
+        name,
+        checklist: DEFAULT_PREP_CHECKLIST.map((label) => ({
+          id: crypto.randomUUID(),
+          label,
+          completed: false,
+        })),
+        createdAt: new Date().toISOString(),
+      }, ...data.preparation],
+    });
+    setPrepForm({ name: '', scene: '', monsters: '', npcs: '', clues: '', notes: '' });
+    toast('Preparación guardada como plantilla reutilizable', 'heal');
+  };
+
+  const addRelationship = (event) => {
+    event.preventDefault();
+    const from = relationshipForm.from.trim();
+    const to = relationshipForm.to.trim();
+    if (!from || !to) {
+      toast('Escribe los dos lados de la relación.', 'danger');
+      return;
+    }
+    update({
+      relationships: [{
+        id: crypto.randomUUID(),
+        from,
+        to,
+        type: relationshipForm.type,
+        detail: relationshipForm.detail.trim(),
+      }, ...data.relationships],
+    });
+    setRelationshipForm({ from: '', to: '', type: 'Alianza', detail: '' });
+  };
+
+  const addMonsterToEncounter = (event) => {
+    event.preventDefault();
+    const monster = SRD_MONSTERS.find((item) => item.name === monsterForm.name);
+    const quantity = Number(monsterForm.quantity);
+    if (!monster || !Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+      toast('Elige una criatura y una cantidad entre 1 y 20.', 'danger');
+      return;
+    }
+    const entries = Array.from({ length: quantity }, (_, index) => ({
+      id: crypto.randomUUID(),
+      ...monster,
+      name: quantity > 1 ? `${monster.name} ${index + 1}` : monster.name,
+    }));
+    setEncounterDraft((current) => ({
+      ...current,
+      monsters: [...current.monsters, ...entries],
+    }));
+  };
+
+  const saveEncounterPlan = () => {
+    if (!encounterDraft.monsters.length) {
+      toast('Añade al menos una criatura al encuentro.', 'danger');
+      return false;
+    }
+    let savedTemplates;
+    try {
+      const saved = JSON.parse(localStorage.getItem('dd5e-encounter-library-v1') || '[]');
+      if (!Array.isArray(saved)) throw new Error('La biblioteca de encuentros no tiene un formato válido.');
+      savedTemplates = saved;
+    } catch (error) {
+      console.error('No se pudo leer la biblioteca de encuentros.', error);
+      toast('No se pudo leer la biblioteca de encuentros guardada.', 'danger');
+      return false;
+    }
+    const template = {
+      id: crypto.randomUUID(),
+      name: encounterDraft.name.trim() || `Encuentro ${savedTemplates.length + 1}`,
+      environment: '',
+      savedAt: new Date().toISOString(),
+      entries: encounterDraft.monsters.map((monster) => ({
+        name: monster.name,
+        hp: monster.hp,
+        maxHp: monster.hp,
+        ac: monster.ac,
+        xp: monster.xp,
+        initBonus: monster.bonus,
+        atkName: monster.atkName,
+        atkBonus: monster.atkBonus,
+        atkDmg: monster.atkDmg,
+      })),
+    };
+    try {
+      localStorage.setItem('dd5e-encounter-library-v1', JSON.stringify([template, ...savedTemplates].slice(0, 30)));
+    } catch (error) {
+      console.error('No se pudo guardar el encuentro.', error);
+      toast('No se pudo guardar el encuentro en este dispositivo.', 'danger');
+      return false;
+    }
+    toast(`Encuentro guardado: ${template.name}. Cárgalo desde la biblioteca de Combate.`, 'heal');
+    return true;
+  };
+
+  const duplicatePreparation = (preparation) => {
+    update({
+      preparation: [{
+        ...preparation,
+        id: crypto.randomUUID(),
+        name: `${preparation.name} · nueva sesión`,
+        checklist: (preparation.checklist || []).map((item) => ({
+          ...item,
+          id: crypto.randomUUID(),
+          completed: false,
+        })),
+        createdAt: new Date().toISOString(),
+      }, ...data.preparation],
+    });
+  };
+
+  const togglePreparationItem = (preparationId, checklistId, completed) => {
+    update({
+      preparation: data.preparation.map((preparation) => preparation.id !== preparationId
+        ? preparation
+        : {
+          ...preparation,
+          checklist: preparation.checklist.map((item) => item.id === checklistId
+            ? { ...item, completed }
+            : item),
+        }),
+    });
+  };
+
+  const setSceneTimer = (seconds) => {
+    setSceneSeconds(seconds);
+    setSceneTotalSeconds(seconds);
+    setSceneRunning(false);
+  };
+
+  const setCustomSceneTimer = (event) => {
+    event.preventDefault();
+    const minutes = Number(customTimerMinutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180) {
+      toast('El temporizador debe durar entre 1 y 180 minutos.', 'danger');
+      return;
+    }
+    setSceneTimer(minutes * 60);
+  };
+
   const openPlayerWindow = () => {
     window.open(`/combate`, 'dm-player-view', 'popup=yes,width=1280,height=800');
     window.setTimeout(() => broadcastRef.current?.postMessage({
@@ -248,27 +532,62 @@ export default function DmToolsPanel({
     broadcastRef.current?.postMessage({ type: 'player-settings', value: settings });
   };
 
-  const tabs = [
-    ['notas', 'Notas'], ['mapa', 'Mapa'], ['secretos', 'Cartas'], ['generador', 'Generador'],
-    ['timeline', 'Cronología'], ['pantalla', 'DM Screen'], ['preparacion', 'Preparación'],
-    ['timer', 'Temporizador'], ['plantillas', 'Plantillas'], ['segunda', '2ª pantalla'],
-    ['trampas', 'Trampas'], ['pistas', 'Pistas'], ['tesoro', 'Tesoro'],
-    ['viaje', 'Viaje'], ['desafios', 'Desafíos'], ['tiradas', 'Tiradas ocultas'],
-  ];
+  const advancedMode = data.workspaceMode === 'advanced';
+  const tabs = advancedMode
+    ? DM_TOOL_TABS
+    : DM_TOOL_TABS.filter(([key]) => SIMPLE_TOOL_TABS.has(key));
+  const encounterEvaluation = evaluateEncounter(characters, encounterDraft.monsters);
+  const encounterDifficultyStyle = {
+    Trivial: 'text-text-secondary',
+    Fácil: 'text-semantic-hp',
+    Medio: 'text-accent-gold',
+    Difícil: 'text-semantic-warning',
+    Mortal: 'text-semantic-danger',
+  };
 
   return (
-    <section className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col gap-md">
+    <section id="dm-tools" className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col gap-md">
       <div className="flex items-center justify-between gap-sm flex-wrap">
-        <h2 className="epic-heading text-title-md text-accent-gold">Herramientas rápidas del DM</h2>
-        <span className="text-label-sm text-text-secondary">Campaña: {activeCampaign?.name}</span>
+        <div>
+          <h2 className="epic-heading text-title-md text-accent-gold">Centro de mando</h2>
+          <p className="mt-xs text-label-sm text-text-secondary">
+            {advancedMode ? 'Herramientas completas para preparar y dirigir.' : 'Lo esencial, con las herramientas avanzadas bajo demanda.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-xs">
+          <span className="hidden text-label-sm text-text-secondary sm:inline">Campaña: {activeCampaign?.name}</span>
+          <div className="flex rounded bg-surface-2 p-0.5" aria-label="Nivel de herramientas">
+            {[
+              ['simple', 'Simple'],
+              ['advanced', 'Avanzado'],
+            ].map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={advancedMode === (mode === 'advanced')}
+                onClick={() => setWorkspaceMode(mode)}
+                className={`min-h-11 rounded px-sm text-label-sm font-semibold ${
+                  advancedMode === (mode === 'advanced')
+                    ? 'bg-accent-gold text-on-accent-gold'
+                    : 'text-text-secondary'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-xs">
+      <div className="grid grid-cols-2 gap-xs sm:grid-cols-3 lg:grid-cols-5">
         {tabs.map(([key, label]) => (
-          <button key={key} type="button" onClick={() => setTab(key)} className={`py-xs px-xs rounded text-label-sm font-semibold ${tab === key ? 'bg-accent-gold text-on-accent-gold' : 'bg-surface-2 text-text-secondary hover:text-text-primary'}`}>
+          <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key} className={`min-h-11 px-xs rounded text-label-sm font-semibold ${tab === key ? 'bg-accent-gold text-on-accent-gold' : 'bg-surface-2 text-text-secondary hover:text-text-primary'}`}>
             {label}
           </button>
         ))}
       </div>
+      <p className="text-label-sm text-text-muted">
+        Atajo: <kbd className="rounded bg-surface-2 px-xs py-0.5">Ctrl+K</kbd> para buscar y abrir herramientas o contenido de campaña.
+      </p>
 
       {tab === 'notas' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-sm">
@@ -350,6 +669,159 @@ export default function DmToolsPanel({
         </div>
       )}
 
+      {tab === 'escenas' && (
+        <div className="flex flex-col gap-md">
+          <p className="text-body-sm text-text-secondary">
+            Ordena la sesión y guarda los datos privados. Solo el título y la descripción pública se proyectan al grupo.
+          </p>
+          <form onSubmit={addScene} className="grid grid-cols-1 gap-xs rounded-lg bg-surface-2 p-sm md:grid-cols-2">
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary md:col-span-2">
+              Nombre de escena
+              <input
+                required
+                value={sceneForm.title}
+                onChange={(event) => setSceneForm((current) => ({ ...current, title: event.target.value }))}
+                placeholder="Ej. El mercado bajo la lluvia"
+                className="min-h-11 rounded bg-surface-1 px-sm text-body-sm text-text-primary"
+              />
+            </label>
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary md:col-span-2">
+              Descripción para jugadores
+              <textarea
+                rows={2}
+                value={sceneForm.description}
+                onChange={(event) => setSceneForm((current) => ({ ...current, description: event.target.value }))}
+                placeholder="Texto que verá la party al proyectar esta escena"
+                className="min-h-20 resize-y rounded bg-surface-1 px-sm py-xs text-body-sm text-text-primary"
+              />
+            </label>
+            {[
+              ['npcs', 'PNJ y facciones'],
+              ['clues', 'Pistas'],
+              ['encounter', 'Encuentro'],
+              ['notes', 'Notas privadas'],
+            ].map(([key, label]) => (
+              <label key={key} className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                {label}
+                <textarea
+                  rows={2}
+                  value={sceneForm[key]}
+                  onChange={(event) => setSceneForm((current) => ({ ...current, [key]: event.target.value }))}
+                  className="min-h-16 resize-y rounded bg-surface-1 px-sm py-xs text-body-sm text-text-primary"
+                />
+              </label>
+            ))}
+            <button type="submit" className="min-h-11 rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold md:col-span-2">
+              Añadir escena
+            </button>
+          </form>
+
+          <ol className="flex flex-col gap-xs">
+            {data.scenes.map((scene, index) => {
+              const published = publicSceneId === scene.id || (!publicSceneId && publicSceneTitle === scene.title);
+              return (
+                <li key={scene.id} className="rounded-lg border-subtle bg-surface-2 p-sm">
+                  <div className="flex flex-wrap items-center gap-xs">
+                    <span className="w-7 text-center text-label-sm text-text-muted">{index + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-body-sm font-semibold text-text-primary">{scene.title}</p>
+                      <p className="text-label-sm text-text-secondary">{scene.status}{published ? ' · En proyector' : ''}</p>
+                    </div>
+                    <select
+                      aria-label={`Estado de ${scene.title}`}
+                      value={scene.status}
+                      onChange={(event) => update({
+                        scenes: data.scenes.map((item) => ({
+                          ...item,
+                          status: item.id === scene.id
+                            ? event.target.value
+                            : event.target.value === 'Actual' && item.status === 'Actual'
+                              ? 'Preparada'
+                              : item.status,
+                        })),
+                      })}
+                      className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-text-primary"
+                    >
+                      <option>Preparada</option>
+                      <option>Actual</option>
+                      <option>Cerrada</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => moveScene(scene.id, -1)}
+                      disabled={index === 0}
+                      aria-label={`Mover ${scene.title} arriba`}
+                      className="min-h-11 min-w-11 rounded bg-surface-1 text-text-secondary disabled:opacity-40"
+                    >
+                      <Icon name="arrow_upward" size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveScene(scene.id, 1)}
+                      disabled={index === data.scenes.length - 1}
+                      aria-label={`Mover ${scene.title} abajo`}
+                      className="min-h-11 min-w-11 rounded bg-surface-1 text-text-secondary disabled:opacity-40"
+                    >
+                      <Icon name="arrow_downward" size={16} />
+                    </button>
+                  </div>
+                  <details className="group mt-xs rounded bg-surface-1 px-sm">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-label-sm text-text-secondary">
+                      <span>Detalles privados y publicación</span>
+                      <Icon name="expand_more" size={16} className="transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="flex flex-col gap-xs pb-sm">
+                      {scene.description && <p className="text-body-sm text-text-secondary">{scene.description}</p>}
+                      {[
+                        ['PNJ', scene.npcs],
+                        ['Pistas privadas', scene.clues],
+                        ['Encuentro', scene.encounter],
+                        ['Notas', scene.notes],
+                      ].filter(([, value]) => value).map(([label, value]) => (
+                        <p key={label} className="text-label-sm text-text-secondary">
+                          <strong className="text-text-primary">{label}:</strong> {value}
+                        </p>
+                      ))}
+                      <div className="mt-xs flex flex-wrap gap-xs">
+                        {published ? (
+                          <button
+                            type="button"
+                            onClick={() => onClearPublishedScene?.(scene)}
+                            className="min-h-11 rounded bg-surface-2 px-sm text-label-sm text-text-secondary"
+                          >
+                            Retirar del proyector
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onPublishScene?.(scene)}
+                            className="min-h-11 rounded bg-semantic-magic/15 px-sm text-label-sm font-semibold text-semantic-magic"
+                          >
+                            Mostrar a jugadores
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => update({ scenes: data.scenes.filter((item) => item.id !== scene.id) })}
+                          className="min-h-11 rounded bg-surface-2 px-sm text-label-sm text-semantic-danger"
+                        >
+                          Eliminar escena
+                        </button>
+                      </div>
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
+            {data.scenes.length === 0 && (
+              <li className="rounded bg-surface-2 p-md text-body-sm text-text-secondary">
+                Aún no hay escenas. Añade el orden de la sesión cuando quieras; no se publica nada sin tu acción.
+              </li>
+            )}
+          </ol>
+        </div>
+      )}
+
       {tab === 'pantalla' && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-xs">
           {[['Acción', 'Atacar, conjuro, correr, esquivar'], ['Movimiento', 'Velocidad actual'], ['Reacción', 'Fuera de tu turno'], ['Acción adicional', 'Solo si un rasgo la permite'], ['Cobertura', '+2 media · +5 tres cuartos'], ['Descanso corto', '1 hora'], ['Descanso largo', '8 horas'], ['Concentración', 'CD máx. 10 o daño/2']].map(([title, detail]) => (
@@ -359,20 +831,197 @@ export default function DmToolsPanel({
       )}
 
       {tab === 'preparacion' && (
-        <form onSubmit={(event) => { event.preventDefault(); if (!prepForm.name.trim()) return; update({ preparation: [{ id: crypto.randomUUID(), ...prepForm }, ...data.preparation] }); setPrepForm({ name: '', monsters: '', notes: '' }); }} className="grid grid-cols-1 sm:grid-cols-3 gap-xs">
-          <input value={prepForm.name} onChange={(e) => setPrepForm((f) => ({ ...f, name: e.target.value }))} placeholder="Nombre del encuentro" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" />
-          <input value={prepForm.monsters} onChange={(e) => setPrepForm((f) => ({ ...f, monsters: e.target.value }))} placeholder="Monstruos y cantidades" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" />
-          <input value={prepForm.notes} onChange={(e) => setPrepForm((f) => ({ ...f, notes: e.target.value }))} placeholder="Notas privadas" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" />
-          <button type="submit" className="sm:col-start-3 px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Preparar encuentro</button>
-          <div className="sm:col-span-3 flex flex-wrap gap-xs">{data.preparation.map((item) => <div key={item.id} className="px-sm py-xs rounded bg-surface-2 border-subtle"><strong className="text-accent-gold">{item.name}</strong><span className="block text-label-sm text-text-secondary">{item.monsters}</span></div>)}</div>
-        </form>
+        <div className="flex flex-col gap-md">
+          <p className="text-body-sm text-text-secondary">
+            Guarda el esquema de una sesión y duplica la plantilla para reutilizar PNJ, pistas y escenas. Cada copia empieza con la lista pendiente.
+          </p>
+          <form onSubmit={addPreparation} className="grid grid-cols-1 gap-xs sm:grid-cols-2">
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary sm:col-span-2">
+              Nombre de la preparación
+              <input
+                required
+                value={prepForm.name}
+                onChange={(event) => setPrepForm((current) => ({ ...current, name: event.target.value }))}
+                placeholder="Ej. Llegada a la ciudad"
+                className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+              />
+            </label>
+            {[
+              ['scene', 'Escena inicial'],
+              ['monsters', 'Encuentros y enemigos'],
+              ['npcs', 'PNJ y facciones'],
+              ['clues', 'Pistas y revelaciones'],
+            ].map(([key, label]) => (
+              <label key={key} className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                {label}
+                <textarea
+                  rows={2}
+                  value={prepForm[key]}
+                  onChange={(event) => setPrepForm((current) => ({ ...current, [key]: event.target.value }))}
+                  className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+                />
+              </label>
+            ))}
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary sm:col-span-2">
+              Notas privadas del DM
+              <textarea
+                rows={2}
+                value={prepForm.notes}
+                onChange={(event) => setPrepForm((current) => ({ ...current, notes: event.target.value }))}
+                className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
+              />
+            </label>
+            <button type="submit" className="min-h-11 rounded bg-accent-gold text-label-sm font-semibold text-on-accent-gold sm:col-span-2">
+              Guardar preparación reutilizable
+            </button>
+          </form>
+          <div className="flex flex-col gap-sm">
+            {data.preparation.map((item) => {
+              const completedCount = item.checklist.filter((step) => step.completed).length;
+              return (
+                <article key={item.id} className="rounded-lg border-subtle bg-surface-2 p-sm">
+                  <div className="flex flex-col gap-xs sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <h3 className="text-body-md font-semibold text-accent-gold">{item.name}</h3>
+                      <p className="text-label-sm text-text-muted">
+                        Lista de preparación · {completedCount}/{item.checklist.length} completados
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-2 gap-xs">
+                      <button
+                        type="button"
+                        onClick={() => duplicatePreparation(item)}
+                        className="min-h-11 rounded bg-surface-1 px-sm text-label-sm text-text-primary"
+                      >
+                        Duplicar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => update({ preparation: data.preparation.filter((entry) => entry.id !== item.id) })}
+                        aria-label={`Eliminar preparación ${item.name}`}
+                        className="min-h-11 rounded bg-surface-1 px-sm text-label-sm text-semantic-danger"
+                      >
+                        Eliminar
+                      </button>
+                    </div>
+                  </div>
+                  <div className="mt-sm grid grid-cols-1 gap-xs sm:grid-cols-2">
+                    {[
+                      ['Escena', item.scene],
+                      ['Encuentros', item.monsters],
+                      ['PNJ y facciones', item.npcs],
+                      ['Pistas', item.clues],
+                      ['Notas privadas', item.notes],
+                    ].filter(([, value]) => value).map(([label, value]) => (
+                      <div key={label} className="rounded bg-surface-1 p-sm">
+                        <p className="text-label-sm font-semibold text-text-secondary">{label}</p>
+                        <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-primary">{value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <ul className="mt-sm flex flex-col gap-xs">
+                    {item.checklist.map((step) => (
+                      <li key={step.id}>
+                        <label className="flex min-h-11 items-center gap-sm rounded bg-surface-1 px-sm text-body-sm text-text-primary">
+                          <input
+                            type="checkbox"
+                            checked={step.completed}
+                            onChange={(event) => togglePreparationItem(item.id, step.id, event.target.checked)}
+                          />
+                          {step.label}
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+              );
+            })}
+            {data.preparation.length === 0 && (
+              <p className="text-body-sm text-text-muted">Aún no hay preparaciones guardadas.</p>
+            )}
+          </div>
+        </div>
       )}
 
       {tab === 'timer' && (
-        <div className="flex items-center flex-wrap gap-sm">
-          {[60, 300, 600, 1800].map((seconds) => <button key={seconds} type="button" onClick={() => { setSceneSeconds(seconds); setSceneRunning(false); }} className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-accent-gold">{seconds < 60 ? `${seconds}s` : `${seconds / 60}m`}</button>)}
-          <strong className={`font-stat text-stat-xl tabular-data ${sceneSeconds <= 10 ? 'text-semantic-danger' : 'text-text-primary'}`}>{String(Math.floor(sceneSeconds / 60)).padStart(2,'0')}:{String(sceneSeconds % 60).padStart(2,'0')}</strong>
-          <button type="button" onClick={() => setSceneRunning((running) => !running)} className="px-md py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">{sceneRunning ? 'Pausar' : 'Iniciar'}</button>
+        <div className="flex flex-col gap-md">
+          <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+            Para qué usarás el temporizador
+            <select
+              value={timerPurpose}
+              onChange={(event) => setTimerPurpose(event.target.value)}
+              className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+            >
+              <option>Turno</option>
+              <option>Descanso</option>
+              <option>Escena</option>
+              <option>Personalizado</option>
+            </select>
+          </label>
+          <div className="grid grid-cols-2 gap-xs sm:grid-cols-4">
+            {[60, 300, 600, 1800].map((seconds) => (
+              <button
+                key={seconds}
+                type="button"
+                onClick={() => setSceneTimer(seconds)}
+                className="min-h-11 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold"
+              >
+                {seconds < 60 ? `${seconds}s` : `${seconds / 60} min`}
+              </button>
+            ))}
+          </div>
+          <form onSubmit={setCustomSceneTimer} className="flex flex-col gap-xs sm:flex-row sm:items-end">
+            <label className="flex flex-1 flex-col gap-xs text-label-sm text-text-secondary">
+              Duración personalizada · minutos
+              <input
+                type="number"
+                min="1"
+                max="180"
+                step="1"
+                value={customTimerMinutes}
+                onChange={(event) => setCustomTimerMinutes(event.target.value)}
+                className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+              />
+            </label>
+            <button type="submit" className="min-h-11 rounded bg-surface-2 px-md text-label-sm font-semibold text-accent-gold">
+              Ajustar
+            </button>
+          </form>
+          <div className="rounded-lg bg-surface-2 p-md">
+            <div className="flex flex-wrap items-center justify-between gap-sm">
+              <span className="text-label-sm font-semibold text-text-secondary">{timerPurpose}</span>
+              <strong
+                role="timer"
+                aria-live="off"
+                className={`font-stat text-stat-xl tabular-data ${sceneSeconds <= 10 ? 'text-semantic-danger' : 'text-text-primary'}`}
+              >
+                {String(Math.floor(sceneSeconds / 60)).padStart(2, '0')}:{String(sceneSeconds % 60).padStart(2, '0')}
+              </strong>
+            </div>
+            <div className="mt-xs h-2 overflow-hidden rounded-full bg-surface-1">
+              <div
+                className={`h-full rounded-full transition-[width] ${sceneSeconds <= 10 ? 'bg-semantic-danger' : 'bg-accent-gold'}`}
+                style={{ width: `${sceneTotalSeconds ? (sceneSeconds / sceneTotalSeconds) * 100 : 0}%` }}
+              />
+            </div>
+            <div className="mt-sm grid grid-cols-2 gap-xs">
+              <button
+                type="button"
+                onClick={() => setSceneRunning((running) => !running)}
+                disabled={sceneSeconds <= 0}
+                className="min-h-11 rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold disabled:opacity-50"
+              >
+                {sceneRunning ? 'Pausar' : 'Iniciar'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSceneTimer(sceneTotalSeconds)}
+                className="min-h-11 rounded bg-surface-1 text-label-sm text-text-primary"
+              >
+                Reiniciar
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -388,17 +1037,212 @@ export default function DmToolsPanel({
         </div>
       )}
 
+      {tab === 'relaciones' && (
+        <div className="flex flex-col gap-md">
+          <div>
+            <h3 className="text-label-lg font-semibold text-text-primary">Red de PNJ y facciones</h3>
+            <p className="mt-xs text-body-sm text-text-secondary">
+              Registra alianzas, rivalidades, deudas o sospechas. Este tablero es privado del DM.
+            </p>
+          </div>
+          <form onSubmit={addRelationship} className="grid grid-cols-1 gap-xs sm:grid-cols-2">
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+              Quién
+              <input
+                list={`dm-relationship-entities-${campaignId}`}
+                value={relationshipForm.from}
+                onChange={(event) => setRelationshipForm((current) => ({ ...current, from: event.target.value }))}
+                placeholder="PNJ o facción"
+                className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+              />
+            </label>
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+              Con quién
+              <input
+                list={`dm-relationship-entities-${campaignId}`}
+                value={relationshipForm.to}
+                onChange={(event) => setRelationshipForm((current) => ({ ...current, to: event.target.value }))}
+                placeholder="PNJ o facción"
+                className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+              />
+            </label>
+            <datalist id={`dm-relationship-entities-${campaignId}`}>
+              {npcs.map((npc) => <option key={npc.id} value={npc.name} />)}
+              {data.relationships.flatMap((relationship) => [relationship.from, relationship.to])
+                .filter(Boolean)
+                .filter((name, index, list) => list.indexOf(name) === index)
+                .map((name) => <option key={name} value={name} />)}
+            </datalist>
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+              Tipo de relación
+              <select
+                value={relationshipForm.type}
+                onChange={(event) => setRelationshipForm((current) => ({ ...current, type: event.target.value }))}
+                className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+              >
+                {['Alianza', 'Rivalidad', 'Deuda', 'Sospecha', 'Lealtad', 'Conflicto'].map((type) => (
+                  <option key={type}>{type}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+              Detalle opcional
+              <input
+                value={relationshipForm.detail}
+                onChange={(event) => setRelationshipForm((current) => ({ ...current, detail: event.target.value }))}
+                placeholder="Qué los une o enfrenta"
+                className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+              />
+            </label>
+            <button type="submit" className="min-h-11 rounded bg-accent-gold text-label-sm font-semibold text-on-accent-gold sm:col-span-2">
+              Añadir relación
+            </button>
+          </form>
+          <ul className="grid grid-cols-1 gap-xs sm:grid-cols-2">
+            {data.relationships.map((relationship) => (
+              <li key={relationship.id} className="rounded bg-surface-2 p-sm">
+                <div className="flex items-start justify-between gap-sm">
+                  <div className="min-w-0">
+                    <p className="break-words text-body-sm font-semibold text-text-primary">
+                      {relationship.from} <span className="text-accent-gold">↔</span> {relationship.to}
+                    </p>
+                    <p className="mt-xs text-label-sm text-semantic-magic">{relationship.type}</p>
+                    {relationship.detail && <p className="mt-xs text-body-sm text-text-secondary">{relationship.detail}</p>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => update({ relationships: data.relationships.filter((item) => item.id !== relationship.id) })}
+                    aria-label={`Eliminar relación ${relationship.from} con ${relationship.to}`}
+                    className="min-h-11 min-w-11 shrink-0 rounded text-semantic-danger"
+                  >
+                    ×
+                  </button>
+                </div>
+              </li>
+            ))}
+            {data.relationships.length === 0 && (
+              <li className="text-body-sm text-text-muted">Aún no hay vínculos registrados.</li>
+            )}
+          </ul>
+        </div>
+      )}
+
+      {tab === 'encuentros' && (
+          <div className="flex flex-col gap-md">
+            <div>
+              <h3 className="text-label-lg font-semibold text-text-primary">Constructor de encuentros</h3>
+              <p className="mt-xs text-body-sm text-text-secondary">
+                La estimación usa los personajes presentes y los PX de las criaturas. Es una guía, no sustituye el ajuste del DM.
+              </p>
+            </div>
+            <form onSubmit={addMonsterToEncounter} className="grid grid-cols-1 gap-xs sm:grid-cols-[1fr_8rem_auto]">
+              <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                Criatura
+                <select
+                  value={monsterForm.name}
+                  onChange={(event) => setMonsterForm((current) => ({ ...current, name: event.target.value }))}
+                  className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                >
+                  {SRD_MONSTERS.map((monster) => (
+                    <option key={monster.name} value={monster.name}>
+                      {monster.name} · {monster.xp} PX
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                Cantidad
+                <input
+                  type="number"
+                  min="1"
+                  max="20"
+                  step="1"
+                  value={monsterForm.quantity}
+                  onChange={(event) => setMonsterForm((current) => ({ ...current, quantity: event.target.value }))}
+                  className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                />
+              </label>
+              <button type="submit" className="min-h-11 self-end rounded bg-surface-2 px-md text-label-sm font-semibold text-accent-gold">
+                Añadir criaturas
+              </button>
+            </form>
+            <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+              Nombre del encuentro
+              <input
+                value={encounterDraft.name}
+                onChange={(event) => setEncounterDraft((current) => ({ ...current, name: event.target.value }))}
+                placeholder="Ej. Emboscada en el camino"
+                className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+              />
+            </label>
+            <div className="flex flex-col gap-xs">
+              {encounterDraft.monsters.map((monster) => (
+                <div key={monster.id} className="flex min-h-11 items-center justify-between gap-sm rounded bg-surface-2 px-sm">
+                  <span className="text-body-sm text-text-primary">{monster.name} · {monster.xp} PX</span>
+                  <button
+                    type="button"
+                    onClick={() => setEncounterDraft((current) => ({
+                      ...current,
+                      monsters: current.monsters.filter((item) => item.id !== monster.id),
+                    }))}
+                    aria-label={`Quitar ${monster.name}`}
+                    className="min-h-11 min-w-11 rounded text-semantic-danger"
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+              {encounterDraft.monsters.length === 0 && (
+                <p className="text-label-sm text-text-muted">Añade criaturas para ver la estimación.</p>
+              )}
+            </div>
+            <section aria-live="polite" className="rounded-lg border-subtle bg-surface-2 p-md">
+              <p className="text-label-sm text-text-secondary">
+                Grupo: {characters.length} {characters.length === 1 ? 'personaje' : 'personajes'} · {encounterDraft.monsters.length} criaturas · {encounterEvaluation.rawXp.toLocaleString('es-ES')} PX base
+              </p>
+              <p className={`mt-xs text-title-md font-semibold ${encounterDifficultyStyle[encounterEvaluation.difficulty] || 'text-text-primary'}`}>
+                Dificultad estimada: {encounterEvaluation.difficulty}
+              </p>
+              <p className="mt-xs text-label-sm text-text-secondary">
+                PX ajustados por cantidad: {encounterEvaluation.adjustedXp.toLocaleString('es-ES')}
+              </p>
+            </section>
+            <div className="grid grid-cols-1 gap-xs sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (saveEncounterPlan()) onOpenCombat?.();
+                }}
+                className="min-h-11 rounded bg-accent-gold text-label-sm font-semibold text-on-accent-gold"
+              >
+                Guardar en biblioteca y abrir combate
+              </button>
+              <button
+                type="button"
+                onClick={() => setEncounterDraft({ name: '', monsters: [] })}
+                className="min-h-11 rounded bg-surface-2 text-label-sm text-text-secondary"
+              >
+                Vaciar borrador
+              </button>
+            </div>
+          </div>
+      )}
+
       {tab === 'segunda' && (
         <div className="flex flex-col gap-sm">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-sm">
             <div><strong className="block text-accent-gold">Ventana para jugadores</strong><p className="text-body-sm text-text-secondary">La vista de jugadores oculta los controles y datos privados del DM.</p></div>
-            <button type="button" onClick={openPlayerWindow} className="px-md py-sm rounded bg-semantic-magic/15 border border-semantic-magic/50 text-semantic-magic font-semibold">Abrir segunda pantalla</button>
+            <div className="flex flex-wrap gap-xs">
+              <button type="button" onClick={openPlayerWindow} className="min-h-11 rounded bg-semantic-magic/15 px-md text-label-sm font-semibold text-semantic-magic">Abrir combate</button>
+              <button type="button" onClick={onOpenProjector} className="min-h-11 rounded bg-surface-2 px-md text-label-sm font-semibold text-text-primary">Proyectar escena</button>
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-xs">
             {[
               ['showInitiative', 'Mostrar iniciativa'],
               ['showHealth', 'Mostrar vida de enemigos'],
               ['showConditions', 'Mostrar condiciones'],
+              ['showHeroEffects', 'Compartir efectos de héroes'],
             ].map(([key, label]) => (
               <label key={key} className="flex items-center gap-xs p-sm rounded bg-surface-2 border-subtle text-label-sm text-text-primary">
                 <input type="checkbox" checked={Boolean(data.playerDisplay[key])} onChange={(e) => setPlayerDisplayOption(key, e.target.checked)} />

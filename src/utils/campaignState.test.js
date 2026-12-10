@@ -9,8 +9,13 @@ describe('separateCampaignData', () => {
         attendance: { hero: false },
         playerRecap: { summary: 'Published recap' },
         playerBoard: { sceneText: 'Published scene' },
+        playerNpcs: [{ id: 'npc1', name: 'Guide', description: 'Known guide' }],
+        campaignDecisions: [{ id: 'decision1', text: 'Help the village' }],
       },
-      dmTools: { secretCards: [{ title: 'Hidden card' }] },
+      dmTools: {
+        secretCards: [{ title: 'Hidden card' }],
+        scenes: [{ title: 'Secret chamber', clues: 'A concealed door' }],
+      },
       liveTable: { turns: [] },
     };
 
@@ -21,11 +26,16 @@ describe('separateCampaignData', () => {
         attendance: { hero: false },
         playerRecap: { summary: 'Published recap' },
         playerBoard: { sceneText: 'Published scene' },
+        playerNpcs: [{ id: 'npc1', name: 'Guide', description: 'Known guide' }],
+        campaignDecisions: [{ id: 'decision1', text: 'Help the village' }],
       },
       liveTable: { turns: [] },
     });
     expect(privateState.dmTopics).toEqual({ quests: [{ title: 'Secret plot' }] });
-    expect(privateState.dmTools).toEqual({ secretCards: [{ title: 'Hidden card' }] });
+    expect(privateState.dmTools).toEqual({
+      secretCards: [{ title: 'Hidden card' }],
+      scenes: [{ title: 'Secret chamber', clues: 'A concealed door' }],
+    });
   });
 
   it('prefers stored private data and explicit published fields during migration', () => {

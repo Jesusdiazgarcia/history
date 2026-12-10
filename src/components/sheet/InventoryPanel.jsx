@@ -61,98 +61,101 @@ export default function InventoryPanel({
       )}
       <ul className="divide-y divide-outline/20 text-body-sm">
         {(char.inventory || []).map((item, index) => (
-          <li key={`${item.name}-${index}`} className="py-sm flex items-center gap-sm">
-            <button
-              onClick={() => toggleEquip(index)}
-              aria-label={`${item.equipped ? 'Desequipar' : 'Equipar'} ${item.name}`}
-              aria-pressed={Boolean(item.equipped)}
-              className={`w-6 h-6 rounded border flex items-center justify-center shrink-0 ${
-                item.equipped
-                  ? 'border-accent-gold bg-accent-gold/15 text-accent-gold'
-                  : 'border-outline/60 text-text-muted'
-              }`}
-            >
-              <Icon name="check" size={13} />
-            </button>
-            <span
-              className={`flex-1 min-w-0 truncate ${
-                item.equipped ? 'text-accent-gold font-medium' : 'text-text-primary'
-              }`}
-            >
-              {item.name}
-            </span>
-            <input
-              type="number"
-              aria-label={`Peso de ${item.name}`}
-              value={item.weight}
-              min="0"
-              step="0.5"
-              onChange={(e) => setItemWeight(index, e.target.value)}
-              className="inline-editable w-12 text-right text-label-sm text-text-secondary tabular-data p-0"
-            />
-            <span className="text-label-sm text-text-muted shrink-0">kg</span>
-            <div className="flex items-center gap-xs shrink-0">
-              <span className="text-label-sm text-text-muted">×</span>
-              <input
-                type="number"
-                aria-label={`Cantidad de ${item.name}`}
-                value={item.quantity ?? 1}
-                min="1"
-                step="1"
-                onChange={(e) => setItemQuantity(index, e.target.value)}
-                className="inline-editable w-10 text-center text-label-sm text-accent-gold tabular-data p-0"
-              />
-            </div>
-            {item.maxUses ? (
-              <div className="flex items-center gap-0.5 text-label-sm tabular-data shrink-0">
-                <button
-                  type="button"
-                  onClick={() => adjustItemUses(index, -1)}
-                  className="w-5 h-5 rounded bg-surface-2 border-subtle text-text-primary"
-                >
-                  −
-                </button>
-                <span className="px-1 text-accent-gold font-semibold">
-                  {item.uses ?? item.maxUses}/{item.maxUses}
+          <li key={`${item.name}-${index}`} className="py-xs">
+            <details className="group rounded bg-surface-2/50">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-sm rounded px-sm">
+                <Icon
+                  name={item.equipped ? 'check_circle' : 'inventory_2'}
+                  size={18}
+                  className={item.equipped ? 'text-accent-gold' : 'text-text-muted'}
+                />
+                <span className={`min-w-0 flex-1 truncate ${item.equipped ? 'font-medium text-accent-gold' : 'text-text-primary'}`}>
+                  {item.name}
                 </span>
+                <span className="shrink-0 text-label-sm text-text-secondary">
+                  ×{item.quantity ?? 1}{item.maxUses ? ` · ${item.uses ?? item.maxUses}/${item.maxUses}` : ''}
+                </span>
+                <Icon name="expand_more" size={16} className="text-text-muted transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="grid grid-cols-2 gap-xs p-sm sm:grid-cols-4">
                 <button
                   type="button"
-                  onClick={() => adjustItemUses(index, 1)}
-                  className="w-5 h-5 rounded bg-surface-2 border-subtle text-text-primary"
+                  onClick={() => toggleEquip(index)}
+                  aria-pressed={Boolean(item.equipped)}
+                  className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-text-primary"
                 >
-                  +
+                  {item.equipped ? 'Desequipar' : 'Equipar'}
+                </button>
+                <label className="flex min-h-11 items-center justify-between gap-xs rounded bg-surface-1 px-xs text-label-sm text-text-secondary">
+                  Peso kg
+                  <input
+                    type="number"
+                    aria-label={`Peso de ${item.name}`}
+                    value={item.weight}
+                    min="0"
+                    step="0.5"
+                    onChange={(event) => setItemWeight(index, event.target.value)}
+                    className="w-16 rounded bg-surface-2 px-xs text-right text-label-sm text-text-primary tabular-data"
+                  />
+                </label>
+                <label className="flex min-h-11 items-center justify-between gap-xs rounded bg-surface-1 px-xs text-label-sm text-text-secondary">
+                  Cantidad
+                  <input
+                    type="number"
+                    aria-label={`Cantidad de ${item.name}`}
+                    value={item.quantity ?? 1}
+                    min="1"
+                    step="1"
+                    onChange={(event) => setItemQuantity(index, event.target.value)}
+                    className="w-16 rounded bg-surface-2 px-xs text-center text-label-sm text-accent-gold tabular-data"
+                  />
+                </label>
+                {item.maxUses ? (
+                  <div className="flex min-h-11 items-center justify-between gap-xs rounded bg-surface-1 px-xs text-label-sm tabular-data">
+                    <button
+                      type="button"
+                      aria-label={`Gastar carga de ${item.name}`}
+                      onClick={() => adjustItemUses(index, -1)}
+                      className="min-h-11 min-w-11 rounded bg-surface-2 text-text-primary"
+                    >
+                      −
+                    </button>
+                    <span className="text-accent-gold font-semibold">{item.uses ?? item.maxUses}/{item.maxUses}</span>
+                    <button
+                      type="button"
+                      aria-label={`Recuperar carga de ${item.name}`}
+                      onClick={() => adjustItemUses(index, 1)}
+                      className="min-h-11 min-w-11 rounded bg-surface-2 text-text-primary"
+                    >
+                      +
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => enableItemUses(index)}
+                    className="min-h-11 rounded bg-surface-1 text-label-sm text-text-secondary hover:text-accent-gold"
+                  >
+                    Añadir cargas
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => toggleAttune(index)}
+                  aria-pressed={Boolean(item.attuned)}
+                  className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-semantic-magic"
+                >
+                  {item.attuned ? 'Desintonizar' : 'Sintonizar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeItem(index)}
+                  className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-semantic-danger"
+                >
+                  Eliminar objeto
                 </button>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => enableItemUses(index)}
-                title="Añadir contador de cargas"
-                className="text-label-sm text-text-muted hover:text-accent-gold shrink-0"
-              >
-                +C
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => toggleAttune(index)}
-              aria-label={`${item.attuned ? 'Desintonizar' : 'Sintonizar'} ${item.name}`}
-              title="Sintonización mágica (máx. 3)"
-              className={`w-6 h-6 rounded border flex items-center justify-center shrink-0 ${
-                item.attuned
-                  ? 'border-semantic-magic bg-semantic-magic/20 text-semantic-magic'
-                  : 'border-outline/40 text-text-muted hover:text-semantic-magic'
-              }`}
-            >
-              <Icon name="auto_awesome" size={12} />
-            </button>
-            <button
-              onClick={() => removeItem(index)}
-              aria-label={`Eliminar ${item.name}`}
-              className="w-6 h-6 rounded text-text-muted hover:text-semantic-danger flex items-center justify-center shrink-0"
-            >
-              <Icon name="close" size={14} />
-            </button>
+            </details>
           </li>
         ))}
         {(char.inventory || []).length === 0 && (

@@ -25,6 +25,7 @@ import {
 import { SKILLS } from '../data/dndData';
 import { normalizeCharacter, decodeCharacterCode } from '../utils/importCharacter';
 import { separateCampaignData } from '../utils/campaignState';
+import { createCampaignBackup, normalizeCampaignBackup } from '../utils/campaignBackup';
 import {
   filterAndSortCharacters,
   rosterClassOptions,
@@ -91,8 +92,9 @@ export default function RosterPage() {
     beginnerMode,
     campaignState,
     updateCampaignState,
+    replaceCampaignState,
     privateCampaignState,
-    updatePrivateCampaignState,
+    replacePrivateCampaignState,
   } = useGame();
   const navigate = useNavigate();
   const [filter, setFilter] = useState('');
@@ -109,6 +111,7 @@ export default function RosterPage() {
     readLocalValue(ROSTER_FAVORITES_KEY, {}),
   );
   const [pendingImport, setPendingImport] = useState(null);
+  const [pendingCampaignImport, setPendingCampaignImport] = useState(null);
   const [joinInviteCode, setJoinInviteCode] = useState(readIncomingInviteCode);
   const [joinInviteOpen, setJoinInviteOpen] = useState(() => Boolean(readIncomingInviteCode()));
   const [joiningInvite, setJoiningInvite] = useState(false);
@@ -322,63 +325,48 @@ export default function RosterPage() {
   };
 
   const exportFullCampaign = () => {
-    const payload = {
-      format: 'obsidiana-campaign-backup',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      campaign: activeCampaign?.name || 'Campaña',
+    const payload = createCampaignBackup({
+      campaign: activeCampaign,
       characters,
-      partyLoot,
-      journalEntries,
-      campaignNotes,
-      playerInfo: campaignState.playerInfo || null,
-      dmTopics: privateCampaignState.dmTopics || null,
-      dmTools: privateCampaignState.dmTools || null,
-      playerPoll: campaignState.playerPoll || null,
-      liveTable: campaignState.liveTable || null,
-    };
+      campaignState: {
+        ...campaignState,
+        sharedPartyLoot: partyLoot,
+        sharedJournal: journalEntries,
+        sharedNotes: campaignNotes,
+      },
+      privateCampaignState,
+    });
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
     link.download = `campana-${(activeCampaign?.id || 'baldur')}-${new Date().toISOString().slice(0, 10)}.json`;
     link.click();
-    URL.revokeObjectURL(url);
-    toast('Respaldo completo de campaña exportado', 'heal');
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Respaldo completo exportado; incluye notas privadas del DM. Guárdalo en un lugar seguro.', 'heal');
   };
 
   const importCharacters = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setPendingImport(null);
+    setPendingCampaignImport(null);
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        if (!Array.isArray(parsed)) {
-          if (parsed && typeof parsed === 'object' && Array.isArray(parsed.characters)) {
-            const normalized = parsed.characters.map(normalizeCharacter);
-            replaceCharacters(normalized);
-            if (parsed.partyLoot) setPartyLoot(parsed.partyLoot);
-            if (Array.isArray(parsed.journalEntries)) setJournalEntries(parsed.journalEntries);
-            if (typeof parsed.campaignNotes === 'string') setCampaignNotes(parsed.campaignNotes);
-            const importedData = separateCampaignData({
-              dmTopics: parsed.dmTopics,
-              dmTools: parsed.dmTools,
-              playerInfo: parsed.playerInfo,
-            }, parsed.privateState);
-            if (Object.keys(importedData.shared).length) {
-              updateCampaignState(importedData.shared);
-            }
-            if (Object.keys(importedData.privateState).length) {
-              updatePrivateCampaignState(importedData.privateState);
-            }
-            const importedState = {};
-            if (Object.prototype.hasOwnProperty.call(parsed, 'playerPoll')) importedState.playerPoll = parsed.playerPoll;
-            if (Object.prototype.hasOwnProperty.call(parsed, 'liveTable')) importedState.liveTable = parsed.liveTable;
-            if (Object.keys(importedState).length) updateCampaignState(importedState);
-            toast(`Campaña restaurada (${normalized.length} fichas)`, 'heal');
-            return;
+        const backup = normalizeCampaignBackup(parsed);
+        if (backup) {
+          const normalized = backup.characters.map(normalizeCharacter);
+          const ids = new Set(normalized.map((character) => character.id));
+          if (ids.size !== normalized.length) {
+            throw new Error('El respaldo contiene personajes con identificadores repetidos.');
           }
+          setPendingImport(null);
+          setPendingCampaignImport({ ...backup, characters: normalized });
+          return;
+        }
+        if (!Array.isArray(parsed)) {
           if (parsed && typeof parsed === 'object') {
             const single = normalizeCharacter(parsed);
             const exists = characters.some((c) => c.id === single.id);
@@ -394,6 +382,7 @@ export default function RosterPage() {
         if (ids.size !== normalized.length) {
           throw new Error('Hay fichas con el mismo "id"');
         }
+        setPendingCampaignImport(null);
         setPendingImport(normalized);
       } catch (error) {
         toast(
@@ -418,6 +407,25 @@ export default function RosterPage() {
       'heal',
     );
     setPendingImport(null);
+  };
+
+  const confirmCampaignImport = () => {
+    if (!pendingCampaignImport) return;
+    if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
+      toast('Solo el DM propietario puede restaurar un respaldo completo de una campaña compartida.', 'danger');
+      setPendingCampaignImport(null);
+      return;
+    }
+    const importedData = separateCampaignData({
+      ...pendingCampaignImport.campaignState,
+      dmTopics: pendingCampaignImport.privateCampaignState.dmTopics,
+      dmTools: pendingCampaignImport.privateCampaignState.dmTools,
+    }, pendingCampaignImport.privateCampaignState);
+    replaceCharacters(pendingCampaignImport.characters);
+    replaceCampaignState(importedData.shared);
+    replacePrivateCampaignState(importedData.privateState);
+    toast(`Respaldo de campaña restaurado (${pendingCampaignImport.characters.length} personajes).`, 'heal');
+    setPendingCampaignImport(null);
   };
 
   const favoriteCharacterIds = useMemo(
@@ -1680,6 +1688,15 @@ export default function RosterPage() {
         confirmLabel="Importar y Reemplazar"
         onConfirm={confirmImport}
         onCancel={() => setPendingImport(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingCampaignImport)}
+        variant="danger"
+        title="¿Restaurar el respaldo de campaña?"
+        message={`Se reemplazarán ${characters.length} personajes y todos los datos de la campaña, incluidas las notas privadas del DM. Esta acción no se puede deshacer. El archivo contiene ${pendingCampaignImport?.characters.length || 0} personajes.`}
+        confirmLabel="Restaurar respaldo"
+        onConfirm={confirmCampaignImport}
+        onCancel={() => setPendingCampaignImport(null)}
       />
     </div>
   );

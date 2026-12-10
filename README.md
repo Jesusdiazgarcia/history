@@ -21,6 +21,20 @@ La aplicación se puede instalar desde el navegador compatible y conserva la int
 - El historial local de tiradas recoge las tiradas de la ficha durante la campaña; no se sincroniza con Supabase.
 - El DM puede previsualizar la mesa pública, revelar pistas privadas una por una y preparar un cierre de sesión con asistencia, diario y botín para revisarlo antes de archivarlo.
 - Las plantillas de encuentro reutilizan los enemigos guardados y también recuerdan el entorno elegido.
+- Desde el móvil, el DM puede asignar y publicar misiones, compartir tarjetas de PNJ sin revelar sus notas privadas, ofrecer botín, registrar decisiones y publicar consecuencias del mundo.
+- En la mesa, cada jugador puede reportar avances de misión e interés por objetos, consultar resúmenes anteriores y confirmar si su ficha está lista o necesita ayuda.
+- El combate comparte efectos de héroes solo si el DM activa **Compartir efectos de héroes**; nunca publica los efectos de enemigos.
+- El modo principiante orienta sobre posibles habilidades según la acción descrita, sin reemplazar el criterio del DM. El control de accesibilidad permite ampliar texto y aumentar el contraste en toda la aplicación.
+- Estas funciones se guardan en los campos JSON de campaña ya existentes; no requieren columnas SQL nuevas.
+- Las tiradas muestran el dado, el bonificador aplicado y el total; el temporizador del DM admite duraciones predefinidas o personalizadas.
+- Las preparaciones de sesión guardan escenas, PNJ, pistas y encuentros con una lista reutilizable; el tablero privado del DM también permite anotar vínculos entre PNJ y facciones.
+- El constructor de encuentros estima dificultad con los personajes presentes y guarda el resultado en la biblioteca de combate. La sección de continuidad destaca misiones activas, pistas pendientes y notas sin resolver.
+- **Respaldo Campaña** exporta el estado compartido y privado completo como JSON. Importar un respaldo pide confirmación y reemplaza los datos de la campaña activa; los respaldos anteriores siguen siendo compatibles.
+- La búsqueda global se abre desde el botón flotante o con `Ctrl+K`; el contenido privado solo se incorpora a los resultados dentro de la página del DM.
+- En las pantallas de jugador, la navegación inferior móvil da acceso a Mesa, Ficha, Grimorio y Combate. El inventario se mantiene compacto y sus controles aparecen al expandir cada objeto.
+- Los jugadores pueden activar avisos de turno y vibración opcional; las preferencias se guardan por campaña. Los cambios de voto, avance e interés por botín permiten deshacer durante unos segundos.
+- El DM abre el **Centro de mando** en modo simple o avanzado. En avanzado puede ordenar escenas con notas privadas y publicar solo su título y descripción al proyector.
+- La vista de proyector muestra únicamente la escena y los datos públicos del tablero; el estado de sincronización y la actividad reciente permiten revisar qué jugador hizo cada cambio.
 
 ## Sincronizar una party
 
