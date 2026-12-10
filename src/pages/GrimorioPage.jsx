@@ -48,6 +48,7 @@ function SpellDetails({
 }) {
   const [castLevel, setCastLevel] = useState(spell.level);
   const [checkedBeforeCasting, setCheckedBeforeCasting] = useState(false);
+  const canCast = spell.level === 0 || availableLevels.some((level) => level >= spell.level);
 
   return (
     <>
@@ -90,7 +91,26 @@ function SpellDetails({
             />
             Ya revisé alcance, objetivo y coste.
           </label>
+          {spell.conc && (
+            <details className="mt-xs rounded bg-surface-2/60 px-sm">
+              <summary className="min-h-11 cursor-pointer py-sm text-label-sm font-semibold text-accent-gold">
+                ¿Qué significa concentración?
+              </summary>
+              <p className="pb-sm text-label-sm text-text-secondary">
+                Mantén un solo conjuro de concentración a la vez. Si recibes daño, podrías tener que
+                superar una salvación de Constitución para mantenerlo.
+              </p>
+            </details>
+          )}
         </section>
+      )}
+
+      {beginnerMode && showCast && !canCast && (
+        <p className="rounded bg-semantic-warning/10 px-sm py-xs text-label-sm text-semantic-warning" role="status">
+          {spell.ritual
+            ? 'No tienes espacios disponibles. Puedes lanzarlo como ritual sin gastar uno.'
+            : 'No tienes espacios de este nivel disponibles. Recupera espacios con un descanso.'}
+        </p>
       )}
 
       <div className="p-md rounded bg-surface-2 border-subtle text-body-sm">
@@ -127,7 +147,7 @@ function SpellDetails({
           <button
             type="button"
             onClick={() => onCast(castLevel)}
-            disabled={beginnerMode && showCast && !checkedBeforeCasting}
+            disabled={beginnerMode && showCast && (!canCast || !checkedBeforeCasting)}
             className="min-h-11 w-full py-sm rounded bg-semantic-magic text-on-semantic-magic font-semibold text-label-lg hover:brightness-110 disabled:opacity-45"
           >
             {spell.level > 0 && castLevel > spell.level
@@ -331,9 +351,9 @@ export default function GrimorioPage() {
   const pactSlotKey = '3';
   const isPact = Boolean(char.pactLevel);
   const availableCastingLevels = [...new Set(
-    Object.keys(char.slots || {}).map((lvl) =>
-      isPact && lvl === PACT_SLOT_KEY ? char.pactLevel : Number(lvl),
-    ),
+    Object.entries(char.slots || {})
+      .filter(([, slots]) => Array.isArray(slots) && slots.some(Boolean))
+      .map(([lvl]) => isPact && lvl === PACT_SLOT_KEY ? char.pactLevel : Number(lvl)),
   )].filter(Number.isFinite).sort((a, b) => a - b);
   const tierLabel = (lvl) =>
     isPact && lvl === pactSlotKey ? `Pacto (Nv. ${char.pactLevel})` : `Nivel ${lvl}`;
@@ -561,7 +581,15 @@ export default function GrimorioPage() {
                       )}
                     </div>
                     <span className="text-label-sm text-text-secondary">
-                      {levelLabel(spell.level)} · {spell.school} · {spell.time}
+                      {beginnerMode
+                        ? `${levelLabel(spell.level)} · ${spell.school} · ${
+                            spell.level === 0
+                              ? 'No gasta espacio'
+                              : availableCastingLevels.some((level) => level >= spell.level)
+                                ? 'Usa un espacio'
+                                : 'Sin espacios'
+                          }${spell.conc ? ' · Concentración' : ''}${spell.ritual ? ' · Ritual' : ''}`
+                        : `${levelLabel(spell.level)} · ${spell.school} · ${spell.time}`}
                     </span>
                   </div>
                   <div className="flex items-center gap-xs shrink-0">
@@ -590,9 +618,16 @@ export default function GrimorioPage() {
                         if (beginnerMode) openDetail(spell);
                         else castSpell(spell);
                       }}
+                      aria-label={beginnerMode && spell.level > 0 && !availableCastingLevels.some((level) => level >= spell.level)
+                        ? spell.ritual
+                          ? `Ver opciones de ${spell.name}`
+                          : `Ver detalles de ${spell.name}, sin espacios disponibles`
+                        : `${beginnerMode ? 'Ver y lanzar' : 'Lanzar'} ${spell.name}`}
                       className="min-h-11 px-md py-xs rounded bg-surface-1 border border-accent-gold/40 text-accent-gold hover:bg-surface-hover text-label-sm font-semibold shrink-0"
                     >
-                      {beginnerMode ? 'Ver y lanzar' : 'Lanzar'}
+                      {beginnerMode && spell.level > 0 && !availableCastingLevels.some((level) => level >= spell.level)
+                        ? spell.ritual ? 'Ver opciones' : 'Ver detalles'
+                        : beginnerMode ? 'Ver y lanzar' : 'Lanzar'}
                     </button>
                   </div>
                 </div>

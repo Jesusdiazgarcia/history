@@ -50,17 +50,22 @@ function ToastViewport() {
             />
             <span className="truncate">{t.message}</span>
           </div>
-          {t.action && (
-            <button
-              type="button"
-              onClick={() => {
-                t.action.onClick();
-                dismissToast(t.id);
-              }}
-              className="px-sm py-0.5 rounded bg-accent-gold/20 border border-accent-gold/50 text-accent-gold text-label-sm font-semibold shrink-0 hover:bg-accent-gold/30"
-            >
-              {t.action.label}
-            </button>
+          {t.action?.length > 0 && (
+            <div className="flex shrink-0 flex-wrap justify-end gap-xs">
+              {t.action.map((action) => (
+                <button
+                  key={action.label}
+                  type="button"
+                  onClick={() => {
+                    action.onClick();
+                    dismissToast(t.id);
+                  }}
+                  className="min-h-11 px-sm py-0.5 rounded bg-accent-gold/20 border border-accent-gold/50 text-accent-gold text-label-sm font-semibold hover:bg-accent-gold/30"
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       ))}

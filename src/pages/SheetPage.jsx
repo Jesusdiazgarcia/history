@@ -77,6 +77,7 @@ const SKILL_HINTS = {
   supervivencia: 'Seguir rastros, orientarte y sobrevivir en la naturaleza.',
   tratoAnimales: 'Calmar, entrenar o interpretar el comportamiento de animales.',
 };
+const QUICK_SKILL_KEYS = ['percepcion', 'sigilo', 'perspicacia', 'atletismo'];
 
 export default function SheetPage() {
   const { id } = useParams();
@@ -299,8 +300,21 @@ export default function SheetPage() {
     const raw = Math.max(0, Number(delta) || 0);
     const amount = Math.max(0, Math.floor(raw * mult));
     if (!amount) return;
+    const previousHp = char.hp.current;
+    const previousConcentration = char.concentration;
+    const nextHp = mode === 'damage' ? Math.max(0, previousHp - amount) : null;
+    const undoHpChange = {
+      label: 'Deshacer',
+      onClick: () =>
+        update((c) => ({
+          ...c,
+          hp: { ...c.hp, current: previousHp },
+          ...(mode === 'damage' && nextHp === 0
+            ? { concentration: previousConcentration }
+            : {}),
+        })),
+    };
     if (mode === 'damage') {
-      const nextHp = Math.max(0, char.hp.current - amount);
       const concSpell = char.concentration;
       update((c) => ({
         ...c,
@@ -309,38 +323,41 @@ export default function SheetPage() {
       }));
       triggerFlash('damage');
       if (concSpell && nextHp === 0) {
-        toast(`-${amount} PG · Concentración perdida en ${concSpell} (0 PG)`, 'danger');
+        toast(`-${amount} PG · Concentración perdida en ${concSpell} (0 PG)`, 'danger', undoHpChange);
       } else if (concSpell) {
         const dc = Math.max(10, Math.floor(amount / 2));
         const conSaveBonus = saveTotal(char, 'con');
-        toast(`-${amount} PG · Concentración CD ${dc}`, 'danger', {
-          label: `Tirar CON (CD ${dc})`,
-          onClick: () => {
-            const hasWarCaster = (char.traits || []).some((t) =>
-              t.name.includes('Conjurador de Guerra'),
-            );
-            const d20 = hasWarCaster ? Math.max(rand(20), rand(20)) : rand(20);
-            const total = d20 + conSaveBonus;
-            const ok = total >= dc;
-            addLog({
-              kind: d20 === 20 ? 'crit' : d20 === 1 ? 'fumble' : 'normal',
-              label: `Concentración (${concSpell})${hasWarCaster ? ' [Ventaja]' : ''}`,
-              total,
-              detail: `${d20}${signed(conSaveBonus)} vs CD ${dc}`,
-            });
-            if (!ok) {
-              update((c) => ({ ...c, concentration: '' }));
-              toast(`Fallo (${total} vs CD ${dc}): Concentración perdida`, 'danger');
-            } else {
-              toast(
-                `Éxito (${total} vs CD ${dc}): Mantienes ${concSpell}${hasWarCaster ? ' (Conjurador)' : ''}`,
-                'heal',
+        toast(`-${amount} PG · Concentración CD ${dc}`, 'danger', [
+          undoHpChange,
+          {
+            label: `Tirar CON (CD ${dc})`,
+            onClick: () => {
+              const hasWarCaster = (char.traits || []).some((t) =>
+                t.name.includes('Conjurador de Guerra'),
               );
-            }
+              const d20 = hasWarCaster ? Math.max(rand(20), rand(20)) : rand(20);
+              const total = d20 + conSaveBonus;
+              const ok = total >= dc;
+              addLog({
+                kind: d20 === 20 ? 'crit' : d20 === 1 ? 'fumble' : 'normal',
+                label: `Concentración (${concSpell})${hasWarCaster ? ' [Ventaja]' : ''}`,
+                total,
+                detail: `${d20}${signed(conSaveBonus)} vs CD ${dc}`,
+              });
+              if (!ok) {
+                update((c) => ({ ...c, concentration: '' }));
+                toast(`Fallo (${total} vs CD ${dc}): Concentración perdida`, 'danger');
+              } else {
+                toast(
+                  `Éxito (${total} vs CD ${dc}): Mantienes ${concSpell}${hasWarCaster ? ' (Conjurador)' : ''}`,
+                  'heal',
+                );
+              }
+            },
           },
-        });
+        ]);
       } else {
-        toast(`-${amount} PG de daño recibido`, 'danger');
+        toast(`-${amount} PG de daño recibido`, 'danger', undoHpChange);
       }
     } else {
       const maxCap = effectiveMaxHp(char);
@@ -349,7 +366,7 @@ export default function SheetPage() {
         hp: { ...c.hp, current: Math.min(maxCap, c.hp.current + amount) },
       }));
       triggerFlash('heal');
-      toast(`+${amount} PG curados`, 'heal');
+      toast(`+${amount} PG curados`, 'heal', undoHpChange);
     }
   };
 
@@ -806,6 +823,46 @@ export default function SheetPage() {
   const tierLabel = (lvl) =>
     pactLevel && lvl === pactSlotKey ? `Pacto (Nv. ${pactLevel})` : `Nivel ${lvl}`;
 
+  const renderSkillRows = (skills) =>
+    skills.map((sk) => {
+      const value = char.skills?.[sk.key] || 0;
+      const total = skillTotal(char, sk);
+      return (
+        <div key={sk.key} className="py-1.5 flex items-center justify-between gap-sm">
+          <div className="flex items-center gap-sm min-w-0">
+            <button
+              onClick={() => cycleSkill(sk.key)}
+              aria-label={`Cambiar competencia de ${sk.name}`}
+              className="p-1 rounded hover:bg-surface-hover shrink-0"
+            >
+              <span className={`${profClass(value)} block`} />
+            </button>
+            <span
+              className={`text-body-sm truncate ${
+                value > 0 ? 'text-text-primary font-medium' : 'text-text-secondary'
+              }`}
+            >
+              {sk.name}
+            </span>
+            <span className="text-label-sm text-text-secondary shrink-0 uppercase">
+              {sk.attr}
+            </span>
+          </div>
+          <button
+            onClick={() => rollCheck(sk.name, total)}
+            className={`roll-pill inline-flex items-center gap-xs px-sm py-0.5 rounded-full bg-surface-2 border text-label-sm font-semibold tabular-data shrink-0 ${
+              value > 0
+                ? 'border-accent-gold/40 text-accent-gold'
+                : 'border-outline/40 text-text-primary'
+            }`}
+          >
+            <span>{signed(total)}</span>
+            <Icon name="casino" size={12} className="opacity-75" />
+          </button>
+        </div>
+      );
+    });
+
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
@@ -835,12 +892,15 @@ export default function SheetPage() {
                   Nivel {char.level}
                 </span>
                 {(char.conditions || []).map((cond) => (
-                  <span
+                  <button
                     key={cond}
-                    className="px-sm py-0.5 rounded-full bg-semantic-warning/20 border border-semantic-warning text-semantic-warning text-label-sm font-semibold"
+                    type="button"
+                    onClick={() => openRulesFor(cond)}
+                    aria-label={`Ver qué significa ${cond}`}
+                    className="min-h-8 px-sm py-0.5 rounded-full bg-semantic-warning/20 border border-semantic-warning text-semantic-warning text-label-sm font-semibold"
                   >
                     {cond}
-                  </span>
+                  </button>
                 ))}
               </div>
               <p className="text-body-sm text-text-secondary truncate">
@@ -967,6 +1027,28 @@ export default function SheetPage() {
               <span>El DM te pidió una tirada</span>
               <Icon name="expand_more" size={18} />
             </summary>
+            <div className="mt-sm grid grid-cols-2 gap-xs" aria-label="Tiradas frecuentes">
+              {QUICK_SKILL_KEYS.map((key) => {
+                const skill = SKILLS.find((item) => item.key === key);
+                if (!skill) return null;
+                const total = skillTotal(char, skill);
+                return (
+                  <button
+                    key={skill.key}
+                    type="button"
+                    onClick={() => rollCheck(skill.name, total)}
+                    aria-label={`Tirar ${skill.name}`}
+                    className="min-h-11 inline-flex items-center justify-between gap-xs rounded bg-surface-2 border-subtle px-sm text-label-sm font-semibold text-text-primary hover:border-accent-gold/40"
+                  >
+                    <span>{skill.name}</span>
+                    <span className="inline-flex items-center gap-xs text-accent-gold tabular-data">
+                      {signed(total)}
+                      <Icon name="casino" size={12} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
             <form onSubmit={rollGuidedCheck} className="mt-sm grid grid-cols-1 gap-sm sm:grid-cols-2">
               <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                 Qué tiras
@@ -1012,19 +1094,28 @@ export default function SheetPage() {
                   </select>
                 </label>
               )}
-              <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
-                Dificultad indicada por el DM (CD)
-                <input
-                  type="number"
-                  min="1"
-                  value={guidedRoll.dc}
-                  onChange={(event) => {
-                    setGuidedRoll((current) => ({ ...current, dc: event.target.value }));
-                    setGuidedRollResult(null);
-                  }}
-                  className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
-                />
-              </label>
+              <div className="flex items-end gap-xs">
+                <label className="flex min-w-0 flex-1 flex-col gap-xs text-label-sm text-text-secondary">
+                  Dificultad indicada por el DM (CD)
+                  <input
+                    type="number"
+                    min="1"
+                    value={guidedRoll.dc}
+                    onChange={(event) => {
+                      setGuidedRoll((current) => ({ ...current, dc: event.target.value }));
+                      setGuidedRollResult(null);
+                    }}
+                    className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => openRulesFor('CD')}
+                  className="min-h-11 px-xs text-accent-gold underline underline-offset-2"
+                >
+                  ¿Qué es CD?
+                </button>
+              </div>
               <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                 Ventaja o desventaja
                 <select
@@ -1149,55 +1240,31 @@ export default function SheetPage() {
             <section className="bg-surface-1 border-subtle rounded-lg p-md">
               <div className="flex items-center justify-between mb-sm">
                 <h2 className="epic-heading text-title-md text-accent-gold">Habilidades (18)</h2>
-                <div
-                  className="flex items-center gap-sm"
-                  title="Vacío: Sin comp. | Relleno: Competente | Doble anillo: Pericia"
-                >
-                  <span className="prof-none inline-block" />
-                  <span className="prof-proficient inline-block" />
-                  <span className="prof-expertise inline-block" />
+                {!beginnerMode && (
+                  <div
+                    className="flex items-center gap-sm"
+                    title="Vacío: Sin comp. | Relleno: Competente | Doble anillo: Pericia"
+                  >
+                    <span className="prof-none inline-block" />
+                    <span className="prof-proficient inline-block" />
+                    <span className="prof-expertise inline-block" />
+                  </div>
+                )}
+              </div>
+              {beginnerMode ? (
+                <details className="rounded bg-surface-2/50 px-sm">
+                  <summary className="min-h-11 cursor-pointer py-sm text-label-sm font-semibold text-accent-gold">
+                    Ver las 18 habilidades
+                  </summary>
+                  <div className="flex max-h-[430px] flex-col divide-y divide-outline/20 overflow-y-auto pr-xs">
+                    {renderSkillRows(SKILLS)}
+                  </div>
+                </details>
+              ) : (
+                <div className="flex max-h-[430px] flex-col divide-y divide-outline/20 overflow-y-auto pr-xs">
+                  {renderSkillRows(SKILLS)}
                 </div>
-              </div>
-              <div className="flex flex-col divide-y divide-outline/20 max-h-[430px] overflow-y-auto pr-xs">
-                {SKILLS.map((sk) => {
-                  const value = char.skills?.[sk.key] || 0;
-                  const total = skillTotal(char, sk);
-                  return (
-                    <div key={sk.key} className="py-1.5 flex items-center justify-between gap-sm">
-                      <div className="flex items-center gap-sm min-w-0">
-                        <button
-                          onClick={() => cycleSkill(sk.key)}
-                          aria-label={`Cambiar competencia de ${sk.name}`}
-                          className="p-1 rounded hover:bg-surface-hover shrink-0"
-                        >
-                          <span className={`${profClass(value)} block`} />
-                        </button>
-                        <span
-                          className={`text-body-sm truncate ${
-                            value > 0 ? 'text-text-primary font-medium' : 'text-text-secondary'
-                          }`}
-                        >
-                          {sk.name}
-                        </span>
-                        <span className="text-label-sm text-text-secondary shrink-0 uppercase">
-                          {sk.attr}
-                        </span>
-                      </div>
-                      <button
-                        onClick={() => rollCheck(sk.name, total)}
-                        className={`roll-pill inline-flex items-center gap-xs px-sm py-0.5 rounded-full bg-surface-2 border text-label-sm font-semibold tabular-data shrink-0 ${
-                          value > 0
-                            ? 'border-accent-gold/40 text-accent-gold'
-                            : 'border-outline/40 text-text-primary'
-                        }`}
-                      >
-                        <span>{signed(total)}</span>
-                        <Icon name="casino" size={12} className="opacity-75" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
+              )}
             </section>
           </aside>
 
@@ -1207,8 +1274,10 @@ export default function SheetPage() {
               className={`${tab === 'combate' ? 'flex' : 'hidden'} lg:flex flex-col gap-md`}
             >
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-sm">
-                <div
-                  title="Clase de Armadura: el resultado que debe igualar o superar un ataque para golpearte"
+                <button
+                  type="button"
+                  onClick={() => openRulesFor('CA')}
+                  aria-label={`Clase de Armadura ${char.ac}: el resultado que un ataque debe igualar o superar para impactarte`}
                   className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col items-center justify-center"
                 >
                   <div className="heraldic-shield bg-surface-2 border border-accent-gold/60 w-14 h-16 flex flex-col items-center justify-center">
@@ -1220,7 +1289,7 @@ export default function SheetPage() {
                     </span>
                   </div>
                   <span className="text-label-sm text-text-secondary mt-xs">Armadura</span>
-                </div>
+                </button>
 
                 <button
                   onClick={() => rollCheck('Iniciativa', desMod)}

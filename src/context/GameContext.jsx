@@ -450,12 +450,15 @@ export function GameProvider({ children }) {
   const toast = useCallback(
     (message, tone = 'gold', action = null) => {
       const id = crypto.randomUUID();
+      const actions = (Array.isArray(action) ? action : action ? [action] : []).filter(
+        (item) => item && typeof item.label === 'string' && typeof item.onClick === 'function',
+      );
       if (soundEnabled) playTone(tone);
-      setToasts((list) => [...list, { id, message, tone, action }]);
+      setToasts((list) => [...list, { id, message, tone, action: actions }]);
       timers.current[id] = setTimeout(() => {
         setToasts((list) => list.filter((t) => t.id !== id));
         delete timers.current[id];
-      }, action ? 5200 : 3200);
+      }, actions.length ? 5200 : 3200);
     },
     [soundEnabled],
   );

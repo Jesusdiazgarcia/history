@@ -406,6 +406,14 @@ export default function CombatPage() {
       ]
     : [];
   const activeChecklistDone = turnChecklistItems.filter((item) => checkedTurnSteps.includes(item.id)).length;
+  const remainingTurnActions = activeEntry
+    ? [
+        !activeEntry.actionUsed && 'acción',
+        !activeEntry.bonusActionUsed && 'acción adicional',
+        !activeEntry.movementUsed && 'movimiento',
+        !activeEntry.reactionUsed && 'reacción',
+      ].filter(Boolean)
+    : [];
 
   const recordUndo = (label) => {
     const snapshot = JSON.parse(JSON.stringify({ encounter, characters }));
@@ -1545,6 +1553,13 @@ export default function CombatPage() {
             )}
             {!playerView && activeEntry && (
               <>
+                {beginnerMode && (
+                  <p className="mt-xs text-label-sm text-text-secondary" aria-live="polite">
+                    {remainingTurnActions.length
+                      ? `Te queda${remainingTurnActions.length === 1 ? '' : 'n'}: ${remainingTurnActions.join(', ')}.`
+                      : 'Ya usaste las opciones de este turno.'}
+                  </p>
+                )}
                 <div className="mt-xs grid grid-cols-4 gap-xs lg:hidden">
                   {[
                     ['actionUsed', 'Acción'],

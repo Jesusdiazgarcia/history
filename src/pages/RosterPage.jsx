@@ -502,29 +502,68 @@ export default function RosterPage() {
               <Icon name="swords" size={18} />
               <span>Combate</span>
             </button>
-            <button
-              onClick={exportCharacters}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-lg transition-colors"
+            <div className="hidden items-center gap-sm sm:flex">
+              <button
+                onClick={exportCharacters}
+                className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-lg transition-colors"
+              >
+                <Icon name="download" size={18} />
+                <span>Exportar</span>
+              </button>
+              <button
+                onClick={() => importRef.current?.click()}
+                className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-lg transition-colors"
+              >
+                <Icon name="upload" size={18} />
+                <span>Importar</span>
+              </button>
+              <button
+                type="button"
+                onClick={importHeroCode}
+                title="Importar personaje por código"
+                className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-lg transition-colors"
+              >
+                <Icon name="qr_code" size={18} />
+                <span>Código</span>
+              </button>
+            </div>
+            <details
+              className="relative sm:hidden"
+              onClick={(event) => {
+                if (event.target.closest('button')) event.currentTarget.open = false;
+              }}
             >
-              <Icon name="download" size={18} />
-              <span>Exportar</span>
-            </button>
-            <button
-              onClick={() => importRef.current?.click()}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-lg transition-colors"
-            >
-              <Icon name="upload" size={18} />
-              <span>Importar</span>
-            </button>
-            <button
-              type="button"
-              onClick={importHeroCode}
-              title="Importar personaje por código"
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold text-label-lg transition-colors"
-            >
-              <Icon name="qr_code" size={18} />
-              <span className="hidden sm:inline">Código</span>
-            </button>
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-xs rounded bg-surface-2 border-subtle px-sm text-label-sm text-text-secondary">
+                Más
+                <Icon name="expand_more" size={16} />
+              </summary>
+              <div className="absolute right-0 top-full z-50 mt-xs flex w-48 flex-col gap-xs rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
+                <button
+                  type="button"
+                  onClick={exportCharacters}
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name="download" size={18} />
+                  Exportar personajes
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importRef.current?.click()}
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name="upload" size={18} />
+                  Importar archivo
+                </button>
+                <button
+                  type="button"
+                  onClick={importHeroCode}
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name="qr_code" size={18} />
+                  Importar por código
+                </button>
+              </div>
+            </details>
             <input
               ref={importRef}
               type="file"
@@ -587,11 +626,14 @@ export default function RosterPage() {
 
         {beginnerMode && (
           <BeginnerTip
-            title="Empieza por tu personaje"
-            action={{ label: 'Practicar con un encuentro guiado', onClick: () => navigate('/aprender') }}
+            title={characters.length ? `Continúa con ${characters[0].name}` : 'Empieza por tu personaje'}
+            action={characters.length
+              ? { label: 'Abrir su ficha', onClick: () => navigate(`/hoja/${characters[0].id}`) }
+              : { label: 'Crear personaje', onClick: () => navigate('/forja') }}
           >
-            Abre tu hoja para consultar tus opciones. Si no sabes qué tirar, pregunta al DM qué habilidad
-            encaja con lo que quieres intentar.
+            {characters.length
+              ? 'Consulta sus opciones y pulsa una tirada cuando el DM te lo pida.'
+              : 'Crea tu primer héroe. Después podrás consultar sus opciones y tirar dados desde su ficha.'}
           </BeginnerTip>
         )}
 
@@ -886,7 +928,16 @@ export default function RosterPage() {
               </div>
             )}
             {characters.length === 0 ? (
-              <p className="text-body-sm text-text-secondary">Sin héroes en la campaña actual.</p>
+              <div className="flex flex-col items-start gap-sm rounded-lg border border-dashed border-outline/50 bg-surface-2/40 p-md">
+                <p className="text-body-sm text-text-secondary">Todavía no hay héroes en esta campaña.</p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/forja')}
+                  className="min-h-11 rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold"
+                >
+                  Crear el primer personaje
+                </button>
+              </div>
             ) : (
               <table className="w-full text-left border-collapse text-body-sm">
                 <thead>
