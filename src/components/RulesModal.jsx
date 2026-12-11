@@ -111,7 +111,7 @@ export default function RulesModal({ open, onClose, query = '', onQueryChange })
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg w-full max-w-[40rem] max-h-[90dvh] flex flex-col gap-sm sm:gap-md shadow-2xl"
+        className="bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg w-full max-w-[40rem] max-h-[90dvh] overflow-hidden flex flex-col gap-sm sm:gap-md shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-outline/40 pb-md">
           <div className="flex items-center gap-sm">
@@ -161,7 +161,7 @@ export default function RulesModal({ open, onClose, query = '', onQueryChange })
           ))}
         </div>
 
-        <div className="overflow-y-auto flex-1 divide-y divide-outline/20 pr-xs">
+        <div className="min-h-0 overflow-y-auto flex-1 divide-y divide-outline/20 pr-xs">
           {(searchQuery.trim()
             ? SECTIONS.flatMap((section) =>
                 section.items

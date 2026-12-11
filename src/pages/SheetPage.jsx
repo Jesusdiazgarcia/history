@@ -2821,20 +2821,20 @@ export default function SheetPage() {
           aria-modal="true"
           aria-labelledby="modal-title"
           onClick={() => setModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center p-lg bg-canvas/80 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-sm bg-canvas/80 backdrop-blur-md sm:p-lg"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[32rem] shadow-2xl flex flex-col gap-md"
+            className="max-h-[calc(100dvh-2rem)] w-full max-w-[32rem] overflow-y-auto bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg shadow-2xl flex flex-col gap-md"
           >
             <div className="flex items-center justify-between border-b border-outline/40 pb-sm">
-              <h3 id="modal-title" className="epic-heading text-headline-lg text-accent-gold">
+              <h3 id="modal-title" className="epic-heading text-title-md text-accent-gold sm:text-headline-lg">
                 {editingIndex === null ? 'Nuevo Ataque' : 'Editar Ataque'}
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
                 aria-label="Cerrar modal"
-                className="p-xs rounded text-text-secondary hover:text-accent-gold"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-text-secondary hover:text-accent-gold"
               >
                 <Icon name="close" size={20} />
               </button>
@@ -2854,7 +2854,7 @@ export default function SheetPage() {
                   className="px-md py-sm rounded bg-surface-2 border-subtle text-text-primary focus:border-accent-gold focus:outline-none"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-md">
+              <div className="grid grid-cols-1 gap-sm sm:grid-cols-2 sm:gap-md">
                 <div className="flex flex-col gap-xs">
                   <label htmlFor="atk-bonus" className="text-label-lg text-text-secondary">
                     Bonificador Impacto
@@ -2895,17 +2895,17 @@ export default function SheetPage() {
                   className="px-md py-sm rounded bg-surface-2 border-subtle text-text-primary focus:border-accent-gold focus:outline-none"
                 />
               </div>
-              <div className="flex items-center justify-end gap-sm pt-sm border-t border-outline/40">
+              <div className="flex flex-col-reverse gap-sm pt-sm border-t border-outline/40 sm:flex-row sm:justify-end">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-md py-sm rounded bg-surface-2 text-text-secondary hover:text-text-primary text-label-lg"
+                  className="min-h-11 rounded bg-surface-2 px-md text-label-lg text-text-secondary hover:text-text-primary"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-lg py-sm rounded bg-accent-gold text-on-accent-gold font-semibold hover:brightness-110 text-label-lg"
+                  className="min-h-11 rounded bg-accent-gold px-lg text-label-lg font-semibold text-on-accent-gold hover:brightness-110"
                 >
                   {editingIndex === null ? 'Guardar Ataque' : 'Guardar Cambios'}
                 </button>

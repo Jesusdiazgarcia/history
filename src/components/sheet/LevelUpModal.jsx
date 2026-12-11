@@ -31,9 +31,9 @@ export default function LevelUpModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="levelup-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-lg bg-canvas/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-sm bg-canvas/80 backdrop-blur-md sm:p-lg"
     >
-      <div className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[29rem] max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div className="bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg w-full max-w-[29rem] max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-2xl">
         <div className="flex items-center justify-between border-b border-outline/40 pb-md mb-md">
           <h2 id="levelup-modal-title" className="epic-heading text-headline-lg text-accent-gold">
             Subir a Nivel {nextLvl}
@@ -41,7 +41,7 @@ export default function LevelUpModal({
           <button
             onClick={onClose}
             aria-label="Cerrar asistente de nivel"
-            className="p-xs rounded text-text-secondary hover:text-accent-gold"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-text-secondary hover:text-accent-gold"
           >
             <Icon name="close" size={20} />
           </button>
@@ -217,17 +217,17 @@ export default function LevelUpModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-sm pt-sm border-t border-outline/40">
+          <div className="flex flex-col-reverse gap-sm pt-sm border-t border-outline/40 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={onClose}
-              className="px-md py-sm rounded bg-surface-2 text-text-secondary hover:text-text-primary text-label-lg"
+              className="min-h-11 rounded bg-surface-2 px-md text-label-lg text-text-secondary hover:text-text-primary"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-lg py-sm rounded bg-semantic-hp text-on-semantic-hp font-semibold hover:brightness-110 text-label-lg"
+              className="min-h-11 rounded bg-semantic-hp px-lg text-label-lg font-semibold text-on-semantic-hp hover:brightness-110"
             >
               Confirmar Nivel {nextLvl}
             </button>

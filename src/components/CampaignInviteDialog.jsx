@@ -54,7 +54,7 @@ export default function CampaignInviteDialog({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-canvas/85 p-md backdrop-blur-md sm:p-lg">
+    <div className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-canvas/85 p-sm backdrop-blur-md sm:p-lg">
       <section
         ref={dialogRef}
         role="dialog"
@@ -66,7 +66,7 @@ export default function CampaignInviteDialog({
             : 'campaign-invite-description'
         }
         onKeyDown={handleKeyDown}
-        className="modal-enter w-full max-w-[30rem] rounded-xl border border-accent-gold/40 bg-surface-1 p-md shadow-2xl sm:p-lg"
+        className="modal-enter max-h-[calc(100dvh-2rem)] w-full max-w-[30rem] overflow-y-auto rounded-xl border border-accent-gold/40 bg-surface-1 p-md shadow-2xl sm:p-lg"
       >
         <div className="flex items-start gap-md">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-accent-gold/30 bg-accent-gold/10 text-accent-gold">

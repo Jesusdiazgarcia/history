@@ -31,11 +31,11 @@ export default function ConfirmDialog({
       aria-modal="true"
       aria-labelledby="confirm-title"
       onClick={onCancel}
-      className="fixed inset-0 z-50 flex items-center justify-center p-lg bg-canvas/80 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-sm bg-canvas/80 backdrop-blur-md sm:p-lg"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="modal-enter bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[26rem] flex flex-col gap-md shadow-2xl"
+        className="modal-enter max-h-[calc(100dvh-2rem)] w-full max-w-[26rem] overflow-y-auto bg-surface-1 border-ornate rounded-lg p-md sm:p-lg flex flex-col gap-md shadow-2xl"
       >
         <div className="flex items-start gap-md">
           <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
@@ -54,18 +54,18 @@ export default function ConfirmDialog({
             <p className="text-body-sm text-text-secondary mt-xs">{message}</p>
           </div>
         </div>
-        <div className="flex gap-sm justify-end">
+        <div className="flex flex-col-reverse gap-sm justify-end sm:flex-row">
           <button
             ref={cancelRef}
             onClick={onCancel}
-            className="px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
+            className="min-h-11 rounded bg-surface-2 px-md text-label-lg text-text-secondary hover:text-text-primary"
           >
             Cancelar
           </button>
           <button
             onClick={onConfirm}
             disabled={confirmDisabled}
-            className={`px-md py-sm rounded font-semibold text-label-lg hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 ${
+            className={`min-h-11 rounded px-md font-semibold text-label-lg hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 ${
               variant === 'danger'
                 ? 'bg-semantic-danger text-on-semantic-danger hover:brightness-110'
                 : 'bg-semantic-info text-on-semantic-info hover:brightness-110'

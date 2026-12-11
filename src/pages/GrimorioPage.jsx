@@ -680,25 +680,25 @@ export default function GrimorioPage() {
               aria-modal="true"
               aria-labelledby="spell-detail-title"
               onClick={() => setDetailOpen(false)}
-              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-lg bg-canvas/80 backdrop-blur-md lg:hidden"
+              className="fixed inset-0 z-50 flex items-end overflow-y-auto p-sm bg-canvas/80 backdrop-blur-md sm:items-center sm:p-lg lg:hidden"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[28rem] max-h-[85vh] overflow-y-auto flex flex-col gap-md"
+                className="bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg w-full max-w-[28rem] max-h-[calc(100dvh-2rem)] overflow-y-auto flex flex-col gap-md"
               >
                 <div className="flex items-start justify-between gap-sm border-b border-outline/40 pb-md">
                   <div>
                     <span className="text-label-sm text-accent-gold uppercase tracking-wider">
                       {levelLabel(selected.level)} · {selected.school}
                     </span>
-                    <h2 id="spell-detail-title" className="epic-heading text-headline-lg text-text-primary mt-xs">
+                    <h2 id="spell-detail-title" className="epic-heading text-title-md text-text-primary mt-xs sm:text-headline-lg">
                       {selected.name}
                     </h2>
                   </div>
                   <button
                     onClick={() => setDetailOpen(false)}
                     aria-label="Cerrar detalles del conjuro"
-                    className="p-xs rounded text-text-secondary hover:text-accent-gold"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-text-secondary hover:text-accent-gold"
                   >
                     <Icon name="close" size={20} />
                   </button>
@@ -728,20 +728,20 @@ export default function GrimorioPage() {
               aria-modal="true"
               aria-labelledby="homebrew-spell-title"
               onClick={() => setHomebrewOpen(false)}
-              className="fixed inset-0 z-50 flex items-center justify-center p-lg bg-canvas/80 backdrop-blur-md"
+              className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-sm bg-canvas/80 backdrop-blur-md sm:p-lg"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[30rem] max-h-[90vh] overflow-y-auto shadow-2xl"
+                className="bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg w-full max-w-[30rem] max-h-[calc(100dvh-2rem)] overflow-y-auto shadow-2xl"
               >
                 <div className="flex items-center justify-between border-b border-outline/40 pb-md mb-md">
-                  <h2 id="homebrew-spell-title" className="epic-heading text-headline-lg text-accent-gold">
+                  <h2 id="homebrew-spell-title" className="epic-heading text-title-md text-accent-gold sm:text-headline-lg">
                     Nuevo Conjuro Homebrew
                   </h2>
                   <button
                     onClick={() => setHomebrewOpen(false)}
                     aria-label="Cerrar modal"
-                    className="p-xs rounded text-text-secondary hover:text-accent-gold"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-text-secondary hover:text-accent-gold"
                   >
                     <Icon name="close" size={20} />
                   </button>
@@ -755,7 +755,7 @@ export default function GrimorioPage() {
                     onChange={(e) => setHomebrewForm((f) => ({ ...f, name: e.target.value }))}
                     className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
                   />
-                  <div className="grid grid-cols-2 gap-sm">
+                  <div className="grid grid-cols-1 gap-sm sm:grid-cols-2">
                     <input
                       type="number"
                       min="0"
@@ -773,7 +773,7 @@ export default function GrimorioPage() {
                       className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-sm">
+                  <div className="grid grid-cols-1 gap-sm sm:grid-cols-2">
                     <input
                       type="text"
                       placeholder="Tiempo (ej. 1 acción)"
@@ -797,7 +797,7 @@ export default function GrimorioPage() {
                     onChange={(e) => setHomebrewForm((f) => ({ ...f, desc: e.target.value }))}
                     className="px-md py-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
                   />
-                  <div className="flex items-center gap-md">
+                  <div className="flex flex-col gap-xs sm:flex-row sm:items-center sm:gap-md">
                     <label className="inline-flex items-center gap-xs text-body-sm text-text-secondary">
                       <input
                         type="checkbox"
@@ -815,17 +815,17 @@ export default function GrimorioPage() {
                       Ritual
                     </label>
                   </div>
-                  <div className="flex justify-end gap-sm pt-sm border-t border-outline/40">
+                  <div className="flex flex-col-reverse gap-sm pt-sm border-t border-outline/40 sm:flex-row sm:justify-end">
                     <button
                       type="button"
                       onClick={() => setHomebrewOpen(false)}
-                      className="px-md py-sm rounded bg-surface-2 text-text-secondary text-label-lg"
+                      className="min-h-11 rounded bg-surface-2 px-md text-label-lg text-text-secondary"
                     >
                       Cancelar
                     </button>
                     <button
                       type="submit"
-                      className="px-lg py-sm rounded bg-semantic-magic text-on-semantic-magic font-semibold text-label-lg"
+                      className="min-h-11 rounded bg-semantic-magic px-lg text-label-lg font-semibold text-on-semantic-magic"
                     >
                       Guardar Conjuro
                     </button>
