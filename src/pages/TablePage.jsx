@@ -73,6 +73,7 @@ export default function TablePage() {
   const selectedCharacterId = selectedCharacters[campaignId] || readSelectedCharacterId(campaignId);
   const [journalDraft, setJournalDraft] = useState('');
   const [journalTag, setJournalTag] = useState('Pista');
+  const [playerArea, setPlayerArea] = useState('mesa');
 
   const presentCharacters = useMemo(
     () => characters.filter(
@@ -349,6 +350,7 @@ export default function TablePage() {
 
   const objectiveLines = Array.isArray(board.objectives) ? board.objectives : [];
   const clueLines = Array.isArray(board.clues) ? board.clues : [];
+  const playerAreaVisibility = (area) => (playerArea === area ? 'contents' : 'hidden');
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
@@ -455,6 +457,41 @@ export default function TablePage() {
           </section>
         ) : (
           <>
+        <nav aria-label="Secciones de la mesa" className="grid grid-cols-2 gap-sm">
+          <button
+            type="button"
+            onClick={() => setPlayerArea('mesa')}
+            aria-pressed={playerArea === 'mesa'}
+            className={`flex min-h-16 items-center gap-xs rounded-lg border p-sm text-left ${
+              playerArea === 'mesa'
+                ? 'border-accent-gold bg-accent-gold/10 text-accent-gold'
+                : 'border-outline/30 bg-surface-1 text-text-secondary'
+            }`}
+          >
+            <Icon name="groups" size={20} />
+            <span className="min-w-0">
+              <span className="block text-body-sm font-semibold">En mesa</span>
+              <span className="block text-label-sm">Turnos y misiones</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPlayerArea('cronica')}
+            aria-pressed={playerArea === 'cronica'}
+            className={`flex min-h-16 items-center gap-xs rounded-lg border p-sm text-left ${
+              playerArea === 'cronica'
+                ? 'border-accent-gold bg-accent-gold/10 text-accent-gold'
+                : 'border-outline/30 bg-surface-1 text-text-secondary'
+            }`}
+          >
+            <Icon name="menu_book" size={20} />
+            <span className="min-w-0">
+              <span className="block text-body-sm font-semibold">Crónica</span>
+              <span className="block text-label-sm">Diario, botín e historial</span>
+            </span>
+          </button>
+        </nav>
+        <div className={playerAreaVisibility('mesa')}>
         {previewMode && (
           <aside className="rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 p-md">
             <p className="flex items-center gap-xs text-label-lg font-semibold text-semantic-magic">
@@ -716,6 +753,8 @@ export default function TablePage() {
           </section>
         )}
 
+        </div>
+        <div className={playerAreaVisibility('cronica')}>
         {rollHistory.length > 0 && (
           <details className="group rounded-lg border-subtle bg-surface-1 p-md">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
@@ -791,6 +830,8 @@ export default function TablePage() {
           </details>
         )}
 
+        </div>
+        <div className={playerAreaVisibility('mesa')}>
         {playerQuests.length > 0 && (
           <section className="rounded-lg border-subtle bg-surface-1 p-md">
             <h2 className="epic-heading text-title-md text-accent-gold">Misiones de la party</h2>
@@ -827,6 +868,8 @@ export default function TablePage() {
           </section>
         )}
 
+        </div>
+        <div className={playerAreaVisibility('cronica')}>
         {playerNpcs.length > 0 && (
           <section className="rounded-lg border-subtle bg-surface-1 p-md">
             <h2 className="epic-heading text-title-md text-semantic-magic">Personas conocidas</h2>
@@ -875,6 +918,8 @@ export default function TablePage() {
           </section>
         )}
 
+        </div>
+        <div className={playerAreaVisibility('mesa')}>
         {lootOffers.some((offer) => offer.status !== 'assigned') && (
           <section className="rounded-lg border-subtle bg-surface-1 p-md">
             <h2 className="epic-heading text-title-md text-accent-gold">Botín disponible</h2>
@@ -1004,6 +1049,8 @@ export default function TablePage() {
           </div>
         </details>
 
+        </div>
+        <div className={playerAreaVisibility('cronica')}>
         <details className="group rounded-lg border-subtle bg-surface-1 p-md">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
             <span className="flex items-center gap-xs">
@@ -1125,6 +1172,7 @@ export default function TablePage() {
             />
           </div>
         </details>
+        </div>
           </>
         )}
       </main>
