@@ -52,11 +52,16 @@ export default function DiceTray({
   rollCustomFormula,
   log,
   clearLog,
+  readingMode = false,
 }) {
   return (
     <aside
       aria-label="Bandeja de Dados Flotante"
-      className="fixed bottom-lg right-lg z-40 w-[330px] max-w-[calc(100vw-24px)] glass-panel border-ornate rounded-lg shadow-2xl overflow-hidden"
+      className={`fixed z-40 glass-panel border-ornate rounded-lg shadow-2xl overflow-hidden ${
+        readingMode
+          ? 'bottom-[9.5rem] left-sm right-sm w-auto max-w-none md:bottom-lg md:left-auto md:right-lg md:w-[330px] md:max-w-[calc(100vw-24px)]'
+          : 'bottom-lg right-lg w-[330px] max-w-[calc(100vw-24px)]'
+      }`}
     >
       <button
         onClick={() => setTrayOpen((v) => !v)}

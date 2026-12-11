@@ -14,29 +14,29 @@ export default function PlayerMobileNav({ characterId, activePage }) {
   return (
     <nav
       aria-label="Navegación de jugador"
-      className="player-mobile-nav fixed inset-x-0 bottom-0 z-30 border-t border-outline/40 bg-surface-1/95 backdrop-blur md:hidden"
+      className="player-mobile-nav fixed inset-x-0 bottom-0 z-30 grid w-full max-w-full grid-cols-4 gap-xs border-t border-outline/40 bg-surface-1 px-xs pt-xs md:hidden"
     >
-      <div className="mx-auto grid max-w-lg grid-cols-4 gap-xs px-xs pt-xs">
-        {LINKS.map(([id, label, icon]) => (
-          <button
-            key={id}
-            type="button"
-            aria-current={activePage === id ? 'page' : undefined}
-            onClick={() => {
-              if (id === 'table') navigate('/mesa');
-              else if (id === 'combat') navigate('/combate');
-              else if (characterId) navigate(id === 'sheet' ? `/hoja/${characterId}` : `/grimorio/${characterId}`);
-            }}
-            disabled={id !== 'table' && id !== 'combat' && !characterId}
-            className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded px-1 text-label-sm ${
-              activePage === id ? 'text-accent-gold' : 'text-text-secondary'
-            } disabled:opacity-40`}
-          >
-            <Icon name={icon} size={18} />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
+      {LINKS.map(([id, label, icon]) => (
+        <button
+          key={id}
+          type="button"
+          aria-current={activePage === id ? 'page' : undefined}
+          onClick={() => {
+            if (id === 'table') navigate('/mesa');
+            else if (id === 'combat') navigate('/combate');
+            else if (characterId) navigate(id === 'sheet' ? `/hoja/${characterId}` : `/grimorio/${characterId}`);
+          }}
+          disabled={id !== 'table' && id !== 'combat' && !characterId}
+          className={`flex min-h-11 min-w-0 w-full flex-col items-center justify-center gap-0.5 rounded px-1 text-label-sm transition-colors ${
+            activePage === id
+              ? 'bg-accent-gold/10 text-accent-gold'
+              : 'text-text-secondary hover:bg-surface-2'
+          } disabled:opacity-40`}
+        >
+          <Icon name={icon} size={18} />
+          <span className="max-w-full truncate">{label}</span>
+        </button>
+      ))}
     </nav>
   );
 }

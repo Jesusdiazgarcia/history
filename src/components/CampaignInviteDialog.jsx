@@ -10,6 +10,7 @@ export default function CampaignInviteDialog({
   inviteUrl = '',
   copyFailed = false,
   isJoining = false,
+  errorMessage = '',
   onInviteCodeChange,
   onJoin,
   onCopyLink,
@@ -59,9 +60,13 @@ export default function CampaignInviteDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby="campaign-invite-title"
-        aria-describedby="campaign-invite-description"
+        aria-describedby={
+          !isShareMode && errorMessage
+            ? 'campaign-invite-description campaign-invite-error'
+            : 'campaign-invite-description'
+        }
         onKeyDown={handleKeyDown}
-        className="w-full max-w-[30rem] rounded-xl border border-accent-gold/40 bg-surface-1 p-md shadow-2xl sm:p-lg"
+        className="modal-enter w-full max-w-[30rem] rounded-xl border border-accent-gold/40 bg-surface-1 p-md shadow-2xl sm:p-lg"
       >
         <div className="flex items-start gap-md">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-accent-gold/30 bg-accent-gold/10 text-accent-gold">
@@ -142,13 +147,20 @@ export default function CampaignInviteDialog({
               autoCapitalize="none"
               spellCheck="false"
               value={inviteCode}
+              aria-invalid={Boolean(errorMessage)}
+              aria-describedby={errorMessage ? 'campaign-invite-help campaign-invite-error' : 'campaign-invite-help'}
               onChange={(event) => onInviteCodeChange(event.target.value)}
               placeholder="Pega aquí el enlace o el código"
               className="mt-xs min-h-12 w-full rounded-lg border border-outline/50 bg-surface-2 px-sm text-body-sm text-text-primary placeholder:text-text-muted focus:border-accent-gold focus:outline-none"
             />
-            <p className="mt-xs text-label-lg leading-relaxed text-text-muted">
+            <p id="campaign-invite-help" className="mt-xs text-label-lg leading-relaxed text-text-muted">
               Al unirte, esta campaña aparecerá en el selector de arriba.
             </p>
+            {errorMessage && (
+              <p id="campaign-invite-error" role="alert" className="mt-xs text-body-sm text-semantic-danger">
+                {errorMessage}
+              </p>
+            )}
             <div className="mt-md flex flex-col-reverse gap-xs sm:flex-row sm:justify-end">
               <button
                 type="button"

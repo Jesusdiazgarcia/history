@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import RulesModal from '../components/RulesModal';
 import DmToolsPanel from '../components/DmToolsPanel';
+import EmptyState from '../components/EmptyState';
+import CampaignModuleLoadDialog from '../components/CampaignModuleLoadDialog';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
 import { useGame } from '../context/GameContext';
 import { CAMPAIGN_MODULES } from '../data/dndData';
@@ -10,7 +12,9 @@ import { countPlayerPollVotes, normalizePlayerPoll, revealPendingClue } from '..
 import { buildSessionArchiveDraft } from '../utils/sessionWrapUp';
 import { buildSessionContinuityNotices } from '../utils/sessionContinuity';
 import { appendCampaignActivity, assignLootOffer } from '../utils/campaignInteractions';
+import { buildCampaignModuleLoadPatch, buildChapterSessionPrepPatch } from '../utils/campaignModuleLoad';
 import { splitDmTopics } from '../utils/dmTopicState';
+import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import {
   hpPct,
   hpTextClass,
@@ -34,6 +38,7 @@ const DEFAULT_TOPICS = {
     ally: '',
     climax: '',
     nextLead: '',
+    campaignGuide: null,
   },
   playerRecap: {
     summary: '',
@@ -56,6 +61,15 @@ const DEFAULT_TOPICS = {
     sceneId: '',
   },
   session: {
+    status: 'idle',
+    id: '',
+    title: '',
+    startedAt: '',
+    endedAt: '',
+    attendees: [],
+    sceneTitle: '',
+    openingScene: '',
+    objective: '',
     objectives: [],
     clues: [],
     npcNotes: [],
@@ -110,12 +124,19 @@ export default function DmPage() {
     onlineCount,
     isCloudSync,
     syncStatus,
+    lastSyncedAt,
+    isCampaignLoading,
     campaignState,
     updateCampaignState,
     privateCampaignState,
     updatePrivateCampaignState,
   } = useGame();
   const topicsKey = `dd5e-dm-topics-${activeCampaign?.id || 'baldur'}`;
+  const syncLabel = getSyncStatusLabel(syncStatus, onlineCount, lastSyncedAt);
+  const lastSyncedLabel = formatLastSyncedAt(lastSyncedAt);
+  const syncTitle = lastSyncedLabel
+    ? `Última sincronización: ${lastSyncedLabel} · ${onlineCount} en línea`
+    : 'Esta campaña todavía no se ha sincronizado';
 
   const [topicsByCampaign, setTopicsByCampaign] = useState(() => ({
     [topicsKey]: loadTopics(topicsKey),
@@ -168,8 +189,10 @@ export default function DmPage() {
   });
   const [shareDraft, setShareDraft] = useState('');
   const [moduleFilter, setModuleFilter] = useState('recommended');
+  const [campaignModuleToLoad, setCampaignModuleToLoad] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesQuery, setRulesQuery] = useState('');
+  const closeCampaignModulePreview = useCallback(() => setCampaignModuleToLoad(null), []);
 
   useEffect(() => {
     if (!requestedTool) return;
@@ -188,6 +211,20 @@ export default function DmPage() {
       ? CAMPAIGN_MODULES.filter((m) => avgPartyLevel >= m.minLevel && avgPartyLevel <= m.maxLevel)
       : CAMPAIGN_MODULES;
   const sessionPrep = { ...DEFAULT_TOPICS.sessionPrep, ...(topics.sessionPrep || {}) };
+  const activeSession = topics.session?.status === 'active';
+  const campaignGuide = sessionPrep.campaignGuide &&
+    typeof sessionPrep.campaignGuide === 'object' &&
+    !Array.isArray(sessionPrep.campaignGuide)
+    ? {
+        ...sessionPrep.campaignGuide,
+        chapters: Array.isArray(sessionPrep.campaignGuide.chapters)
+          ? sessionPrep.campaignGuide.chapters
+          : [],
+        encounters: Array.isArray(sessionPrep.campaignGuide.encounters)
+          ? sessionPrep.campaignGuide.encounters
+          : [],
+      }
+    : null;
   const activePoll = normalizePlayerPoll(campaignState.playerPoll);
   const pollCounts = countPlayerPollVotes(activePoll);
   const lootOffers = Array.isArray(campaignState.lootOffers) ? campaignState.lootOffers : [];
@@ -217,14 +254,18 @@ export default function DmPage() {
   );
   const continuityNotices = buildSessionContinuityNotices(topics);
 
-  const loadCampaignModule = (mod) => {
+  const loadCampaignModule = (mod, mode) => {
     setTopics((current) => ({
       ...current,
-      quests: mod.quests.map((q) => ({ id: crypto.randomUUID(), ...q })),
-      npcs: mod.npcs.map((n) => ({ id: crypto.randomUUID(), ...n })),
-      places: mod.places.map((p) => ({ id: crypto.randomUUID(), ...p })),
+      ...buildCampaignModuleLoadPatch(current, mod, mode),
     }));
-    toast(`Campaña cargada: ${mod.name} (Nv. ${mod.minLevel}–${mod.maxLevel})`, 'heal');
+    setCampaignModuleToLoad(null);
+    toast(
+      mode === 'merge'
+        ? `Guía cargada y listas integradas sin duplicar: ${mod.name}`
+        : `Listas reemplazadas por la campaña: ${mod.name}`,
+      'heal',
+    );
   };
 
   const [questForm, setQuestForm] = useState({
@@ -462,6 +503,7 @@ export default function DmPage() {
   const archiveSession = (event) => {
     event.preventDefault();
     if (!sessionArchiveForm.title.trim() || !sessionArchiveForm.summary.trim()) return;
+    const savedAt = new Date().toISOString();
     setTopics((current) => ({
       ...current,
       sessionArchives: [{
@@ -472,20 +514,40 @@ export default function DmPage() {
         rewards: sessionArchiveForm.rewards.trim(),
         pending: sessionArchiveForm.pending.trim(),
         attendance: sessionArchiveForm.attendance.trim(),
-        savedAt: new Date().toISOString(),
+        startedAt: current.session?.status === 'active' ? current.session.startedAt : '',
+        savedAt,
       }, ...(current.sessionArchives || [])],
+      session: current.session?.status === 'active'
+        ? { ...current.session, status: 'ended', endedAt: savedAt }
+        : current.session,
     }));
     setSessionArchiveForm({ title: '', summary: '', decisions: '', rewards: '', pending: '', attendance: '' });
     toast('Sesión archivada', 'heal');
   };
 
   const prepareSessionWrapUp = () => {
-    setSessionArchiveForm(buildSessionArchiveDraft({
+    const draft = buildSessionArchiveDraft({
       topics,
       characters,
       campaignState,
       sessionNumber: (topics.sessionArchives || []).length + 1,
-    }));
+    });
+    const capturedAttendance = topics.session?.status === 'active' &&
+      Array.isArray(topics.session.attendees)
+      ? topics.session.attendees
+      : null;
+    const present = capturedAttendance?.filter((attendee) => attendee.present).map((attendee) => attendee.name) || [];
+    const absent = capturedAttendance?.filter((attendee) => !attendee.present).map((attendee) => attendee.name) || [];
+    setSessionArchiveForm({
+      ...draft,
+      title: topics.session?.status === 'active' ? topics.session.title || draft.title : draft.title,
+      attendance: capturedAttendance
+        ? [
+            present.length ? `Presentes: ${present.join(', ')}` : '',
+            absent.length ? `Ausentes: ${absent.join(', ')}` : '',
+          ].filter(Boolean).join('\n')
+        : draft.attendance,
+    });
     setShareDraft('');
   };
 
@@ -642,6 +704,59 @@ export default function DmPage() {
       session: { ...DEFAULT_TOPICS.session, ...(current.session || {}), ...patch },
     }));
 
+  const openWorkspaceTab = (nextTab) => {
+    setTab(nextTab);
+    window.setTimeout(() => {
+      document.getElementById('dm-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
+  };
+
+  const startSession = () => {
+    if (activeSession) {
+      openWorkspaceTab('session');
+      return;
+    }
+    const startedAt = new Date().toISOString();
+    const sessionNumber = (Array.isArray(topics.sessionArchives) ? topics.sessionArchives.length : 0) + 1;
+    updateSession({
+      status: 'active',
+      id: crypto.randomUUID(),
+      title: campaignGuide?.name
+        ? `${campaignGuide.name} · Sesión ${sessionNumber}`
+        : `Sesión ${sessionNumber}`,
+      startedAt,
+      endedAt: '',
+      attendees: characters.map((character) => ({
+        id: character.id,
+        name: character.name,
+        present: topics.attendance[character.id] !== false,
+      })),
+      sceneTitle: campaignGuide?.startingPlace || sessionPrep.startingPlace || campaignGuide?.name || 'Escena inicial',
+      openingScene: campaignGuide?.openingScene || sessionPrep.startingPlace || '',
+      objective: sessionPrep.hook || campaignGuide?.hook || '',
+    });
+    openWorkspaceTab('session');
+    toast('Sesión iniciada. Quedaron guardados la asistencia y el punto de partida.', 'heal');
+  };
+
+  const prepareChapterSession = (chapter) => {
+    if (!campaignGuide) return;
+    const { patch, preserved } = buildChapterSessionPrepPatch(sessionPrep, chapter, campaignGuide);
+    if (Object.keys(patch).length === 0) {
+      toast('No se cambió la preparación: los campos disponibles ya tienen notas.', 'gold');
+      return;
+    }
+    updateSessionPrep(patch);
+    setPrepStep(0);
+    window.setTimeout(() => {
+      document.getElementById('session-prep')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
+    toast(
+      `${chapter.title}: se completaron ${Object.keys(patch).length} campos vacíos${preserved.length ? ` y se conservaron ${preserved.length} notas` : ''}.`,
+      'heal',
+    );
+  };
+
   const addPlace = (e) => {
     e.preventDefault();
     const name = placeForm.name.trim();
@@ -694,22 +809,19 @@ export default function DmPage() {
                 {activeCampaign?.isRemote ? 'Campaña compartida' : 'Solo en este dispositivo'}
                 {isCloudSync && activeCampaign?.isRemote ? (
                   <span
-                    className={`ml-2 px-1.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                    title={syncTitle}
+                    className={`ml-2 px-1.5 py-0.5 rounded-full text-label-sm font-semibold ${
                       syncStatus === 'error'
                         ? 'bg-semantic-danger/15 text-semantic-danger'
-                        : syncStatus === 'syncing'
-                          ? 'bg-semantic-warning/15 text-semantic-warning'
-                          : 'bg-semantic-hp/15 text-semantic-hp'
+                        : syncStatus === 'synced'
+                          ? 'bg-semantic-hp/15 text-semantic-hp'
+                          : 'bg-semantic-warning/15 text-semantic-warning'
                     }`}
                   >
-                    {syncStatus === 'error'
-                      ? '● Error de sincronización'
-                      : syncStatus === 'syncing'
-                        ? '● Guardando…'
-                        : `● Guardado · ${onlineCount} en línea`}
+                    ● {syncLabel}
                   </span>
                 ) : (
-                  <span className="ml-2 px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-[11px] font-semibold">
+                  <span className="ml-2 px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-label-sm font-semibold">
                     ● Solo local
                   </span>
                 )}
@@ -853,7 +965,7 @@ export default function DmPage() {
           </div>
         </section>
 
-        <section className="rounded-lg border border-accent-gold/35 bg-surface-1 p-md lg:p-lg">
+        <section id="session-prep" className="scroll-mt-24 rounded-lg border border-accent-gold/35 bg-surface-1 p-md lg:p-lg">
           <div className="flex flex-col gap-sm sm:flex-row sm:items-start sm:justify-between">
             <div>
               <span className="text-label-sm font-semibold uppercase tracking-wider text-accent-gold">Preparación guiada</span>
@@ -862,15 +974,81 @@ export default function DmPage() {
                 Un gancho, un obstáculo y un cierre bastan para empezar. Este borrador se guarda como nota privada del DM.
               </p>
             </div>
-            <span className="shrink-0 rounded-full bg-surface-2 px-sm py-xs text-label-sm text-text-secondary">
-              Paso {prepStep + 1} de 3
-            </span>
+            <div className="flex shrink-0 flex-wrap items-center gap-xs">
+              {activeSession && (
+                <span className="rounded-full bg-semantic-hp/15 px-sm py-xs text-label-sm font-semibold text-semantic-hp">
+                  Sesión en curso
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={startSession}
+                className={`min-h-11 rounded px-md text-label-sm font-semibold ${
+                  activeSession
+                    ? 'bg-surface-2 text-text-primary'
+                    : 'bg-accent-gold text-on-accent-gold'
+                }`}
+              >
+                {activeSession ? 'Ir a seguimiento' : 'Iniciar sesión'}
+              </button>
+              <span className="rounded-full bg-surface-2 px-sm py-xs text-label-sm text-text-secondary">
+                Paso {prepStep + 1} de 3
+              </span>
+            </div>
           </div>
           <div className="my-md grid grid-cols-3 gap-xs" aria-hidden="true">
             {[0, 1, 2].map((step) => (
               <span key={step} className={`h-1 rounded-full ${step <= prepStep ? 'bg-accent-gold' : 'bg-surface-2'}`} />
             ))}
           </div>
+          {campaignGuide && (
+            <details className="mb-md rounded-lg border border-accent-gold/35 bg-surface-2 p-sm">
+              <summary className="min-h-11 cursor-pointer py-xs text-label-lg font-semibold text-accent-gold">
+                Guía cargada · {campaignGuide.name} (Nv. {campaignGuide.levelRange})
+              </summary>
+              <div className="mt-sm flex flex-col gap-sm border-t border-outline/20 pt-sm text-body-sm leading-relaxed text-text-secondary">
+                <p>{campaignGuide.synopsis}</p>
+                {campaignGuide.openingScene && (
+                  <blockquote className="rounded border-l-2 border-accent-gold/60 bg-surface-1 px-sm py-xs italic">
+                    {campaignGuide.openingScene}
+                  </blockquote>
+                )}
+                {campaignGuide.chapters.length > 0 && (
+                  <ol className="flex list-decimal flex-col gap-sm pl-lg">
+                    {campaignGuide.chapters.map((chapter) => (
+                      <li key={chapter.title}>
+                        <strong className="text-text-primary">{chapter.title}.</strong>{' '}
+                        {chapter.text}
+                        {chapter.sessionPlan && (
+                          <button
+                            type="button"
+                            onClick={() => prepareChapterSession(chapter)}
+                            className="mt-xs flex min-h-11 items-center gap-xs rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold"
+                          >
+                            <Icon name="edit_note" size={16} />
+                            Pasar a preparación
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                {campaignGuide.twist && (
+                  <p><strong className="text-text-primary">Revelación:</strong> {campaignGuide.twist}</p>
+                )}
+                <p><strong className="text-text-primary">Encuentros:</strong> {campaignGuide.encounters.join(' · ')}</p>
+                <p><strong className="text-text-primary">Recompensas:</strong> {campaignGuide.rewards}</p>
+                <p className="text-semantic-hp"><strong>Consejo para el DM:</strong> {campaignGuide.dmTips}</p>
+                <button
+                  type="button"
+                  onClick={() => updateSessionPrep({ campaignGuide: null })}
+                  className="min-h-11 self-start rounded bg-surface-1 px-sm text-label-sm text-text-secondary"
+                >
+                  Quitar guía cargada
+                </button>
+              </div>
+            </details>
+          )}
           <div className="grid grid-cols-1 gap-sm lg:grid-cols-2">
             {(prepStep === 0
               ? [
@@ -970,20 +1148,54 @@ export default function DmPage() {
                       <span className="text-label-sm font-bold text-accent-gold">
                         Nv. {mod.minLevel}–{mod.maxLevel}
                       </span>
-                      {isRec && (
-                        <span className="px-1.5 py-0.5 rounded bg-semantic-hp/20 text-semantic-hp text-[11px] font-semibold">
-                          Recomendada
-                        </span>
-                      )}
+                      <div className="flex flex-wrap justify-end gap-xs">
+                        {mod.original && (
+                          <span className="rounded bg-accent-gold/10 px-1.5 py-0.5 text-label-sm font-semibold text-accent-gold">
+                            Original
+                          </span>
+                        )}
+                        {isRec && (
+                          <span className="rounded bg-semantic-hp/20 px-1.5 py-0.5 text-label-sm font-semibold text-semantic-hp">
+                            Recomendada
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <h3 className="font-semibold text-text-primary text-body-md mt-0.5">{mod.name}</h3>
                     <p className="text-label-sm text-text-muted">{mod.theme}</p>
                     <p className="text-label-sm text-text-secondary mt-1">{mod.summary}</p>
-                    <details className="mt-2 text-label-sm text-text-secondary">
-                      <summary className="cursor-pointer text-accent-gold font-semibold">
-                        Guía rápida del DM
+                    <details className="mt-2 text-body-sm leading-relaxed text-text-secondary">
+                      <summary className="min-h-11 cursor-pointer py-xs text-label-lg font-semibold text-accent-gold">
+                        {mod.original ? 'Leer campaña completa' : 'Guía rápida del DM'}
                       </summary>
-                      <div className="mt-1.5 flex flex-col gap-1 border-t border-outline/20 pt-1.5">
+                      <div className="mt-1.5 flex flex-col gap-sm border-t border-outline/20 pt-sm">
+                        {mod.synopsis && (
+                          <>
+                            <div>
+                              <h4 className="font-semibold text-text-primary">Premisa</h4>
+                              <p>{mod.synopsis}</p>
+                            </div>
+                            <div className="rounded border-l-2 border-accent-gold/60 bg-surface-1 px-sm py-xs">
+                              <h4 className="font-semibold text-text-primary">Texto de apertura para leer</h4>
+                              <p className="mt-xs italic">{mod.openingScene}</p>
+                            </div>
+                            <div>
+                              <h4 className="font-semibold text-text-primary">Desarrollo por capítulos</h4>
+                              <ol className="mt-xs flex list-decimal flex-col gap-sm pl-lg">
+                                {mod.chapters.map((chapter) => (
+                                  <li key={chapter.title}>
+                                    <strong className="text-text-primary">{chapter.title}.</strong>{' '}
+                                    {chapter.text}
+                                  </li>
+                                ))}
+                              </ol>
+                            </div>
+                            <p>
+                              <strong className="text-text-primary">Lo que no parece:</strong>{' '}
+                              {mod.twist}
+                            </p>
+                          </>
+                        )}
                         <p><strong className="text-text-primary">Gancho:</strong> {mod.hook}</p>
                         <p><strong className="text-text-primary">Antagonista:</strong> {mod.antagonist}</p>
                         <p><strong className="text-text-primary">Encuentros:</strong> {mod.encounters.join(' · ')}</p>
@@ -994,10 +1206,10 @@ export default function DmPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => loadCampaignModule(mod)}
+                    onClick={() => setCampaignModuleToLoad(mod)}
                     className="w-full py-xs rounded bg-surface-1 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                   >
-                    Cargar en Mesa DM
+                    Revisar y cargar
                   </button>
                 </div>
               );
@@ -1012,9 +1224,20 @@ export default function DmPage() {
               Party en Vivo ({characters.filter((hero) => topics.attendance[hero.id] !== false).length}/{characters.length})
             </h2>
             {characters.length === 0 ? (
-              <div className="bg-surface-1 border-subtle rounded-lg p-lg text-body-sm text-text-secondary">
-                No hay personajes en esta campaña.
-              </div>
+              <EmptyState
+                icon="group_add"
+                loading={isCampaignLoading}
+                title={isCampaignLoading
+                  ? 'Cargando personajes'
+                  : 'Aún no hay personajes en la party'}
+                description={isCampaignLoading
+                  ? 'Espera un momento mientras se cargan las fichas de la campaña.'
+                  : 'Crea la primera ficha o importa personajes para preparar la sesión.'}
+                actionLabel={isCampaignLoading ? undefined : 'Crear personaje'}
+                onAction={isCampaignLoading
+                  ? undefined
+                  : () => navigate('/forja')}
+              />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-md">
                 {characters.map((hero) => {
@@ -1421,6 +1644,85 @@ export default function DmPage() {
 
             {tab === 'session' && (
               <div className="flex flex-col gap-md">
+                {activeSession && (
+                  <section className="rounded-lg border border-semantic-hp/40 bg-semantic-hp/10 p-md">
+                    <div className="flex flex-wrap items-start justify-between gap-sm">
+                      <div>
+                        <span className="text-label-sm font-semibold uppercase tracking-wider text-semantic-hp">
+                          Sesión en curso
+                        </span>
+                        <h3 className="mt-xs text-label-lg font-semibold text-text-primary">
+                          {topics.session.title || 'Sesión actual'}
+                        </h3>
+                        {topics.session.startedAt && (
+                          <p className="mt-xs text-label-sm text-text-secondary">
+                            Iniciada el {new Date(topics.session.startedAt).toLocaleString('es-ES')}
+                          </p>
+                        )}
+                      </div>
+                      <span className="rounded-full bg-surface-1 px-sm py-xs text-label-sm text-text-secondary">
+                        {(Array.isArray(topics.session.attendees)
+                          ? topics.session.attendees.filter((attendee) => attendee.present).length
+                          : sessionParticipants.length)} presentes
+                      </span>
+                    </div>
+                    {topics.session.objective && (
+                      <p className="mt-sm text-body-sm text-text-primary">
+                        <strong>Objetivo:</strong> {topics.session.objective}
+                      </p>
+                    )}
+                    {Array.isArray(topics.session.attendees) && topics.session.attendees.length > 0 && (
+                      <p className="mt-xs text-label-sm text-text-secondary">
+                        Asistencia capturada:{' '}
+                        {topics.session.attendees
+                          .filter((attendee) => attendee.present)
+                          .map((attendee) => attendee.name)
+                          .join(', ') || 'sin asistentes'}
+                      </p>
+                    )}
+                    {topics.session.sceneTitle && (
+                      <p className="mt-xs text-body-sm text-text-primary">
+                        <strong>Escena:</strong> {topics.session.sceneTitle}
+                      </p>
+                    )}
+                    {topics.session.openingScene && (
+                      <details className="mt-sm">
+                        <summary className="min-h-11 cursor-pointer py-xs text-label-sm font-semibold text-accent-gold">
+                          Ver escena de apertura
+                        </summary>
+                        <p className="whitespace-pre-wrap text-body-sm leading-relaxed text-text-secondary">
+                          {topics.session.openingScene}
+                        </p>
+                      </details>
+                    )}
+                    <div className="mt-md flex flex-wrap gap-xs">
+                      <button
+                        type="button"
+                        onClick={() => navigate('/dm?tool=timer')}
+                        className="min-h-11 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold"
+                      >
+                        Abrir temporizador
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/combate')}
+                        className="min-h-11 rounded bg-surface-1 px-sm text-label-sm font-semibold text-text-primary"
+                      >
+                        Abrir iniciativa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          prepareSessionWrapUp();
+                          openWorkspaceTab('archive');
+                        }}
+                        className="min-h-11 rounded bg-surface-1 px-sm text-label-sm font-semibold text-text-primary"
+                      >
+                        Preparar cierre
+                      </button>
+                    </div>
+                  </section>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-xs">
                   {[
                     ['clock', 'Reloj de sesión'],
@@ -1681,7 +1983,12 @@ export default function DmPage() {
                       </div>
                     ))}
                     {lootOffers.length === 0 && (
-                      <p className="text-label-sm text-text-muted">Todavía no hay objetos para repartir.</p>
+                      <EmptyState
+                        compact
+                        icon="redeem"
+                        title="Aún no hay botín publicado"
+                        description="Añade un objeto arriba para que la party indique su interés."
+                      />
                     )}
                   </div>
                 </section>
@@ -1832,7 +2139,14 @@ export default function DmPage() {
                         </div>
                       </details>
                     ))}
-                    {(topics.sessionArchives || []).length === 0 && <p className="text-label-sm text-text-muted">Todavía no hay sesiones archivadas.</p>}
+                    {(topics.sessionArchives || []).length === 0 && (
+                      <EmptyState
+                        compact
+                        icon="history"
+                        title="Todavía no hay sesiones archivadas"
+                        description="Prepara el cierre y guarda el resumen para retomarlo más adelante."
+                      />
+                    )}
                   </div>
                 </section>
               </div>
@@ -1912,6 +2226,17 @@ export default function DmPage() {
         />
       </main>
 
+      <CampaignModuleLoadDialog
+        campaignModule={campaignModuleToLoad}
+        currentLists={{
+          quests: Array.isArray(topics.quests) ? topics.quests : [],
+          npcs: Array.isArray(topics.npcs) ? topics.npcs : [],
+          places: Array.isArray(topics.places) ? topics.places : [],
+        }}
+        onAdd={() => loadCampaignModule(campaignModuleToLoad, 'merge')}
+        onReplace={() => loadCampaignModule(campaignModuleToLoad, 'replace')}
+        onCancel={closeCampaignModulePreview}
+      />
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} query={rulesQuery} onQueryChange={setRulesQuery} />
     </div>
   );

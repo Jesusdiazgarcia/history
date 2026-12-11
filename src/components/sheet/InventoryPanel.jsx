@@ -8,6 +8,7 @@ export default function InventoryPanel({
   attunedCount,
   toggleEquip,
   toggleAttune,
+  toggleConsumable,
   setItemWeight,
   setItemQuantity,
   removeItem,
@@ -17,6 +18,7 @@ export default function InventoryPanel({
   toggleCoinWeight,
   adjustItemUses,
   enableItemUses,
+  onUseItem,
 }) {
   const coinWeightKg = coinsWeight(char);
 
@@ -86,6 +88,24 @@ export default function InventoryPanel({
                 >
                   {item.equipped ? 'Desequipar' : 'Equipar'}
                 </button>
+                <label className="flex min-h-11 items-center gap-xs rounded bg-surface-1 px-xs text-label-sm text-text-secondary">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(item.consumable)}
+                    onChange={() => toggleConsumable(index)}
+                  />
+                  Consumible
+                </label>
+                {(item.consumable || Number(item.maxUses) > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => onUseItem(index)}
+                    disabled={Number(item.maxUses) > 0 && Number(item.uses ?? item.maxUses) <= 0}
+                    className="min-h-11 rounded bg-accent-gold px-xs text-label-sm font-semibold text-on-accent-gold disabled:opacity-40"
+                  >
+                    Usar ahora
+                  </button>
+                )}
                 <label className="flex min-h-11 items-center justify-between gap-xs rounded bg-surface-1 px-xs text-label-sm text-text-secondary">
                   Peso kg
                   <input

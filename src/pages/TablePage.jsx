@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import EmptyState from '../components/EmptyState';
 import PlayerMobileNav from '../components/PlayerMobileNav';
 import { useGame } from '../context/GameContext';
 import { hpBarClass, hpPct, hpTextClass } from '../utils/character';
@@ -14,6 +15,7 @@ import {
   toggleCharacterQuestProgress,
   toggleLootInterest,
 } from '../utils/campaignInteractions';
+import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 
 const CONDITION_LIMIT = 3;
 const DEFAULT_ALERT_SETTINGS = { turnAlerts: true, haptics: false };
@@ -47,6 +49,8 @@ export default function TablePage() {
     isCloudSync,
     syncStatus,
     onlineCount,
+    lastSyncedAt,
+    isCampaignLoading,
     rollHistory,
     clearRollHistory,
     toast,
@@ -64,6 +68,8 @@ export default function TablePage() {
   const [selectedCharacters, setSelectedCharacters] = useState(() => ({
     [campaignId]: readSelectedCharacterId(campaignId),
   }));
+  const journalInputRef = useRef(null);
+  const sharedNotesRef = useRef(null);
   const selectedCharacterId = selectedCharacters[campaignId] || readSelectedCharacterId(campaignId);
   const [journalDraft, setJournalDraft] = useState('');
   const [journalTag, setJournalTag] = useState('Pista');
@@ -134,11 +140,11 @@ export default function TablePage() {
   const selectedReadiness = selectedCharacter ? sessionReadiness[selectedCharacter.id] || {} : {};
   const syncLabel = !isCloudSync || !activeCampaign?.isRemote
     ? 'Solo este dispositivo'
-    : syncStatus === 'synced'
-      ? `Guardado · ${onlineCount} en línea`
-      : syncStatus === 'error'
-        ? 'Error de sincronización'
-        : 'Sincronizando…';
+    : getSyncStatusLabel(syncStatus, onlineCount, lastSyncedAt);
+  const lastSyncedLabel = formatLastSyncedAt(lastSyncedAt);
+  const syncTitle = lastSyncedLabel
+    ? `Última sincronización: ${lastSyncedLabel} · ${onlineCount} en línea`
+    : 'Esta campaña todavía no se ha sincronizado';
   const recentActivity = Array.isArray(campaignState.campaignActivity)
     ? campaignState.campaignActivity.slice(0, 5)
     : [];
@@ -355,7 +361,7 @@ export default function TablePage() {
             <h1 className="epic-heading truncate text-title-lg text-accent-gold">
               {activeCampaign?.name || 'Campaña'}
             </h1>
-            {!projectorMode && <p className="text-label-sm text-text-muted sm:hidden">{syncLabel}</p>}
+            {!projectorMode && <p className="text-label-sm text-text-muted sm:hidden" title={syncTitle}>{syncLabel}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-xs">
             {!projectorMode && <span className={`hidden rounded-full px-sm py-xs text-label-sm sm:inline ${
@@ -363,8 +369,10 @@ export default function TablePage() {
                 ? 'bg-semantic-hp/15 text-semantic-hp'
                 : syncStatus === 'error'
                   ? 'bg-semantic-danger/15 text-semantic-danger'
-                  : 'bg-surface-2 text-text-secondary'
-            }`}>
+                  : syncStatus === 'offline' || syncStatus === 'pending' || syncStatus === 'syncing'
+                    ? 'bg-semantic-warning/15 text-semantic-warning'
+                    : 'bg-surface-2 text-text-secondary'
+            }`} title={syncTitle}>
               {syncLabel}
             </span>}
             {projectorMode ? (
@@ -457,6 +465,28 @@ export default function TablePage() {
               Esta pantalla solo usa información compartida con la party. Las votaciones, el diario y las notas están en modo de solo lectura.
             </p>
           </aside>
+        )}
+        {!selectedCharacter && (
+          <EmptyState
+            icon="person_search"
+            loading={Boolean(isCampaignLoading && !characters.length)}
+            title={isCampaignLoading && !characters.length
+              ? 'Cargando la campaña compartida'
+              : characters.length
+                ? 'No hay personajes presentes'
+                : 'Tu mesa todavía no tiene personajes'}
+            description={isCampaignLoading && !characters.length
+              ? 'Estamos cargando las fichas y la información compartida.'
+              : characters.length
+                ? 'Pídele al DM que marque la asistencia para que puedas elegir tu ficha.'
+                : 'Vuelve al grupo para crear una ficha o espera a que el DM comparta los personajes de la campaña.'}
+            actionLabel={previewMode || (isCampaignLoading && !characters.length)
+              ? undefined
+              : 'Volver al grupo'}
+            onAction={previewMode || (isCampaignLoading && !characters.length)
+              ? undefined
+              : () => navigate('/')}
+          />
         )}
         {selectedCharacter && (
           <label className="flex flex-col gap-xs rounded-lg border-subtle bg-surface-1 p-md text-label-sm text-text-secondary">
@@ -958,7 +988,9 @@ export default function TablePage() {
               </article>
             ))}
             {presentCharacters.length === 0 && (
-              <p className="text-body-sm text-text-secondary">El DM todavía no ha marcado quién participa hoy.</p>
+              <p className="text-body-sm text-text-secondary">
+                El DM todavía no ha marcado quién participa hoy. Tu ficha sigue guardada en el grupo.
+              </p>
             )}
           </div>
         </details>
@@ -1015,6 +1047,7 @@ export default function TablePage() {
             <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
               Nota para la party
               <textarea
+                ref={journalInputRef}
                 rows={2}
                 value={journalDraft}
                 onChange={(event) => setJournalDraft(event.target.value)}
@@ -1036,7 +1069,18 @@ export default function TablePage() {
                 <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-primary">{entry.text}</p>
               </article>
             ))}
-            {journal.length === 0 && <p className="text-body-sm text-text-muted">Las notas que añadan los jugadores aparecerán aquí.</p>}
+            {journal.length === 0 && (
+              <EmptyState
+                compact
+                icon="menu_book"
+                title="El diario del grupo está vacío"
+                description={previewMode
+                  ? 'El DM todavía no ha publicado entradas.'
+                  : 'Añade una primera nota arriba para compartirla con la party.'}
+                actionLabel={!previewMode ? 'Escribir nota' : undefined}
+                onAction={!previewMode ? () => journalInputRef.current?.focus() : undefined}
+              />
+            )}
           </div>
         </details>
 
@@ -1048,9 +1092,21 @@ export default function TablePage() {
             </span>
             <Icon name="expand_more" size={18} className="text-text-secondary transition-transform group-open:rotate-180" />
           </summary>
-          <label className="mt-sm flex flex-col gap-xs text-label-sm text-text-secondary">
-            Visibles para toda la party
+          <div className="mt-sm flex flex-col gap-xs text-label-sm text-text-secondary">
+            <label htmlFor="shared-campaign-notes">Visibles para toda la party</label>
+            {!sharedNotes.trim() && (
+              <EmptyState
+                compact
+                icon="edit_note"
+                title="Todavía no hay notas compartidas"
+                description="Guarda aquí un plan o detalle que todos deban recordar."
+                actionLabel={!previewMode ? 'Escribir nota' : undefined}
+                onAction={!previewMode ? () => sharedNotesRef.current?.focus() : undefined}
+              />
+            )}
             <textarea
+              ref={sharedNotesRef}
+              id="shared-campaign-notes"
               rows={3}
               value={sharedNotes}
               onChange={(event) => updateSharedNotes(event.target.value)}
@@ -1058,7 +1114,7 @@ export default function TablePage() {
               placeholder="Anota un plan o un detalle que todos deban recordar..."
               className="resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
             />
-          </label>
+          </div>
         </details>
           </>
         )}

@@ -12,6 +12,7 @@ import InventoryPanel from '../components/sheet/InventoryPanel';
 import { useGame } from '../context/GameContext';
 import { ATTRS, CLASS_RESOURCE_PRESETS, FEATS, SKILLS } from '../data/dndData';
 import { suggestActionChecks } from '../utils/actionGuidance';
+import { consumeInventoryItem, undoInventoryItemUse } from '../utils/inventoryUsage';
 import {
   mod,
   profBonus,
@@ -80,6 +81,19 @@ const SKILL_HINTS = {
   tratoAnimales: 'Calmar, entrenar o interpretar el comportamiento de animales.',
 };
 const QUICK_SKILL_KEYS = ['percepcion', 'sigilo', 'perspicacia', 'atletismo'];
+const MAX_QUICK_SKILLS = 6;
+
+function readQuickSkills(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!Array.isArray(saved)) return QUICK_SKILL_KEYS;
+    const valid = [...new Set(saved.filter((skillKey) => SKILLS.some((skill) => skill.key === skillKey)))];
+    return valid.length ? valid.slice(0, MAX_QUICK_SKILLS) : QUICK_SKILL_KEYS;
+  } catch (error) {
+    console.error('No se pudieron cargar los atajos de tiradas.', error);
+    return QUICK_SKILL_KEYS;
+  }
+}
 
 export default function SheetPage() {
   const { id } = useParams();
@@ -97,9 +111,12 @@ export default function SheetPage() {
   const char = characters.find((c) => c.id === id);
   const recentCharacterId = char?.id;
   const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.id || 'baldur'}-${id}`;
+  const quickSkillsKey = `dd5e-quick-skills-v1-${activeCampaign?.id || 'baldur'}-${id}`;
   const [tab, setTab] = useState('combate');
   const [quickTurnOpen, setQuickTurnOpen] = useState(() => searchParams.get('turno') === '1');
+  const [readingMode, setReadingMode] = useState(false);
   const [personalNotesState, setPersonalNotesState] = useState({ key: '', value: '' });
+  const [quickSkillsState, setQuickSkillsState] = useState({ key: '', value: QUICK_SKILL_KEYS });
   const [goalDraft, setGoalDraft] = useState('');
   const [log, setLog] = useState(() => {
     try {
@@ -120,6 +137,19 @@ export default function SheetPage() {
       setPersonalNotesState({ key: personalNotesKey, value: '' });
     }
   }, [personalNotesKey]);
+
+  useEffect(() => {
+    setQuickSkillsState({ key: quickSkillsKey, value: readQuickSkills(quickSkillsKey) });
+  }, [quickSkillsKey]);
+
+  useEffect(() => {
+    if (quickSkillsState.key !== quickSkillsKey) return;
+    try {
+      localStorage.setItem(quickSkillsKey, JSON.stringify(quickSkillsState.value));
+    } catch (error) {
+      console.error('No se pudieron guardar los atajos de tiradas.', error);
+    }
+  }, [quickSkillsKey, quickSkillsState]);
 
   useEffect(() => {
     if (personalNotesState.key !== personalNotesKey) return;
@@ -911,6 +941,35 @@ export default function SheetPage() {
       }),
     }));
 
+  const toggleConsumable = (index) =>
+    update((c) => ({
+      ...c,
+      inventory: (c.inventory || []).map((item, itemIndex) => itemIndex === index
+        ? { ...item, consumable: !item.consumable }
+        : item),
+    }));
+
+  const handleInventoryUse = (index) => {
+    const result = consumeInventoryItem(char.inventory, index);
+    if (result.status === 'missing') return;
+    if (result.status === 'not-consumable') {
+      toast(`Marca ${result.name || 'este objeto'} como consumible desde el inventario para poder usarlo aquí.`, 'danger');
+      return;
+    }
+    if (result.status === 'depleted') {
+      toast(`No quedan cargas de ${result.name || 'este objeto'}.`, 'danger');
+      return;
+    }
+    update((c) => ({ ...c, inventory: result.nextInventory }));
+    toast(`Usaste ${result.name}${result.remaining ? ` · quedan ${result.remaining}` : ''}`, 'gold', {
+      label: 'Deshacer',
+      onClick: () => update((c) => ({
+        ...c,
+        inventory: undoInventoryItemUse(c.inventory, result.undo),
+      })),
+    });
+  };
+
   const enableItemUses = (index) =>
     update((c) => ({
       ...c,
@@ -920,6 +979,31 @@ export default function SheetPage() {
     }));
 
   const attacks = char.attacks || [];
+  const quickUseItems = (char.inventory || [])
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.consumable || Number(item.maxUses) > 0);
+  const quickSkillKeys = quickSkillsState.key === quickSkillsKey
+    ? quickSkillsState.value
+    : QUICK_SKILL_KEYS;
+  const toggleQuickSkill = (skillKey) => {
+    setQuickSkillsState((current) => {
+      const selected = current.key === quickSkillsKey ? current.value : QUICK_SKILL_KEYS;
+      const next = selected.includes(skillKey)
+        ? selected.length > 1 ? selected.filter((key) => key !== skillKey) : selected
+        : selected.length < MAX_QUICK_SKILLS ? [...selected, skillKey] : selected;
+      return { key: quickSkillsKey, value: next };
+    });
+  };
+  const toggleReadingMode = () => {
+    const next = !readingMode;
+    setReadingMode(next);
+    if (next) {
+      setQuickTurnOpen(true);
+      setTrayOpen(true);
+    }
+  };
+  const sheetSectionVisibility = (section) =>
+    `${tab === section ? 'flex' : 'hidden'} ${readingMode ? '' : 'lg:flex'}`;
   const slotLevels = Object.keys(char.slots || {});
   const castingMod = mod(char.stats[char.casting || 'car']);
   const pactLevel = char.pactLevel;
@@ -1016,7 +1100,7 @@ export default function SheetPage() {
           </button>
 
           <div className="flex items-center gap-sm flex-wrap">
-            <BeginnerModeToggle />
+            {!readingMode && <BeginnerModeToggle />}
             <button
               type="button"
               onClick={() => setQuickTurnOpen((open) => !open)}
@@ -1026,6 +1110,19 @@ export default function SheetPage() {
               <Icon name="bolt" size={16} />
               Turno rápido
             </button>
+            <button
+              type="button"
+              onClick={toggleReadingMode}
+              aria-pressed={readingMode}
+              className={`inline-flex min-h-11 items-center gap-xs rounded px-md text-label-sm font-semibold ${
+                readingMode ? 'bg-semantic-magic/20 text-semantic-magic' : 'bg-surface-2 text-text-secondary'
+              }`}
+            >
+              <Icon name={readingMode ? 'visibility_off' : 'menu_book'} size={16} />
+              {readingMode ? 'Salir de lectura' : 'Modo lectura'}
+            </button>
+            {!readingMode && (
+              <>
             <div className="hidden sm:flex items-center gap-sm px-md py-xs rounded bg-surface-2 border-subtle">
               <span className="text-label-sm text-text-secondary uppercase">Competencia</span>
               <span className="text-label-lg text-accent-gold font-bold tabular-data">+{prof}</span>
@@ -1088,6 +1185,8 @@ export default function SheetPage() {
               <Icon name="bedtime" size={16} />
               <span className="hidden sm:inline">Descanso Largo</span>
             </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -1184,16 +1283,37 @@ export default function SheetPage() {
                 </div>
               ))}
             </div>
-            {(char.conditions || []).length > 0 && (
-              <p className="mt-sm text-body-sm text-semantic-warning">
-                Estados: {char.conditions.join(', ')}
-              </p>
-            )}
+            <div className="mt-sm flex flex-wrap items-center gap-xs" role="group" aria-label="Estados activos">
+              {(char.conditions || []).filter((condition) => condition !== 'Concentración').map((condition) => (
+                <button
+                  key={condition}
+                  type="button"
+                  onClick={() => openRulesFor(condition)}
+                  className="min-h-11 rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning"
+                >
+                  {condition}
+                </button>
+              ))}
+              {char.concentration && (
+                <span className="rounded-full border border-semantic-magic/40 bg-semantic-magic/10 px-sm py-xs text-label-sm font-semibold text-semantic-magic">
+                  Concentración: {char.concentration}
+                </span>
+              )}
+              {Number(char.exhaustion) > 0 && (
+                <span className="rounded-full border border-semantic-danger/40 bg-semantic-danger/10 px-sm py-xs text-label-sm font-semibold text-semantic-danger">
+                  Agotamiento {char.exhaustion}/6
+                </span>
+              )}
+              {!(char.conditions || []).some((condition) => condition !== 'Concentración') &&
+                !char.concentration && !(Number(char.exhaustion) > 0) && (
+                  <span className="text-label-sm text-semantic-hp">Sin estados que vigilar</span>
+                )}
+            </div>
             <div className="mt-md grid grid-cols-1 gap-md lg:grid-cols-2">
               <div>
                 <h3 className="text-label-lg font-semibold text-text-primary">Tiradas habituales</h3>
                 <div className="mt-xs grid grid-cols-2 gap-xs">
-                  {QUICK_SKILL_KEYS.map((key) => {
+                  {quickSkillKeys.map((key) => {
                     const skill = SKILLS.find((item) => item.key === key);
                     if (!skill) return null;
                     const total = skillTotal(char, skill);
@@ -1241,6 +1361,82 @@ export default function SheetPage() {
                 </div>
               </div>
             </div>
+            <details className="group mt-md rounded-lg border-subtle bg-surface-2 px-sm">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm text-label-sm font-semibold text-text-secondary">
+                <span>Personalizar tiradas rápidas · {quickSkillKeys.length}/{MAX_QUICK_SKILLS}</span>
+                <Icon name="expand_more" size={16} className="text-text-secondary transition-transform group-open:rotate-180" />
+              </summary>
+              <fieldset className="grid grid-cols-2 gap-xs pb-sm sm:grid-cols-3">
+                <legend className="sr-only">Elige entre una y seis habilidades rápidas</legend>
+                {SKILLS.map((skill) => {
+                  const selected = quickSkillKeys.includes(skill.key);
+                  return (
+                    <label
+                      key={skill.key}
+                      className="flex min-h-11 items-center gap-xs rounded bg-surface-1 px-sm text-label-sm text-text-primary"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={selected}
+                        disabled={!selected && quickSkillKeys.length >= MAX_QUICK_SKILLS}
+                        onChange={() => toggleQuickSkill(skill.key)}
+                      />
+                      <span>{skill.name}</span>
+                    </label>
+                  );
+                })}
+              </fieldset>
+            </details>
+            <details className="group mt-md rounded-lg border-subtle bg-surface-2 px-sm">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm text-label-lg font-semibold text-text-primary">
+                <span className="flex items-center gap-xs">
+                  <Icon name="inventory_2" size={17} className="text-accent-gold" />
+                  Objetos rápidos · {quickUseItems.length}
+                </span>
+                <Icon name="expand_more" size={16} className="text-text-secondary transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="flex flex-col gap-xs pb-sm">
+                {quickUseItems.map(({ item, index }) => {
+                  const hasCharges = Number(item.maxUses) > 0;
+                  const availableUses = hasCharges ? Number(item.uses ?? item.maxUses) : Number(item.quantity ?? 1);
+                  return (
+                    <div key={`${item.name}-${index}`} className="flex items-center gap-sm rounded bg-surface-1 px-sm py-xs">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-body-sm font-semibold text-text-primary">{item.name}</p>
+                        <p className="text-label-sm text-text-secondary">
+                          {hasCharges ? `${availableUses}/${item.maxUses} cargas` : `${availableUses} disponibles`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleInventoryUse(index)}
+                        disabled={availableUses <= 0}
+                        className="min-h-11 shrink-0 rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold disabled:opacity-40"
+                      >
+                        Usar
+                      </button>
+                    </div>
+                  );
+                })}
+                {quickUseItems.length === 0 && (
+                  <div className="rounded bg-surface-1 p-sm">
+                    <p className="text-label-sm text-text-secondary">
+                      Marca pociones y otros objetos consumibles desde Equipo para tenerlos aquí.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => { setQuickTurnOpen(false); setTab('equipo'); }}
+                      className="mt-xs min-h-11 rounded bg-surface-2 px-sm text-label-sm text-accent-gold"
+                    >
+                      Abrir inventario
+                    </button>
+                  </div>
+                )}
+                <p className="text-label-sm text-text-muted">
+                  Registra el consumo de una carga o unidad; aplica el efecto según la descripción del objeto.
+                </p>
+              </div>
+            </details>
             <div className="mt-md flex flex-wrap gap-xs">
               <button
                 type="button"
@@ -1264,7 +1460,7 @@ export default function SheetPage() {
             </div>
           </section>
         )}
-        {beginnerMode && (
+        {beginnerMode && !readingMode && (
           <div className="mb-md">
             <BeginnerTip
               title="Cómo leer tu hoja"
@@ -1282,7 +1478,7 @@ export default function SheetPage() {
             </BeginnerTip>
           </div>
         )}
-        {beginnerMode && (
+        {beginnerMode && !readingMode && (
           <section className="mb-md rounded-lg border border-semantic-magic/35 bg-surface-1 p-sm sm:p-md">
             <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
               ¿Qué intenta hacer tu personaje?
@@ -1324,7 +1520,7 @@ export default function SheetPage() {
             )}
           </section>
         )}
-        {beginnerMode && (
+        {beginnerMode && !readingMode && (
           <details className="mb-md rounded-lg border border-outline/35 bg-surface-1 p-sm sm:p-md">
             <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-sm text-label-lg font-semibold text-accent-gold">
               <span>El DM te pidió una tirada</span>
@@ -1454,7 +1650,7 @@ export default function SheetPage() {
         <div className="grid grid-cols-1 gap-lg lg:grid-cols-[320px_minmax(0,1fr)_340px] items-start">
           {/* ============ LEFT: ATRIBUTOS / SALVACIONES / HABILIDADES ============ */}
           <aside
-            className={`${tab === 'atributos' ? 'flex' : 'hidden'} lg:flex flex-col gap-md`}
+            className={`${sheetSectionVisibility('atributos')} flex-col gap-md`}
           >
             <section className="bg-surface-1 border-subtle rounded-lg p-md">
               <div className="flex items-center justify-between mb-sm">
@@ -1574,7 +1770,7 @@ export default function SheetPage() {
           {/* ============ CENTER: VITALS / HP / ATTACKS / SPELLS ============ */}
           <div className="flex min-w-0 flex-col gap-md">
             <section
-              className={`${tab === 'combate' ? 'flex' : 'hidden'} lg:flex flex-col gap-md`}
+              className={`${sheetSectionVisibility('combate')} flex-col gap-md`}
             >
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-sm">
                 <button
@@ -1814,7 +2010,61 @@ export default function SheetPage() {
                 </div>
 
                 {attacks.length > 0 ? (
-                  <div className="overflow-x-auto">
+                  <>
+                    <div className="flex flex-col gap-sm lg:hidden">
+                      {attacks.map((atk, index) => (
+                        <article
+                          key={`${atk.name}-mobile-${index}`}
+                          className="rounded-lg border border-outline/30 bg-surface-2/50 p-sm"
+                        >
+                          <div className="flex items-start justify-between gap-xs">
+                            <div className="min-w-0">
+                              <h3 className="break-words text-body-sm font-semibold text-text-primary">
+                                {atk.name}
+                              </h3>
+                              <p className="mt-1 text-label-sm text-text-secondary">{atk.type}</p>
+                            </div>
+                            <div className="flex shrink-0 gap-xs">
+                              <button
+                                type="button"
+                                onClick={() => openAttackModal(index)}
+                                aria-label={`Editar ${atk.name}`}
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-1 text-text-secondary hover:text-accent-gold"
+                              >
+                                <Icon name="edit" size={16} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteAttack(index)}
+                                aria-label={`Eliminar ${atk.name}`}
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-1 text-text-secondary hover:text-semantic-danger"
+                              >
+                                <Icon name="close" size={16} />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="mt-sm grid grid-cols-2 gap-xs">
+                            <button
+                              type="button"
+                              onClick={() => rollCheck(atk.name, atk.bonus, 'attack', atk.dmg)}
+                              className="inline-flex min-h-11 items-center justify-center gap-xs rounded border border-accent-gold/45 bg-surface-1 px-xs text-label-sm font-semibold text-accent-gold"
+                            >
+                              Impacto +{atk.bonus}
+                              <Icon name="casino" size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => rollDamage(atk.name, atk.dmg)}
+                              className="inline-flex min-h-11 items-center justify-center gap-xs rounded border border-outline/35 bg-surface-1 px-xs text-label-sm font-semibold text-text-primary"
+                            >
+                              Daño {atk.dmg}
+                              <Icon name="casino" size={14} />
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                    <div className="hidden overflow-x-auto lg:block">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-outline/40 text-label-sm text-text-secondary uppercase">
@@ -1872,7 +2122,8 @@ export default function SheetPage() {
                         ))}
                       </tbody>
                     </table>
-                  </div>
+                    </div>
+                  </>
                 ) : (
                   <div className="border-2 border-dashed border-outline/60 rounded-lg p-xl text-center flex flex-col items-center gap-sm">
                     <Icon name="swords" size={32} className="text-text-secondary" />
@@ -1892,7 +2143,7 @@ export default function SheetPage() {
 
             {/* Spell slots */}
             <section
-              className={`${tab === 'magia' ? 'flex' : 'hidden'} lg:flex bg-surface-1 border-subtle rounded-lg p-lg flex-col gap-md`}
+              className={`${sheetSectionVisibility('magia')} bg-surface-1 border-subtle rounded-lg p-lg flex-col gap-md`}
             >
               <div className="flex flex-wrap items-center justify-between gap-sm">
                 <h2 className="epic-heading text-headline-lg text-accent-gold">Espacios de Conjuro</h2>
@@ -1976,7 +2227,7 @@ export default function SheetPage() {
 
           {/* ============ RIGHT: ECONOMÍA / INVENTARIO / RASGOS / NOTAS ============ */}
           <aside
-            className={`${tab === 'equipo' ? 'flex' : 'hidden'} lg:flex flex-col gap-md`}
+            className={`${sheetSectionVisibility('equipo')} flex-col gap-md`}
           >
             <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
               <h2 className="epic-heading text-title-md text-accent-gold">Progreso</h2>
@@ -2085,7 +2336,7 @@ export default function SheetPage() {
                         type="button"
                         onClick={() => toggleCondition(condition)}
                         aria-pressed={active}
-                        className={`px-xs py-0.5 rounded-full border text-[11px] font-semibold transition-colors ${
+                        className={`px-xs py-0.5 rounded-full border text-label-sm font-semibold transition-colors ${
                           active
                             ? 'bg-semantic-warning/20 border-semantic-warning text-semantic-warning'
                             : 'bg-surface-2 border-outline/40 text-text-secondary hover:border-accent-gold/50'
@@ -2197,6 +2448,7 @@ export default function SheetPage() {
               attunedCount={attunedCount}
               toggleEquip={toggleEquip}
               toggleAttune={toggleAttune}
+              toggleConsumable={toggleConsumable}
               setItemWeight={setItemWeight}
               setItemQuantity={setItemQuantity}
               removeItem={removeItem}
@@ -2208,6 +2460,7 @@ export default function SheetPage() {
               }
               adjustItemUses={adjustItemUses}
               enableItemUses={enableItemUses}
+              onUseItem={handleInventoryUse}
             />
 
             <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
@@ -2555,6 +2808,7 @@ export default function SheetPage() {
         rollCustomFormula={rollCustomFormula}
         log={log}
         clearLog={() => setLog([])}
+        readingMode={readingMode}
       />
 
       {/* Attack modal */}

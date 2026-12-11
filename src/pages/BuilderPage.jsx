@@ -456,7 +456,7 @@ export default function BuilderPage() {
                         key={l.name}
                         onClick={() => setLineage(l)}
                         aria-pressed={lineage.name === l.name}
-                        className={`group p-0 rounded-lg bg-surface-2 text-left flex flex-col overflow-hidden transition-colors ${
+                        className={`card-lift group p-0 rounded-lg bg-surface-2 text-left flex flex-col overflow-hidden transition-colors ${
                           lineage.name === l.name
                             ? 'border-ornate'
                             : 'border-subtle hover:border-accent-gold/50'
@@ -496,7 +496,7 @@ export default function BuilderPage() {
                       key={b.name}
                       onClick={() => setBackground(b)}
                       aria-pressed={background.name === b.name}
-                      className={`p-md rounded-lg bg-surface-2 text-left flex flex-col gap-xs transition-colors ${
+                      className={`card-lift p-md rounded-lg bg-surface-2 text-left flex flex-col gap-xs transition-colors ${
                         background.name === b.name
                           ? 'border-ornate'
                           : 'border-subtle hover:border-accent-gold/50'
@@ -559,7 +559,7 @@ export default function BuilderPage() {
                       <button
                         key={c.name}
                         onClick={() => chooseClass(c)}
-                        className={`group p-0 rounded-lg bg-surface-2 text-left flex flex-col overflow-hidden transition-colors ${
+                        className={`card-lift group p-0 rounded-lg bg-surface-2 text-left flex flex-col overflow-hidden transition-colors ${
                           cls.name === c.name
                             ? 'border-ornate'
                             : 'border-subtle hover:border-accent-gold/50'
@@ -691,7 +691,7 @@ export default function BuilderPage() {
                             {(RECOMMENDED_ATTRS[cls.name] || []).includes(a.key) && (
                               <span
                                 title="Atributo recomendado para tu clase"
-                                className="px-1 py-0.5 rounded bg-semantic-hp/15 text-semantic-hp text-[10px] font-bold normal-case tracking-normal"
+                                className="px-1 py-0.5 rounded bg-semantic-hp/15 text-semantic-hp text-label-sm font-bold normal-case tracking-normal"
                               >
                                 ★ Rec.
                               </span>
@@ -941,7 +941,7 @@ export default function BuilderPage() {
       </main>
 
       {/* Mobile step footer */}
-      <footer className="lg:hidden fixed bottom-0 inset-x-0 glass-panel border-t border-outline/40 p-md flex items-center gap-sm">
+      <footer className="lg:hidden fixed bottom-0 inset-x-0 z-30 glass-panel border-t border-outline/40 p-md pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-sm">
         <button
           onClick={() => go(Math.max(1, step - 1))}
           disabled={step === 1}

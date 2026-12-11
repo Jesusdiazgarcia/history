@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
+import EmptyState from '../components/EmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import WelcomeTutorial from '../components/WelcomeTutorial';
@@ -31,6 +32,7 @@ import {
   rosterClassOptions,
   rosterRaceOptions,
 } from '../utils/roster';
+import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 
 const NOTES_KEY = 'dd5e-campaign-notes-v1';
@@ -89,6 +91,8 @@ export default function RosterPage() {
     onlineCount,
     isCloudSync,
     syncStatus,
+    lastSyncedAt,
+    isCampaignLoading,
     beginnerMode,
     campaignState,
     updateCampaignState,
@@ -97,6 +101,11 @@ export default function RosterPage() {
     replacePrivateCampaignState,
   } = useGame();
   const navigate = useNavigate();
+  const syncLabel = getSyncStatusLabel(syncStatus, onlineCount, lastSyncedAt);
+  const lastSyncedLabel = formatLastSyncedAt(lastSyncedAt);
+  const syncTitle = lastSyncedLabel
+    ? `Última sincronización: ${lastSyncedLabel} · ${onlineCount} en línea`
+    : 'Esta campaña todavía no se ha sincronizado';
   const [filter, setFilter] = useState('');
   const [classFilter, setClassFilter] = useState('all');
   const [raceFilter, setRaceFilter] = useState('all');
@@ -112,13 +121,19 @@ export default function RosterPage() {
   );
   const [pendingImport, setPendingImport] = useState(null);
   const [pendingCampaignImport, setPendingCampaignImport] = useState(null);
+  const [importError, setImportError] = useState('');
+  const [importingFile, setImportingFile] = useState(false);
+  const [heroCodeDraft, setHeroCodeDraft] = useState('');
   const [joinInviteCode, setJoinInviteCode] = useState(readIncomingInviteCode);
   const [joinInviteOpen, setJoinInviteOpen] = useState(() => Boolean(readIncomingInviteCode()));
   const [joiningInvite, setJoiningInvite] = useState(false);
+  const [joinInviteError, setJoinInviteError] = useState('');
   const [welcomeTutorialOpen, setWelcomeTutorialOpen] = useState(
     () => !readIncomingInviteCode() && shouldShowWelcomeTutorial(),
   );
   const [creatingCampaign, setCreatingCampaign] = useState(false);
+  const [savingCampaign, setSavingCampaign] = useState(false);
+  const [campaignCreateError, setCampaignCreateError] = useState('');
   const [newCampaignName, setNewCampaignName] = useState('');
   const [groupCheck, setGroupCheck] = useState({ kind: 'sigilo', dc: 12, results: null });
   const [lootItemText, setLootItemText] = useState('');
@@ -148,6 +163,8 @@ export default function RosterPage() {
   const journalEntries = Array.isArray(campaignState.sharedJournal)
     ? campaignState.sharedJournal
     : localFallback.journalEntries;
+  const filteredJournalEntries = journalEntries
+    .filter((entry) => journalFilter === 'Todos' || entry.tag === journalFilter);
   const campaignNotes = typeof campaignState.sharedNotes === 'string'
     ? campaignState.sharedNotes
     : localFallback.campaignNotes;
@@ -209,6 +226,7 @@ export default function RosterPage() {
   const closeJoinInviteDialog = () => {
     setJoinInviteOpen(false);
     setJoinInviteCode('');
+    setJoinInviteError('');
     if (inviteOpenedFromLinkRef.current) {
       inviteOpenedFromLinkRef.current = false;
       clearInviteQuery();
@@ -220,12 +238,17 @@ export default function RosterPage() {
     event.preventDefault();
     if (joiningInvite) return;
     setJoiningInvite(true);
+    setJoinInviteError('');
     try {
       const joined = await joinCampaignByCode(joinInviteCode);
-      if (joined) closeJoinInviteDialog();
+      if (joined) {
+        closeJoinInviteDialog();
+      } else {
+        setJoinInviteError('No se pudo unir. Revisa el enlace o el código; si aún falla, comprueba tu conexión e inténtalo otra vez.');
+      }
     } catch (error) {
       console.error('No se pudo completar la unión a la campaña.', error);
-      toast('No se pudo completar la unión. Comprueba tu conexión e inténtalo de nuevo.', 'danger');
+      setJoinInviteError('No se pudo completar la unión. Comprueba tu conexión e inténtalo otra vez.');
     } finally {
       setJoiningInvite(false);
     }
@@ -234,6 +257,7 @@ export default function RosterPage() {
   const openJoinInviteDialog = (event) => {
     event.currentTarget.closest('details').open = false;
     setJoinInviteCode('');
+    setJoinInviteError('');
     inviteOpenedFromLinkRef.current = false;
     setJoinInviteOpen(true);
   };
@@ -349,14 +373,19 @@ export default function RosterPage() {
   const importCharacters = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setImportError('');
     setPendingImport(null);
     setPendingCampaignImport(null);
+    setImportingFile(true);
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
         const backup = normalizeCampaignBackup(parsed);
         if (backup) {
+          if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
+            throw new Error('Solo el DM propietario puede restaurar un respaldo completo de una campaña compartida. Cambia a una campaña local o pide al propietario que restaure el archivo.');
+          }
           const normalized = backup.characters.map(normalizeCharacter);
           const ids = new Set(normalized.map((character) => character.id));
           if (ids.size !== normalized.length) {
@@ -372,6 +401,7 @@ export default function RosterPage() {
             const exists = characters.some((c) => c.id === single.id);
             if (exists) updateCharacter(single.id, () => single);
             else addCharacter(single);
+            setImportError('');
             toast(`Ficha importada: ${single.name}`, 'heal');
             return;
           }
@@ -384,16 +414,30 @@ export default function RosterPage() {
         }
         setPendingCampaignImport(null);
         setPendingImport(normalized);
+        setImportError('');
       } catch (error) {
-        toast(
+        console.error('No se pudo importar el archivo de personajes.', error);
+        setImportError(
           error instanceof SyntaxError
-            ? 'El archivo no es un JSON válido'
-            : error.message || 'No se pudo leer el archivo',
-          'danger',
+            ? 'El archivo no contiene JSON válido. Elige un archivo .json exportado desde la aplicación.'
+            : `${error.message || 'No se pudo leer el archivo.'} Puedes elegir otro archivo e intentarlo de nuevo.`,
         );
+      } finally {
+        setImportingFile(false);
       }
     };
-    reader.readAsText(file);
+    reader.onerror = (error) => {
+      console.error('No se pudo leer el archivo de personajes.', error);
+      setImportingFile(false);
+      setImportError('No se pudo leer el archivo. Comprueba que siga disponible y vuelve a seleccionarlo.');
+    };
+    try {
+      reader.readAsText(file);
+    } catch (error) {
+      console.error('No se pudo abrir el archivo de personajes.', error);
+      setImportingFile(false);
+      setImportError('No se pudo abrir el archivo. Selecciónalo de nuevo e inténtalo otra vez.');
+    }
     event.target.value = '';
   };
 
@@ -407,13 +451,13 @@ export default function RosterPage() {
       'heal',
     );
     setPendingImport(null);
+    setImportError('');
   };
 
   const confirmCampaignImport = () => {
     if (!pendingCampaignImport) return;
     if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
-      toast('Solo el DM propietario puede restaurar un respaldo completo de una campaña compartida.', 'danger');
-      setPendingCampaignImport(null);
+      setImportError('Solo el DM propietario puede restaurar un respaldo completo de una campaña compartida. Cambia a una campaña local o pide al propietario que restaure el archivo.');
       return;
     }
     const importedData = separateCampaignData({
@@ -426,6 +470,7 @@ export default function RosterPage() {
     replacePrivateCampaignState(importedData.privateState);
     toast(`Respaldo de campaña restaurado (${pendingCampaignImport.characters.length} personajes).`, 'heal');
     setPendingCampaignImport(null);
+    setImportError('');
   };
 
   const favoriteCharacterIds = useMemo(
@@ -474,16 +519,19 @@ export default function RosterPage() {
     : 1;
 
   const importHeroCode = async () => {
-    const code = window.prompt('Pega el código del personaje:');
+    const code = window.prompt('Pega el código del personaje:', heroCodeDraft);
     if (!code) return;
     try {
       const hero = decodeCharacterCode(code);
       const exists = characters.some((c) => c.id === hero.id);
       if (exists) updateCharacter(hero.id, () => hero);
       else addCharacter(hero);
+      setHeroCodeDraft('');
+      setImportError('');
       toast(`Héroe importado: ${hero.name}`, 'heal');
     } catch {
-      toast('Código inválido', 'danger');
+      setHeroCodeDraft(code);
+      setImportError('El código del personaje no es válido. Puedes volver a abrir “Importar por código”; el texto quedará listo para corregirlo.');
     }
   };
 
@@ -568,15 +616,29 @@ export default function RosterPage() {
                 <Icon name="expand_more" size={18} className="shrink-0" />
               </summary>
               <div className="absolute left-0 top-full z-50 mt-xs flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-xs rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
-                <span className="text-body-sm text-text-secondary" role="status">
-                  {isCloudSync && activeCampaign?.isRemote
-                    ? syncStatus === 'error'
-                      ? 'Error de sincronización'
-                      : syncStatus === 'syncing'
-                        ? 'Conectando con la campaña…'
-                        : `Sincronizada · ${onlineCount} en línea`
-                    : 'Guardada en este dispositivo'}
+                <span
+                  className={`text-body-sm ${
+                    syncStatus === 'error'
+                      ? 'text-semantic-danger'
+                      : syncStatus === 'synced'
+                        ? 'text-semantic-hp'
+                        : 'text-text-secondary'
+                  }`}
+                  role="status"
+                  title={syncTitle}
+                >
+                  {isCloudSync && activeCampaign?.isRemote ? syncLabel : 'Guardada en este dispositivo'}
                 </span>
+                {isCloudSync && !campaigns.some((campaign) => campaign.isRemote) && (
+                  <EmptyState
+                    compact
+                    icon="group_add"
+                    title="Aún no tienes una campaña compartida"
+                    description="Únete con el enlace que te envió quien dirige la partida."
+                    actionLabel="Unirse a campaña"
+                    onAction={openJoinInviteDialog}
+                  />
+                )}
                 {campaigns.length > 0 && (
                   <>
                     <div className="my-xs border-t border-outline/30" />
@@ -613,8 +675,15 @@ export default function RosterPage() {
                   <form
                     onSubmit={async (e) => {
                       e.preventDefault();
-                      const created = await createCampaign(newCampaignName);
-                      if (created) {
+                      if (savingCampaign) return;
+                      setSavingCampaign(true);
+                      setCampaignCreateError('');
+                      try {
+                        const created = await createCampaign(newCampaignName);
+                        if (!created) {
+                          setCampaignCreateError('No se pudo crear la campaña. Revisa tu conexión e inténtalo otra vez; el nombre se conservó.');
+                          return;
+                        }
                         setNewCampaignName('');
                         setCreatingCampaign(false);
                         toast(
@@ -623,6 +692,11 @@ export default function RosterPage() {
                             : `Campaña local creada: ${created.name}`,
                           'heal',
                         );
+                      } catch (error) {
+                        console.error('No se pudo crear la campaña.', error);
+                        setCampaignCreateError('No se pudo crear la campaña. Revisa tu conexión e inténtalo otra vez; el nombre se conservó.');
+                      } finally {
+                        setSavingCampaign(false);
                       }
                     }}
                     className="flex flex-col gap-xs"
@@ -635,21 +709,31 @@ export default function RosterPage() {
                       type="text"
                       autoFocus
                       value={newCampaignName}
-                      onChange={(e) => setNewCampaignName(e.target.value)}
+                      onChange={(e) => {
+                        setNewCampaignName(e.target.value);
+                        setCampaignCreateError('');
+                      }}
                       className="min-h-11 w-full rounded bg-surface-2 px-sm text-body-sm text-text-primary"
                     />
+                    {campaignCreateError && (
+                      <p role="alert" className="text-body-sm text-semantic-danger">
+                        {campaignCreateError}
+                      </p>
+                    )}
                     <div className="flex gap-xs">
                       <button
                         type="submit"
-                        className="min-h-11 flex-1 rounded bg-accent-gold px-sm text-body-sm font-semibold text-on-accent-gold"
+                        disabled={savingCampaign || !newCampaignName.trim()}
+                        className="min-h-11 flex-1 rounded bg-accent-gold px-sm text-body-sm font-semibold text-on-accent-gold disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        Crear campaña
+                        {savingCampaign ? 'Creando…' : 'Crear campaña'}
                       </button>
                       <button
                         type="button"
                         onClick={() => {
                           setCreatingCampaign(false);
                           setNewCampaignName('');
+                          setCampaignCreateError('');
                         }}
                         className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-secondary"
                       >
@@ -660,7 +744,10 @@ export default function RosterPage() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setCreatingCampaign(true)}
+                    onClick={() => {
+                      setCampaignCreateError('');
+                      setCreatingCampaign(true);
+                    }}
                     className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
                   >
                     <Icon name="add" size={18} />
@@ -790,11 +877,12 @@ export default function RosterPage() {
                 </button>
                 <button
                   type="button"
+                  disabled={importingFile}
                   onClick={() => importRef.current?.click()}
-                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2 disabled:cursor-wait disabled:opacity-60"
                 >
-                  <Icon name="upload" size={18} />
-                  Importar archivo
+                  <Icon name={importingFile ? 'progress_activity' : 'upload'} size={18} className={importingFile ? 'motion-safe:animate-spin' : ''} />
+                  {importingFile ? 'Leyendo archivo…' : 'Importar archivo'}
                 </button>
                 <button
                   type="button"
@@ -804,6 +892,11 @@ export default function RosterPage() {
                   <Icon name="qr_code" size={18} />
                   Importar por código
                 </button>
+                {importingFile && (
+                  <p role="status" className="px-sm text-label-sm text-text-secondary">
+                    Validando el archivo. No cierres la aplicación.
+                  </p>
+                )}
               </div>
             </details>
             <input
@@ -816,6 +909,23 @@ export default function RosterPage() {
           </div>
         </div>
       </header>
+
+      {importError && (
+        <div
+          role="alert"
+          className="mx-auto mt-sm flex w-[calc(100%-2rem)] max-w-[1440px] flex-col items-start gap-sm rounded-lg border border-semantic-danger/35 bg-semantic-danger/10 p-sm text-body-sm text-semantic-danger sm:mt-md sm:flex-row sm:items-center sm:justify-between sm:px-lg"
+        >
+          <span>{importError}</span>
+          <button
+            type="button"
+            onClick={() => importRef.current?.click()}
+            disabled={importingFile}
+            className="min-h-11 shrink-0 rounded bg-surface-1 px-sm text-label-sm font-semibold text-semantic-danger disabled:opacity-50"
+          >
+            Elegir otro archivo
+          </button>
+        </div>
+      )}
 
       <main className="max-w-[1440px] mx-auto px-lg py-xl flex flex-col gap-xl page-enter">
         <section aria-labelledby="campaign-title" className="relative overflow-hidden rounded-lg border border-outline/60">
@@ -833,7 +943,7 @@ export default function RosterPage() {
             </span>
             <h2
               id="campaign-title"
-              className="epic-heading font-display text-[clamp(26px,4vw,44px)] leading-tight tracking-[2px] text-text-primary drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]"
+              className="epic-heading font-display text-[clamp(1.625rem,4vw,2.75rem)] leading-tight tracking-[2px] text-text-primary drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]"
             >
               {activeCampaign?.name || 'Tu campaña'}
             </h2>
@@ -1065,28 +1175,40 @@ export default function RosterPage() {
           </div>
 
           {characters.length === 0 ? (
-            <div className="flex flex-col gap-md rounded-lg border border-dashed border-accent-gold/35 bg-surface-1 p-lg sm:flex-row sm:items-center sm:justify-between">
+            <div
+              role="status"
+              aria-busy={isCampaignLoading}
+              className="flex flex-col gap-md rounded-lg border border-dashed border-accent-gold/35 bg-surface-1 p-lg sm:flex-row sm:items-center sm:justify-between"
+            >
               <div className="flex items-start gap-sm">
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-accent-gold/30 bg-accent-gold/10 text-accent-gold">
-                  <Icon name="person_add" size={20} />
+                  <Icon
+                    name={isCampaignLoading ? 'progress_activity' : 'person_add'}
+                    size={20}
+                    className={isCampaignLoading ? 'motion-safe:animate-spin' : ''}
+                  />
                 </span>
                 <div>
                   <h3 className="epic-heading text-title-md text-accent-gold">
-                    Empieza tu aventura
+                    {isCampaignLoading ? 'Cargando campaña' : 'Empieza tu aventura'}
                   </h3>
                   <p className="mt-xs text-body-sm text-text-secondary">
-                    Aún no hay personajes en esta campaña. Crea uno para empezar a jugar.
+                    {isCampaignLoading
+                      ? 'Estamos cargando los personajes compartidos.'
+                      : 'Aún no hay personajes en esta campaña. Crea uno para empezar a jugar.'}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate('/forja')}
-                className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold shadow-sm shadow-accent-gold/10 transition-[transform,filter,box-shadow] duration-150 hover:brightness-110 hover:shadow-accent-gold/20 active:scale-[0.98] sm:w-auto"
-              >
-                Crear personaje
-                <Icon name="arrow_forward" size={18} />
-              </button>
+              {!isCampaignLoading && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/forja')}
+                  className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold shadow-sm shadow-accent-gold/10 transition-[transform,filter,box-shadow] duration-150 hover:brightness-110 hover:shadow-accent-gold/20 active:scale-[0.98] sm:w-auto"
+                >
+                  Crear personaje
+                  <Icon name="arrow_forward" size={18} />
+                </button>
+              )}
             </div>
           ) : heroes.length === 0 ? (
             <div className="flex flex-col gap-sm rounded-lg border border-dashed border-outline/60 bg-surface-1 p-lg sm:flex-row sm:items-center sm:justify-between">
@@ -1623,9 +1745,7 @@ export default function RosterPage() {
                 </button>
               ))}
             </div>
-            {journalEntries
-              .filter((j) => journalFilter === 'Todos' || j.tag === journalFilter)
-              .map((j) => (
+            {filteredJournalEntries.map((j) => (
                 <div
                   key={j.id}
                   className="flex items-start justify-between gap-sm p-xs rounded bg-surface-2 border-subtle text-body-sm"
@@ -1645,6 +1765,18 @@ export default function RosterPage() {
                   </button>
                 </div>
               ))}
+            {filteredJournalEntries.length === 0 && (
+              <EmptyState
+              compact
+              icon="menu_book"
+              title={journalEntries.length ? 'No hay notas de este tipo' : 'El diario de campaña está vacío'}
+              description={journalEntries.length
+                ? 'Prueba otra categoría para encontrar las entradas.'
+                : 'Añade la primera nota con el formulario de arriba.'}
+              actionLabel={journalEntries.length ? 'Ver todas' : undefined}
+              onAction={journalEntries.length ? () => setJournalFilter('Todos') : undefined}
+              />
+            )}
             <textarea
               rows="3"
               value={campaignNotes}
@@ -1671,7 +1803,11 @@ export default function RosterPage() {
         mode="join"
         inviteCode={joinInviteCode}
         isJoining={joiningInvite}
-        onInviteCodeChange={setJoinInviteCode}
+        errorMessage={joinInviteError}
+        onInviteCodeChange={(value) => {
+          setJoinInviteCode(value);
+          setJoinInviteError('');
+        }}
         onJoin={handleJoinCampaign}
         onClose={closeJoinInviteDialog}
       />

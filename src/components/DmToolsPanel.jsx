@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
+import DmRehearsalModal from './DmRehearsalModal';
 import { SRD_MONSTERS } from '../data/dndData';
 import { evaluateEncounter } from '../utils/character';
 
@@ -181,6 +182,7 @@ export default function DmToolsPanel({
     encounter: '',
     notes: '',
   });
+  const [rehearsalScenario, setRehearsalScenario] = useState(null);
   const broadcastRef = useRef(null);
   const lastInitialTab = useRef(null);
 
@@ -783,6 +785,13 @@ export default function DmToolsPanel({
                         </p>
                       ))}
                       <div className="mt-xs flex flex-wrap gap-xs">
+                        <button
+                          type="button"
+                          onClick={() => setRehearsalScenario({ type: 'scene', ...scene })}
+                          className="min-h-11 rounded bg-surface-2 px-sm text-label-sm text-text-primary"
+                        >
+                          Ensayar escena
+                        </button>
                         {published ? (
                           <button
                             type="button"
@@ -1207,7 +1216,25 @@ export default function DmToolsPanel({
                 PX ajustados por cantidad: {encounterEvaluation.adjustedXp.toLocaleString('es-ES')}
               </p>
             </section>
-            <div className="grid grid-cols-1 gap-xs sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-xs sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!encounterDraft.monsters.length) {
+                    toast('Añade criaturas antes de ensayar el encuentro.', 'danger');
+                    return;
+                  }
+                  setRehearsalScenario({
+                    type: 'encounter',
+                    title: encounterDraft.name.trim() || 'Ensayo de encuentro',
+                    monsters: encounterDraft.monsters,
+                  });
+                }}
+                disabled={!encounterDraft.monsters.length}
+                className="min-h-11 rounded bg-semantic-magic/15 text-label-sm font-semibold text-semantic-magic disabled:opacity-40"
+              >
+                Ensayar sin guardar
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1399,6 +1426,13 @@ export default function DmToolsPanel({
             </div>
           ))}
         </div>
+      )}
+      {rehearsalScenario && (
+        <DmRehearsalModal
+          scenario={rehearsalScenario}
+          characters={characters}
+          onClose={() => setRehearsalScenario(null)}
+        />
       )}
     </section>
   );

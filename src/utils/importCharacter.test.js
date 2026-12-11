@@ -18,4 +18,8 @@ describe('character import goals', () => {
       { id: 'goal-1', text: 'Encontrar a mi mentora', completed: true },
     ]);
   });
+
+  it('reports the first item correctly when normalizing a single imported character', () => {
+    expect(() => normalizeCharacter({})).toThrow('Ficha 1: falta el campo "id"');
+  });
 });

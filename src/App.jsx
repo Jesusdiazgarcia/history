@@ -35,6 +35,82 @@ const TOAST_ICON_COLOR = {
 
 const ACCESSIBILITY_KEY = 'dd5e-accessibility-v1';
 const DEFAULT_ACCESSIBILITY = { textScale: 100, highContrast: false };
+const THEMES = [
+  { id: 'obsidiana', label: 'Obsidiana', swatches: ['#090b10', '#11151f', '#e5b567'] },
+  { id: 'pergamino', label: 'Pergamino', swatches: ['#f2ecdf', '#fffaf0', '#7b541c'] },
+  { id: 'bosque', label: 'Bosque', swatches: ['#0d1712', '#16251b', '#c4a86d'] },
+];
+
+const hasPlayerMobileNav = (location) => {
+  if (location.pathname === '/mesa') {
+    const params = new URLSearchParams(location.search);
+    return params.get('projector') !== '1' && params.get('preview') !== 'dm';
+  }
+  return /^\/(hoja|grimorio)\/[^/]+/.test(location.pathname) || location.pathname === '/combate';
+};
+
+const getFixedBarBottom = (location) => {
+  if (hasPlayerMobileNav(location)) return 'bottom-[calc(4rem_+_env(safe-area-inset-bottom))] md:bottom-md';
+  if (location.pathname === '/forja') return 'bottom-[calc(4rem_+_env(safe-area-inset-bottom))] lg:bottom-md';
+  return 'bottom-md';
+};
+
+function readCampaignTheme(key) {
+  try {
+    const saved = localStorage.getItem(key);
+    return THEMES.some(({ id }) => id === saved) ? saved : 'obsidiana';
+  } catch (error) {
+    console.error('No se pudo cargar el tema de campaña.', error);
+    return 'obsidiana';
+  }
+}
+
+function CampaignThemeControls({ themeKey }) {
+  const [theme, setTheme] = useState(() => readCampaignTheme(themeKey));
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', THEMES.find((option) => option.id === theme)?.swatches[0] || '#090b10');
+    try {
+      localStorage.setItem(themeKey, theme);
+    } catch (error) {
+      console.error('No se pudo guardar el tema de campaña.', error);
+    }
+  }, [theme, themeKey]);
+
+  return (
+    <fieldset className="mt-md border-t border-outline/30 pt-sm">
+      <legend className="text-label-sm text-text-secondary">Tema de esta campaña</legend>
+      <div className="mt-xs grid grid-cols-3 gap-xs">
+        {THEMES.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={theme === option.id}
+            onClick={() => setTheme(option.id)}
+            className={`min-h-16 rounded border px-xs py-xs text-label-sm font-semibold ${
+              theme === option.id
+                ? 'border-accent-gold text-accent-gold'
+                : 'border-subtle text-text-secondary'
+            }`}
+          >
+            <span className="mb-xs flex justify-center gap-0.5" aria-hidden="true">
+              {option.swatches.map((color) => (
+                <span
+                  key={color}
+                  className="h-3 w-3 rounded-full border border-black/15"
+                  style={{ backgroundColor: color }}
+                />
+              ))}
+            </span>
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
 
 function readAccessibilitySettings() {
   try {
@@ -49,15 +125,12 @@ function readAccessibilitySettings() {
 
 function AccessibilityControls() {
   const location = useLocation();
+  const { activeCampaign } = useGame();
   const isProjector = location.pathname === '/mesa' &&
     new URLSearchParams(location.search).get('projector') === '1';
   const [settings, setSettings] = useState(readAccessibilitySettings);
   const [isOpen, setIsOpen] = useState(false);
-  const playerNavVisible = location.pathname === '/mesa'
-    ? new URLSearchParams(location.search).get('projector') !== '1' &&
-      new URLSearchParams(location.search).get('preview') !== 'dm'
-    : /^\/(hoja|grimorio)\/[^/]+/.test(location.pathname) || location.pathname === '/combate';
-
+  const themeKey = `dd5e-theme-v1-${activeCampaign?.id || 'default'}`;
   useEffect(() => {
     document.documentElement.style.fontSize = `${settings.textScale}%`;
     document.documentElement.dataset.highContrast = String(settings.highContrast);
@@ -68,18 +141,15 @@ function AccessibilityControls() {
     }
   }, [settings]);
 
-  if (isProjector) return null;
-
   return (
-    <div className={`fixed ${playerNavVisible ? 'bottom-[5.5rem]' : 'bottom-md'} right-md z-40`}>
-      {isOpen && (
-        <section
-          id="accessibility-settings"
-          aria-label="Preferencias de accesibilidad"
-          className="mb-xs w-[min(20rem,calc(100vw-2rem))] rounded-lg border-subtle bg-surface-1 p-md shadow-xl"
-        >
+    <div className={`${isProjector ? 'hidden' : 'relative md:fixed md:bottom-md md:right-md'} z-40`}>
+      <section
+        id="accessibility-settings"
+        aria-label="Preferencias de apariencia y accesibilidad"
+        className={`${isOpen ? 'absolute right-0 top-full z-50 mt-xs md:static md:mb-xs md:mt-0' : 'hidden'} w-[min(20rem,calc(100vw-2rem))] rounded-lg border-subtle bg-surface-1 p-md shadow-xl`}
+      >
           <div className="flex items-center justify-between gap-sm">
-            <h2 className="text-label-lg font-semibold text-text-primary">Accesibilidad</h2>
+            <h2 className="text-label-lg font-semibold text-text-primary">Preferencias</h2>
             <button
               type="button"
               onClick={() => setIsOpen(false)}
@@ -115,17 +185,18 @@ function AccessibilityControls() {
             />
             Más contraste
           </label>
-        </section>
-      )}
+          <CampaignThemeControls key={themeKey} themeKey={themeKey} />
+      </section>
       <button
         type="button"
-        aria-label="Abrir preferencias de accesibilidad"
+        aria-label="Abrir preferencias de apariencia y accesibilidad"
         aria-expanded={isOpen}
         aria-controls={isOpen ? 'accessibility-settings' : undefined}
         onClick={() => setIsOpen((open) => !open)}
-        className="ml-auto flex min-h-11 min-w-11 items-center justify-center rounded-full border border-accent-gold/50 bg-surface-1 text-accent-gold shadow-lg"
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-xs rounded border border-accent-gold/50 bg-surface-2 px-sm text-accent-gold md:rounded-full md:bg-surface-1 md:px-0 md:shadow-lg"
       >
         <Icon name="accessibility_new" size={20} />
+        <span className="text-label-sm md:sr-only">Apariencia</span>
       </button>
     </div>
   );
@@ -140,10 +211,6 @@ function GlobalSearch() {
   const inputRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const playerNavVisible = location.pathname === '/mesa'
-    ? new URLSearchParams(location.search).get('projector') !== '1' &&
-      new URLSearchParams(location.search).get('preview') !== 'dm'
-    : /^\/(hoja|grimorio)\/[^/]+/.test(location.pathname) || location.pathname === '/combate';
   const includePrivate = location.pathname === '/dm';
   const results = useMemo(() => searchCampaign(query, {
     characters,
@@ -185,10 +252,10 @@ function GlobalSearch() {
         aria-label="Buscar en la campaña"
         aria-keyshortcuts="Control+K Meta+K"
         onClick={() => setIsOpen(true)}
-        className={`fixed ${playerNavVisible ? 'bottom-[5.5rem]' : 'bottom-md'} left-md z-40 flex min-h-11 items-center gap-xs rounded-full border border-outline/50 bg-surface-1 px-md text-label-sm text-text-primary shadow-lg hover:border-accent-gold/50`}
+        className="inline-flex min-h-11 items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-label-sm text-text-primary hover:border-accent-gold/50 md:fixed md:bottom-md md:left-md md:z-40 md:rounded-full md:border-outline/50 md:bg-surface-1 md:shadow-lg"
       >
         <Icon name="search" size={18} />
-        <span className="hidden sm:inline">Buscar</span>
+        <span>Buscar</span>
       </button>
       {isOpen && (
         <div
@@ -309,38 +376,64 @@ function ToastViewport() {
 }
 
 function OfflineBanner() {
-  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
-
-  useEffect(() => {
-    const updateNetworkState = () => setIsOnline(navigator.onLine);
-    window.addEventListener('online', updateNetworkState);
-    window.addEventListener('offline', updateNetworkState);
-    return () => {
-      window.removeEventListener('online', updateNetworkState);
-      window.removeEventListener('offline', updateNetworkState);
-    };
-  }, []);
-
-  if (isOnline) return null;
+  const location = useLocation();
+  const { activeCampaign, isCloudSync, isOnline, syncStatus, syncNotice, retrySync } = useGame();
+  const fixedBarBottom = getFixedBarBottom(location);
+  const hasRemoteSync = isCloudSync && activeCampaign?.isRemote;
+  const hasSyncError = hasRemoteSync && syncStatus === 'error';
+  if (isOnline && !hasSyncError && !syncNotice) return null;
+  const message = !isOnline
+    ? hasRemoteSync
+      ? 'Sin conexión. Los cambios se guardan en este dispositivo y quedan pendientes para sincronizar al reconectarte.'
+      : 'Sin conexión. Los cambios se guardan en este dispositivo.'
+    : hasSyncError
+      ? `${syncNotice ? `${syncNotice} ` : ''}No se pudo sincronizar. Tus cambios siguen guardados en este dispositivo.`
+      : syncNotice;
   return (
     <div
       role="status"
-      className="fixed bottom-md left-1/2 z-[80] flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 items-center gap-sm rounded-lg border border-semantic-warning/50 bg-surface-1 px-md py-sm text-body-sm text-text-primary shadow-xl"
+      aria-live="polite"
+      className={`fixed ${fixedBarBottom} left-1/2 z-[80] flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 flex-col gap-sm rounded-lg border ${
+        hasSyncError ? 'border-semantic-danger/50' : 'border-semantic-warning/50'
+      } bg-surface-1 px-md py-sm text-body-sm text-text-primary shadow-xl sm:flex-row sm:items-center sm:justify-between`}
     >
-      <Icon name="cloud_off" size={18} className="shrink-0 text-semantic-warning" />
-      Sin conexión. Los cambios se guardan en este dispositivo y se sincronizarán al volver a conectarte.
+      <div className="flex items-start gap-sm">
+        <Icon
+          name={!isOnline ? 'cloud_off' : hasSyncError ? 'cloud_sync' : 'cloud_upload'}
+          size={18}
+          className={`mt-0.5 shrink-0 ${hasSyncError ? 'text-semantic-danger' : 'text-semantic-warning'}`}
+        />
+        <span>{message}</span>
+      </div>
+      {hasSyncError && isOnline && (
+        <button
+          type="button"
+          onClick={retrySync}
+          className="min-h-11 shrink-0 rounded bg-surface-2 px-sm text-label-sm font-semibold text-text-primary hover:bg-surface-hover"
+        >
+          Reintentar
+        </button>
+      )}
     </div>
   );
 }
 
 export default function App() {
+  const location = useLocation();
+  const isProjector = location.pathname === '/mesa' &&
+    new URLSearchParams(location.search).get('projector') === '1';
+
   return (
     <GameProvider>
       <div className="min-h-screen bg-canvas text-text-primary antialiased">
         <ToastViewport />
         <OfflineBanner />
-        <GlobalSearch />
-        <AccessibilityControls />
+        {!isProjector && (
+          <div className="flex min-h-14 items-center justify-end gap-sm border-b border-outline/30 bg-surface-1 px-md md:contents">
+            <GlobalSearch />
+            <AccessibilityControls />
+          </div>
+        )}
         <Routes>
           <Route path="/" element={<RosterPage />} />
           <Route path="/hoja/:id" element={<SheetPage />} />

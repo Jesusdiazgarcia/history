@@ -8,7 +8,7 @@ const ATTR_KEYS = ['fue', 'des', 'con', 'int', 'sab', 'car'];
  * Valida los campos mínimos de una ficha y completa los opcionales.
  * Lanza un Error con un mensaje en español si falta algo necesario.
  */
-export function normalizeCharacter(raw, index) {
+export function normalizeCharacter(raw, index = 0) {
   const where = `Ficha ${index + 1}`;
   if (!raw || typeof raw !== 'object') throw new Error(`${where}: no es un objeto válido`);
 

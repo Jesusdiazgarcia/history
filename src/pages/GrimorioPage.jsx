@@ -439,7 +439,7 @@ export default function GrimorioPage() {
         </div>
       </header>
 
-      <main className="relative z-10 max-w-[1440px] mx-auto px-lg py-lg flex flex-col gap-lg page-enter">
+      <main className="relative z-10 max-w-[1440px] mx-auto px-lg py-lg pb-24 flex flex-col gap-lg page-enter">
         {beginnerMode && (
           <BeginnerTip title="Elige un conjuro por lo que quieres lograr">
             Revisa el alcance, el tiempo y si requiere concentración. Al lanzarlo, tendrás una última

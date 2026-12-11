@@ -35,7 +35,7 @@ export default function ConfirmDialog({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[26rem] flex flex-col gap-md shadow-2xl"
+        className="modal-enter bg-surface-1 border-ornate rounded-lg p-lg w-full max-w-[26rem] flex flex-col gap-md shadow-2xl"
       >
         <div className="flex items-start gap-md">
           <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
