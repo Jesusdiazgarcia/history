@@ -16,3 +16,7 @@ export function isCriticalHit(naturalRoll, targetConditions = [], withinFiveFeet
       Array.isArray(targetConditions) &&
       ['Paralizado', 'Inconsciente'].some((condition) => targetConditions.includes(condition)));
 }
+
+export function isCombatantTurnEligible(entry) {
+  return entry?.kind !== 'npc' || Number(entry.hp) > 0;
+}

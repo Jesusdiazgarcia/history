@@ -10,7 +10,14 @@ import DiceTray from '../components/sheet/DiceTray';
 import LevelUpModal from '../components/sheet/LevelUpModal';
 import InventoryPanel from '../components/sheet/InventoryPanel';
 import { useGame } from '../context/GameContext';
-import { ATTRS, CLASS_RESOURCE_PRESETS, CLASSES, FEATS, SKILLS } from '../data/dndData';
+import {
+  ATTRS,
+  CLASS_RESOURCE_PRESETS,
+  CLASSES,
+  FEATS,
+  SKILLS,
+  SUBCLASSES,
+} from '../data/dndData';
 import { portraitFocusStyle } from '../utils/portraitFocus';
 import { suggestActionChecks } from '../utils/actionGuidance';
 import { consumeInventoryItem, undoInventoryItemUse } from '../utils/inventoryUsage';
@@ -32,9 +39,11 @@ import {
   getCharExp,
   nextSlotsForLevel,
   classSpellSlots,
+  isThirdCasterSubclass,
   parseClassLevels,
   asiLevelsForClass,
   incrementClassLevel,
+  setClassSubclass,
   mergeSlotUsage,
   characterPactSlots,
   characterSpellSlots,
@@ -45,6 +54,7 @@ import {
   resolveDeathSave,
   armorRuleEffects,
   parseAndRollFormula,
+  diceSidesForFormula,
   formatCharacterSummary,
   effectiveMaxHp,
   effectiveSpeedMeters,
@@ -54,8 +64,6 @@ import {
   spendCoins,
   jumpDistances,
 } from '../utils/character';
-
-const rand = (sides) => Math.floor(Math.random() * sides) + 1;
 
 const profClass = (prof) =>
   prof === 2 ? 'prof-expertise' : prof === 1 ? 'prof-proficient' : 'prof-none';
@@ -121,6 +129,7 @@ export default function SheetPage() {
     toast,
     broadcastRoll,
     beginnerMode,
+    requestDiceRoll,
   } = useGame();
   const char = characters.find((c) => c.id === id);
   const recentCharacterId = char?.id;
@@ -193,6 +202,7 @@ export default function SheetPage() {
     featId: FEATS[0].id,
     multiclass: false,
     multiClassName: 'Guerrero',
+    subclass: '',
   });
   const [delta, setDelta] = useState(8);
   const [rollMode, setRollMode] = useState('normal');
@@ -338,27 +348,41 @@ export default function SheetPage() {
     flashTimer.current = setTimeout(() => setFlash(null), 600);
   };
 
-  const rollDamage = (name, formula, critical = false) => {
-    const res = rollDamageFormula(formula, critical) || parseAndRollFormula(formula, critical);
+  const rollDamage = async (name, formula, critical = false) => {
+    const diceSides = diceSidesForFormula(formula, critical);
+    if (!diceSides) {
+      toast('La fórmula de daño no es válida', 'danger');
+      return;
+    }
+    const roll = diceSides.length
+      ? await requestDiceRoll({ title: `Daño: ${name}`, dice: diceSides })
+      : null;
+    if (diceSides.length && !roll) return;
+    const suppliedRolls = roll?.rolls || null;
+    const res = rollDamageFormula(formula, critical, suppliedRolls) ||
+      parseAndRollFormula(formula, critical, suppliedRolls);
     if (!res) return;
     const tag = critical ? ' (CRÍTICO)' : '';
     const modifier = Number(formula.match(/[+-]\d+$/)?.[0] || 0);
+    const diceDetail = res.diceExpr || res.detail;
     setExplainedRoll({
       label: `Daño: ${name}${tag}`,
       equation: `${res.rolls.join(' + ')}${modifier ? ` ${signed(modifier)}` : ''} = ${res.total}`,
-      outcome: `${res.diceExpr}${critical ? ' · dados duplicados por crítico' : ''}`,
+      outcome: `${diceDetail}${critical ? ' · dados duplicados por crítico' : ''}`,
       tone: critical ? 'heal' : 'gold',
     });
-    addLog({
-      kind: critical ? 'crit' : 'normal',
-      label: `Daño${tag}: ${name}`,
-      total: res.total,
-      detail: res.diceExpr,
-    });
-    toast(`Daño ${name}${tag}: ${res.total} (${res.diceExpr})`, critical ? 'heal' : 'gold');
+    if (!roll?.manual) {
+      addLog({
+        kind: critical ? 'crit' : 'normal',
+        label: `Daño${tag}: ${name}`,
+        total: res.total,
+        detail: diceDetail,
+      });
+    }
+    toast(`Daño ${name}${tag}: ${res.total} (${diceDetail})`, critical ? 'heal' : 'gold');
   };
 
-  const rollCheck = (label, bonus, checkKind = 'ability', critDmgFormula = null, ability = null, skillKey = null) => {
+  const rollCheck = async (label, bonus, checkKind = 'ability', critDmgFormula = null, ability = null, skillKey = null) => {
     const { mode: effectiveMode, autoFail, cannotAct } = effectiveRollMode(
       char,
       checkKind,
@@ -370,8 +394,13 @@ export default function SheetPage() {
       toast(`${label}: no puedes realizar acciones mientras estés incapacitado`, 'danger');
       return;
     }
-    const r1 = rand(20);
-    const r2 = effectiveMode === 'normal' ? r1 : rand(20);
+    const roll = await requestDiceRoll({
+      title: label,
+      dice: effectiveMode === 'normal' ? [20] : [20, 20],
+    });
+    if (!roll) return;
+    const [r1, secondRoll] = roll.rolls;
+    const r2 = effectiveMode === 'normal' ? r1 : secondRoll;
     const d20 = effectiveMode === 'adv' ? Math.max(r1, r2) : effectiveMode === 'dis' ? Math.min(r1, r2) : r1;
     const total = d20 + bonus;
     const isAttackCritical = checkKind === 'attack' && d20 === 20;
@@ -409,15 +438,17 @@ export default function SheetPage() {
     } else {
       toast(`${label}${modeTag}: ${total} (d20: ${rollDetail}${signed(bonus)})${autoFail ? ' · fallo automático' : ''}`, autoFail ? 'danger' : 'gold');
     }
-    addLog({
-      kind: isAttackCritical ? 'crit' : isAttackFumble ? 'fumble' : 'normal',
-      label: `${label}${modeTag}`,
-      total,
-      detail: `${rollDetail}${signed(bonus)}`,
-    });
+    if (!roll.manual) {
+      addLog({
+        kind: isAttackCritical ? 'crit' : isAttackFumble ? 'fumble' : 'normal',
+        label: `${label}${modeTag}`,
+        total,
+        detail: `${rollDetail}${signed(bonus)}`,
+      });
+    }
   };
 
-  const rollGuidedCheck = (event) => {
+  const rollGuidedCheck = async (event) => {
     event.preventDefault();
     const skill = SKILLS.find((item) => item.key === guidedRoll.skill) || SKILLS[0];
     const bonus = guidedRoll.kind === 'skill'
@@ -431,8 +462,13 @@ export default function SheetPage() {
       guidedRoll.kind === 'save' ? guidedRoll.ability : skill.attr,
       guidedRoll.kind === 'skill' ? skill.key : null,
     );
-    const first = rand(20);
-    const second = mode === 'normal' ? null : rand(20);
+    const roll = await requestDiceRoll({
+      title: guidedRoll.kind === 'skill' ? skill.name : `Salvación ${guidedRoll.ability.toUpperCase()}`,
+      dice: mode === 'normal' ? [20] : [20, 20],
+    });
+    if (!roll) return;
+    const [first, secondRoll] = roll.rolls;
+    const second = mode === 'normal' ? null : secondRoll;
     const natural = second === null
       ? first
       : mode === 'adv'
@@ -450,29 +486,35 @@ export default function SheetPage() {
       outcome: `${success ? 'Éxito' : autoFail ? 'Fallo automático por condición' : 'Fallo'} contra CD ${dc}`,
       tone: success ? 'heal' : 'gold',
     });
-    addLog({
-      kind: 'normal',
-      label: `${label} vs CD ${dc}`,
-      total,
-      detail: `${dice}${signed(bonus)}`,
-    });
+    if (!roll.manual) {
+      addLog({
+        kind: 'normal',
+        label: `${label} vs CD ${dc}`,
+        total,
+        detail: `${dice}${signed(bonus)}`,
+      });
+    }
     toast(`${label}: ${total} vs CD ${dc} · ${success ? 'Éxito' : 'Fallo'}${autoFail ? ' automático' : ''}`, success ? 'heal' : 'danger');
   };
 
-  const rollDie = (sides) => {
-    const value = rand(sides);
+  const rollDie = async (sides) => {
+    const roll = await requestDiceRoll({ title: `Dado d${sides}`, dice: [sides] });
+    if (!roll) return;
+    const [value] = roll.rolls;
     setExplainedRoll({
       label: `Dado d${sides}`,
       equation: `1d${sides} = ${value}`,
       outcome: 'Resultado del dado',
       tone: 'gold',
     });
-    addLog({
-      kind: sides === 20 && value === 20 ? 'crit' : sides === 20 && value === 1 ? 'fumble' : 'normal',
-      label: `Dado d${sides}`,
-      total: value,
-      detail: `1d${sides}`,
-    });
+    if (!roll.manual) {
+      addLog({
+        kind: sides === 20 && value === 20 ? 'crit' : sides === 20 && value === 1 ? 'fumble' : 'normal',
+        label: `Dado d${sides}`,
+        total: value,
+        detail: `1d${sides}`,
+      });
+    }
     toast(
       `d${sides}: ${value}`,
       sides === 20 && value === 20 ? 'heal' : sides === 20 && value === 1 ? 'danger' : 'gold',
@@ -518,24 +560,31 @@ export default function SheetPage() {
           undoHpChange,
           {
             label: `Tirar CON (CD ${dc})`,
-            onClick: () => {
+            onClick: async () => {
               const hasWarCaster = (char.traits || []).some((t) =>
                 t.name.includes('Conjurador de Guerra'),
               );
               const { mode } = effectiveRollMode(char, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
-              const first = rand(20);
-              const second = mode === 'normal' ? null : rand(20);
+              const roll = await requestDiceRoll({
+                title: `Concentración (${concSpell})`,
+                dice: mode === 'normal' ? [20] : [20, 20],
+              });
+              if (!roll) return;
+              const [first, secondRoll] = roll.rolls;
+              const second = mode === 'normal' ? null : secondRoll;
               const finalDie = second === null
                 ? first
                 : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
               const total = finalDie + conSaveBonus;
               const ok = total >= dc;
-              addLog({
-                kind: 'normal',
-                label: `Concentración (${concSpell})${hasWarCaster ? ' [Ventaja]' : ''}`,
-                total,
-                detail: `${finalDie}${signed(conSaveBonus)} vs CD ${dc}`,
-              });
+              if (!roll.manual) {
+                addLog({
+                  kind: 'normal',
+                  label: `Concentración (${concSpell})${hasWarCaster ? ' [Ventaja]' : ''}`,
+                  total,
+                  detail: `${finalDie}${signed(conSaveBonus)} vs CD ${dc}`,
+                });
+              }
               if (!ok) {
                 update((c) => ({ ...c, concentration: '' }));
                 toast(`Fallo (${total} vs CD ${dc}): Concentración perdida`, 'danger');
@@ -564,20 +613,24 @@ export default function SheetPage() {
     }
   };
 
-  const rollDeathSave = () => {
-    const natural = rand(20);
+  const rollDeathSave = async () => {
+    const roll = await requestDiceRoll({ title: 'Salvación contra muerte', dice: [20] });
+    if (!roll) return;
+    const [natural] = roll.rolls;
     const result = resolveDeathSave(char, natural);
     if (result.result === 'ignored') {
       toast('No se tira: el personaje ya está estable o muerto', 'gold');
       return;
     }
     update(() => result.character);
-    addLog({
-      kind: result.result === 'dead' ? 'fumble' : result.result === 'revived' ? 'crit' : 'normal',
-      label: 'Salvación contra muerte',
-      total: natural,
-      detail: `d20: ${natural} · ${result.result}`,
-    });
+    if (!roll.manual) {
+      addLog({
+        kind: result.result === 'dead' ? 'fumble' : result.result === 'revived' ? 'crit' : 'normal',
+        label: 'Salvación contra muerte',
+        total: natural,
+        detail: `d20: ${natural} · ${result.result}`,
+      });
+    }
     const messages = {
       revived: '20 natural: recuperas 1 PG y vuelves en ti',
       'critical-failure': `1 natural: dos fallos (${result.character.deathSaves.fail}/3)`,
@@ -774,11 +827,20 @@ export default function SheetPage() {
     }
   };
 
-  const rollCustomFormula = (e) => {
+  const rollCustomFormula = async (e) => {
     e.preventDefault();
-    const res = parseAndRollFormula(formulaInput);
-    if (!res) {
+    const diceSides = diceSidesForFormula(formulaInput);
+    if (!diceSides) {
       toast('Fórmula inválida (ej. 2d6+4 o 1d20+1d4)', 'danger');
+      return;
+    }
+    const roll = diceSides.length
+      ? await requestDiceRoll({ title: `Fórmula: ${formulaInput}`, dice: diceSides })
+      : null;
+    if (diceSides.length && !roll) return;
+    const res = parseAndRollFormula(formulaInput, false, roll?.rolls || null);
+    if (!res) {
+      toast('No se pudo resolver el resultado de los dados', 'danger');
       return;
     }
     setExplainedRoll({
@@ -787,7 +849,9 @@ export default function SheetPage() {
       outcome: 'Resultado de la tirada',
       tone: 'gold',
     });
-    addLog({ kind: 'normal', label: `Fórmula ${formulaInput}`, total: res.total, detail: res.detail });
+    if (!roll?.manual) {
+      addLog({ kind: 'normal', label: `Fórmula ${formulaInput}`, total: res.total, detail: res.detail });
+    }
     toast(`${formulaInput}: ${res.total} (${res.detail})`, 'gold');
   };
 
@@ -815,7 +879,7 @@ export default function SheetPage() {
       savesProf: { ...c.savesProf, [key]: !c.savesProf?.[key] },
     }));
 
-  const spendHitDie = () => {
+  const spendHitDie = async () => {
     if (char.dead) {
       toast('Un personaje muerto no puede gastar dados de golpe', 'danger');
       return;
@@ -825,8 +889,10 @@ export default function SheetPage() {
       toast(`No quedan dados de golpe d${sides}: descansa para recuperarlos`, 'danger');
       return;
     }
-    const roll = rand(sides);
-    const heal = Math.max(1, roll + mod(char.stats.con));
+    const dieRoll = await requestDiceRoll({ title: `Dado de golpe d${sides}`, dice: [sides] });
+    if (!dieRoll) return;
+    const [value] = dieRoll.rolls;
+    const heal = Math.max(1, value + mod(char.stats.con));
     update((c) => ({
       ...c,
       hp: { ...c.hp, current: Math.min(effectiveMaxHp(c), c.hp.current + heal) },
@@ -842,7 +908,7 @@ export default function SheetPage() {
       }).reduce((sum, count) => sum + count, 0),
     }));
     triggerFlash('heal');
-    toast(`Dado de golpe: +${heal} PG (d${sides}: ${roll})`, 'heal');
+    toast(`Dado de golpe: +${heal} PG (d${sides}: ${value})`, 'heal');
   };
 
   const currentExp = getCharExp(char);
@@ -892,8 +958,15 @@ export default function SheetPage() {
       featId: FEATS[0].id,
       multiclass: false,
       multiClassName: 'Guerrero',
+      subclass: currentClassLevels.find((entry) => entry.name === selectedClassName)?.subclass || '',
     });
     setLevelUpOpen(true);
+  };
+
+  const rollLevelUpHitDie = async (sides) => {
+    const roll = await requestDiceRoll({ title: `Dado de golpe de nivel d${sides}`, dice: [sides] });
+    if (!roll) return null;
+    return roll.rolls[0];
   };
 
   const confirmLevelUp = (e) => {
@@ -902,9 +975,13 @@ export default function SheetPage() {
       ? CLASSES.find((definition) => definition.name === levelUpForm.multiClassName)?.die || 8
       : hitDieSides;
     const conMod = mod(char.stats.con);
+    if (levelUpForm.hpMode === 'roll' && !levelUpForm.rolledDie) {
+      toast('Tira el dado de golpe antes de confirmar el nivel', 'danger');
+      return;
+    }
     const dieResult =
       levelUpForm.hpMode === 'roll'
-        ? levelUpForm.rolledDie ?? rand(activeDieSides)
+        ? levelUpForm.rolledDie
         : Math.floor(activeDieSides / 2) + 1;
     const hasToughAlready = (char.traits || []).some((t) => t.name.includes('Duro'));
     const chosenFeat =
@@ -934,7 +1011,11 @@ export default function SheetPage() {
       const classToAdvance = levelUpForm.multiclass
         ? levelUpForm.multiClassName
         : existingClassLevels[0]?.name || selectedClassName;
-      const updatedClassLine = incrementClassLevel(c.classLine, classToAdvance, classNames);
+      let updatedClassLine = incrementClassLevel(c.classLine, classToAdvance, classNames);
+      const subclassToAdd = levelUpForm.subclass || SUBCLASSES[classToAdvance]?.[0];
+      if (nextClassLevel === 3 && subclassToAdd) {
+        updatedClassLine = setClassSubclass(updatedClassLine, classToAdvance, subclassToAdd);
+      }
       const updatedClassLevels = parseClassLevels(updatedClassLine, classNames);
       const slotProgression = classSpellSlots(updatedClassLevels, CLASSES);
       const nextTraits = chosenFeat
@@ -967,6 +1048,7 @@ export default function SheetPage() {
           [activeDieSides]: hitDiceSpentByType(c)[activeDieSides] || 0,
         },
         classLine: updatedClassLine,
+        casting: isThirdCasterSubclass(classToAdvance, subclassToAdd) ? 'int' : c.casting,
         traits: nextTraits,
         initBonus: chosenFeat?.id === 'alerta' ? (c.initBonus || 0) + 5 : c.initBonus,
         slots: updatedClassLevels.length && Object.keys(slotProgression.slots).length
@@ -3116,7 +3198,7 @@ export default function SheetPage() {
         hitDieSides={hitDieSides}
         form={levelUpForm}
         setForm={setLevelUpForm}
-        rand={rand}
+        onRollHitDie={rollLevelUpHitDie}
       />
 
       <ConfirmDialog

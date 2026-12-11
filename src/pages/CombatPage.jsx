@@ -15,6 +15,7 @@ import {
   getCharExp,
   evaluateEncounter,
   parseAndRollFormula,
+  diceSidesForFormula,
   rollDamageFormula,
   saveTotal,
   skillTotal,
@@ -26,7 +27,11 @@ import {
 } from '../utils/character';
 import { decrementActorEffects } from '../utils/dmTools';
 import { createLiveTableSnapshot } from '../utils/sessionBoard';
-import { isCriticalHit, resolveAttackRoll } from '../utils/combatRules';
+import {
+  isCombatantTurnEligible,
+  isCriticalHit,
+  resolveAttackRoll,
+} from '../utils/combatRules';
 
 const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
 const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
@@ -38,7 +43,6 @@ const DEFAULT_PLAYER_DISPLAY = {
   showHeroEffects: false,
 };
 const SHORTCUT_OPTIONS = ['', 's', 'i', 'n', 'q', 'w', 'e', 'a', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'u', 'b', 'm'];
-const rand = (sides) => Math.floor(Math.random() * sides) + 1;
 const CONDITIONS = [
   'Cegado', 'Encantado', 'Ensordecido', 'Asustado', 'Agarrado',
   'Incapacitado', 'Invisible', 'Paralizado', 'Petrificado', 'Envenenado',
@@ -156,6 +160,7 @@ export default function CombatPage() {
     clearPartyCheck,
     beginnerMode,
     updateCampaignState,
+    requestDiceRoll,
   } = useGame();
   const campaignId = activeCampaign?.id || 'baldur';
   const [encountersByCampaign, setEncountersByCampaign] = useState(() => ({
@@ -414,10 +419,16 @@ export default function CombatPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [encounter.entries, heroById, presentCharacterIds],
   );
+  const turnOrder = useMemo(
+    () => sorted.filter(isCombatantTurnEligible),
+    [sorted],
+  );
+  const activeIndex = turnOrder.findIndex((entry) => entry.id === encounter.activeId);
+  const activeEntry = activeIndex >= 0 ? turnOrder[activeIndex] : null;
 
   const liveTableSnapshot = useMemo(() => createLiveTableSnapshot({
     entries: sorted,
-    activeId: encounter.activeId,
+    activeId: activeEntry?.id || null,
     round: encounter.round,
     nameOf: (entry) => heroById[entry.charId]?.name || 'Héroe',
     showInitiative: playerDisplaySettings.showInitiative,
@@ -426,7 +437,7 @@ export default function CombatPage() {
     showHeroEffects: playerDisplaySettings.showHeroEffects,
   }), [
     sorted,
-    encounter.activeId,
+    activeEntry?.id,
     encounter.round,
     heroById,
     playerDisplaySettings.showInitiative,
@@ -445,18 +456,16 @@ export default function CombatPage() {
     });
   }, [campaignState.liveTable, liveTableSnapshot, sharingForActiveCampaign, updateCampaignState]);
 
-  const activeIndex = sorted.findIndex((entry) => entry.id === encounter.activeId);
-  const activeEntry = activeIndex >= 0 ? sorted[activeIndex] : null;
   const activeHero = activeEntry?.kind === 'hero' ? heroById[activeEntry.charId] : null;
   const npcTarget = presentCharacters.find((character) => character.id === npcTargetId) || null;
   useEffect(() => {
     setNpcTargetId('');
   }, [activeEntry?.id, campaignId, encounter.round]);
-  const nextEntry = sorted.length
-    ? sorted[(activeIndex >= 0 ? activeIndex + 1 : 0) % sorted.length]
+  const nextEntry = turnOrder.length
+    ? turnOrder[(activeIndex >= 0 ? activeIndex + 1 : 0) % turnOrder.length]
     : null;
-  const afterNextEntry = sorted.length > 1
-    ? sorted[(activeIndex >= 0 ? activeIndex + 2 : 1) % sorted.length]
+  const afterNextEntry = turnOrder.length > 1
+    ? turnOrder[(activeIndex >= 0 ? activeIndex + 2 : 1) % turnOrder.length]
     : null;
   const turnKey = activeEntry ? `${encounter.round}:${activeEntry.id}` : '';
   const checkedTurnSteps = turnChecklistByKey[turnKey] || [];
@@ -510,39 +519,64 @@ export default function CombatPage() {
     setUndoCount(0);
   }, [campaignId]);
 
-  const rollInitiative = () => {
+  const rollInitiative = async () => {
+    const eligible = encounter.entries.filter(isCombatantTurnEligible);
+    if (!eligible.length) {
+      toast('Añade combatientes antes de tirar iniciativa', 'danger');
+      return;
+    }
+    const diceSides = eligible.flatMap((entry) => entry.initAdv ? [20, 20] : [20]);
+    const roll = await requestDiceRoll({ title: 'Iniciativa', dice: diceSides });
+    if (!roll) return;
+    let rollIndex = 0;
+    const resultsById = new Map(eligible.map((entry) => {
+      const first = roll.rolls[rollIndex++];
+      const second = entry.initAdv ? roll.rolls[rollIndex++] : null;
+      return [entry.id, second === null ? first : Math.max(first, second)];
+    }));
     recordUndo('tirada de iniciativa');
     setEncounter((prev) => {
       const entries = prev.entries.map((entry) => {
-        const d20 = entry.initAdv ? Math.max(rand(20), rand(20)) : rand(20);
+        const d20 = resultsById.get(entry.id);
+        if (d20 === undefined) return entry;
         if (entry.kind === 'hero') {
           const hero = heroById[entry.charId];
           return { ...resetTurnActions(entry), init: d20 + (hero ? mod(hero.stats.des) : 0) };
         }
         return { ...resetTurnActions(entry), init: d20 + (Number(entry.initBonus) || 0) };
       });
-      const order = [...entries].sort(compareEntries);
+      const order = entries.filter(isCombatantTurnEligible).sort(compareEntries);
       return { ...prev, entries, activeId: order[0]?.id || null, round: 1 };
     });
     toast('Iniciativa tirada. Empieza el primer turno', 'gold');
   };
 
   const stepTurn = (direction) => {
-    if (!sorted.length) return;
+    if (!turnOrder.length) return;
     recordUndo(direction > 0 ? 'cambio de turno' : 'turno anterior');
-    if (activeIndex === -1) {
-      const firstId = sorted[0].id;
-      setEncounter((prev) => ({
-        ...prev,
-        activeId: firstId,
-        entries: prev.entries.map((entry) => entry.id === firstId ? resetTurnActions(entry) : entry),
-      }));
-      return;
+    let next;
+    let wrapped = false;
+    if (activeIndex >= 0) {
+      next = (activeIndex + direction + turnOrder.length) % turnOrder.length;
+      wrapped = direction > 0 && next === 0;
+    } else {
+      const previousIndex = sorted.findIndex((entry) => entry.id === encounter.activeId);
+      if (previousIndex < 0) {
+        next = direction > 0 ? 0 : turnOrder.length - 1;
+      } else {
+        for (let step = 1; step <= sorted.length; step += 1) {
+          const rosterIndex = ((previousIndex + direction * step) % sorted.length + sorted.length) % sorted.length;
+          const nextIndex = turnOrder.findIndex((entry) => entry.id === sorted[rosterIndex].id);
+          if (nextIndex < 0) continue;
+          next = nextIndex;
+          wrapped = direction > 0 && rosterIndex < previousIndex;
+          break;
+        }
+      }
     }
-    const next = (activeIndex + direction + sorted.length) % sorted.length;
-    const wrapped = direction > 0 && next === 0;
-    const nextId = sorted[next].id;
-    const endingActorId = direction > 0 ? sorted[activeIndex]?.id : null;
+    if (next === undefined) return;
+    const nextId = turnOrder[next].id;
+    const endingActorId = direction > 0 ? activeEntry?.id : null;
     const expiringEffects = endingActorId
       ? (activeEntry?.effects || []).filter((effect) => effect.remainingTurns <= 1)
       : [];
@@ -558,7 +592,7 @@ export default function CombatPage() {
         entries: ticked.entries.map((entry) => entry.id === nextId ? resetTurnActions(entry) : entry),
         log: [
           ...ticked.expired.map((effect) => `R${round} · Efecto terminado: ${effect}`),
-          `R${round} · Turno: ${nameOf(sorted[next])}`,
+          `R${round} · Turno: ${nameOf(turnOrder[next])}`,
           ...(prev.log || []),
         ].slice(0, 35),
       };
@@ -570,6 +604,7 @@ export default function CombatPage() {
   };
 
   const setActive = (id) => {
+    if (!turnOrder.some((entry) => entry.id === id)) return;
     if (id === encounter.activeId) return;
     recordUndo('cambiar combatiente activo');
     setEncounter((prev) => ({
@@ -762,7 +797,7 @@ export default function CombatPage() {
     }));
   };
 
-  const runAoeSave = (e) => {
+  const runAoeSave = async (e) => {
     e.preventDefault();
     const targets = presentCharacters.filter(
       (hero) => aoeForm.targetGroup === 'all' || (hero.marchOrder || 'Centro') === aoeForm.targetGroup,
@@ -771,15 +806,22 @@ export default function CombatPage() {
       toast('No hay personajes presentes en esa formación', 'danger');
       return;
     }
-    recordUndo('salvación de área');
     const dc = Math.max(1, Number(aoeForm.dc) || 10);
     const dmg = Math.max(0, Number(aoeForm.dmg) || 0);
+    const checks = targets.map((hero) => ({
+      hero,
+      ...effectiveRollMode(hero, 'save', 'normal', aoeForm.attr),
+    }));
+    const diceSides = checks.flatMap(({ mode }) => mode === 'normal' ? [20] : [20, 20]);
+    const diceRoll = await requestDiceRoll({ title: 'Salvaciones de área', dice: diceSides });
+    if (!diceRoll) return;
+    recordUndo('salvación de área');
     let failed = 0;
     const outcomes = [];
-    targets.forEach((hero) => {
-      const { mode, autoFail } = effectiveRollMode(hero, 'save', 'normal', aoeForm.attr);
-      const first = rand(20);
-      const second = mode === 'normal' ? null : rand(20);
+    let rollIndex = 0;
+    checks.forEach(({ hero, mode, autoFail }) => {
+      const first = diceRoll.rolls[rollIndex++];
+      const second = mode === 'normal' ? null : diceRoll.rolls[rollIndex++];
       const natural = second === null
         ? first
         : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
@@ -792,11 +834,13 @@ export default function CombatPage() {
         changeHp({ kind: 'hero', charId: hero.id, conditions: [] }, -taken, false);
       }
     });
-    addCombatLog(`Área (${aoeForm.attr.toUpperCase()} CD ${dc}, ${dmg} daño): ${failed}/${targets.length} fallaron · ${outcomes.join(' · ')}`);
+    if (!diceRoll.manual) {
+      addCombatLog(`Área (${aoeForm.attr.toUpperCase()} CD ${dc}, ${dmg} daño): ${failed}/${targets.length} fallaron · ${outcomes.join(' · ')}`);
+    }
     toast(`Área: ${failed}/${targets.length} fallaron salvación`, failed > 0 ? 'danger' : 'heal');
   };
 
-  const rollCombatAttack = (attackerName, atkName, atkBonus, atkDmg, targetHero = null) => {
+  const rollCombatAttack = async (attackerName, atkName, atkBonus, atkDmg, targetHero = null) => {
     if (targetHero) {
       const attackerCharacter = Object.values(heroById).find((character) => character.name === attackerName);
       const attackerEntry = encounter.entries.find((entry) => entry.kind === 'npc' && entry.name === attackerName);
@@ -828,8 +872,13 @@ export default function CombatPage() {
         else disadvantage = true;
       }
       const mode = advantage === disadvantage ? 'normal' : advantage ? 'adv' : 'dis';
-      const first = rand(20);
-      const second = mode === 'normal' ? null : rand(20);
+      const attackRoll = await requestDiceRoll({
+        title: `${attackerName}: ${atkName}`,
+        dice: mode === 'normal' ? [20] : [20, 20],
+      });
+      if (!attackRoll) return;
+      const [first, secondRoll] = attackRoll.rolls;
+      const second = mode === 'normal' ? null : secondRoll;
       const d20 = second === null
         ? first
         : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
@@ -840,9 +889,17 @@ export default function CombatPage() {
         targetConditions,
         (targetEntry.distance || DISTANCES[0]) === DISTANCES[0],
       );
-      const dmgRes = hit
-        ? rollDamageFormula(atkDmg, critical) || parseAndRollFormula(atkDmg, critical)
-        : null;
+      let damageRoll = null;
+      let dmgRes = null;
+      if (hit) {
+        const damageSides = diceSidesForFormula(atkDmg, critical);
+        if (damageSides?.length) {
+          damageRoll = await requestDiceRoll({ title: `Daño: ${attackerName}`, dice: damageSides });
+          if (!damageRoll) return;
+        }
+        dmgRes = rollDamageFormula(atkDmg, critical, damageRoll?.rolls || null) ||
+          parseAndRollFormula(atkDmg, critical, damageRoll?.rolls || null);
+      }
       const dmgText = dmgRes ? ` · Daño ${dmgRes.total}` : '';
       const tag = critical ? ' ¡CRÍTICO!' : d20 === 1 ? ' ¡PIFIA!' : '';
 
@@ -852,21 +909,37 @@ export default function CombatPage() {
         `${attackerName} (${atkName}) → ${targetHero.name}: ${total} vs CA ${targetArmorClass}, ${hit ? 'impacto' : 'fallo'}${tag}${dmgText}`,
         hit ? 'danger' : 'gold',
       );
-      addCombatLog(
-        `${attackerName} atacó a ${targetHero.name} con ${atkName}: ${total} vs CA ${targetArmorClass} (${hit ? 'impacto' : 'fallo'})${tag}${dmgText}`,
-      );
+      if (!attackRoll.manual && !damageRoll?.manual) {
+        addCombatLog(
+          `${attackerName} atacó a ${targetHero.name} con ${atkName}: ${total} vs CA ${targetArmorClass} (${hit ? 'impacto' : 'fallo'})${tag}${dmgText}`,
+        );
+      }
       return;
     }
 
-    recordUndo('tirada de ataque');
-    const d20 = rand(20);
+    const attackRoll = await requestDiceRoll({
+      title: `${attackerName}: ${atkName}`,
+      dice: [20],
+    });
+    if (!attackRoll) return;
+    const [d20] = attackRoll.rolls;
     const total = d20 + (Number(atkBonus) || 0);
     const isCrit = d20 === 20;
-    const dmgRes = rollDamageFormula(atkDmg, isCrit) || parseAndRollFormula(atkDmg, isCrit);
+    const damageSides = diceSidesForFormula(atkDmg, isCrit);
+    let damageRoll = null;
+    if (damageSides?.length) {
+      damageRoll = await requestDiceRoll({ title: `Daño: ${attackerName}`, dice: damageSides });
+      if (!damageRoll) return;
+    }
+    const dmgRes = rollDamageFormula(atkDmg, isCrit, damageRoll?.rolls || null) ||
+      parseAndRollFormula(atkDmg, isCrit, damageRoll?.rolls || null);
+    recordUndo('tirada de ataque');
     const dmgText = dmgRes ? ` · Daño ${dmgRes.total}` : '';
     const tag = isCrit ? ' ¡CRÍTICO!' : d20 === 1 ? ' ¡PIFIA!' : '';
     toast(`${attackerName} (${atkName}): ${total}${tag}${dmgText}`, isCrit ? 'heal' : d20 === 1 ? 'danger' : 'gold');
-    addCombatLog(`${attackerName} atacó con ${atkName}: ${total}${tag}${dmgText}`);
+    if (!attackRoll.manual && !damageRoll?.manual) {
+      addCombatLog(`${attackerName} atacó con ${atkName}: ${total}${tag}${dmgText}`);
+    }
   };
 
   const distributeLoot = (e) => {
@@ -896,8 +969,7 @@ export default function CombatPage() {
     toast(`Botín repartido: +${po} PO, +${pp} PP, +${pc} PC por héroe`, 'heal');
   };
 
-  const generateEncounter = () => {
-    recordUndo('generar encuentro');
+  const generateEncounter = async () => {
     const pools = {
       Bosque: ['Goblin', 'Lobo', 'Oso Lechuza', 'Araña Gigante'],
       Mazmorra: ['Goblin', 'Orco', 'Ogro', 'Araña Gigante'],
@@ -906,23 +978,29 @@ export default function CombatPage() {
     const poolNames = pools[encounterEnv] || pools.Mazmorra;
     const candidates = SRD_MONSTERS.filter((m) => poolNames.includes(m.name));
     const count = 2 + Math.floor(Math.random() * 2);
-    const spawned = Array.from({ length: count }, (_, idx) => {
-      const base = candidates[Math.floor(Math.random() * candidates.length)] || SRD_MONSTERS[0];
-      return {
-        id: crypto.randomUUID(),
-        kind: 'npc',
-        name: `${base.name} (${idx + 1})`,
-        initBonus: base.bonus,
-        init: rand(20) + base.bonus,
-        hp: base.hp,
-        maxHp: base.hp,
-        ac: base.ac,
-        xp: base.xp,
-        atkName: base.atkName,
-        atkBonus: base.atkBonus,
-        atkDmg: base.atkDmg,
-      };
+    const bases = Array.from({ length: count }, () =>
+      candidates[Math.floor(Math.random() * candidates.length)] || SRD_MONSTERS[0],
+    );
+    const roll = await requestDiceRoll({
+      title: 'Iniciativa del encuentro generado',
+      dice: bases.map(() => 20),
     });
+    if (!roll) return;
+    const spawned = bases.map((base, idx) => ({
+      id: crypto.randomUUID(),
+      kind: 'npc',
+      name: `${base.name} (${idx + 1})`,
+      initBonus: base.bonus,
+      init: roll.rolls[idx] + base.bonus,
+      hp: base.hp,
+      maxHp: base.hp,
+      ac: base.ac,
+      xp: base.xp,
+      atkName: base.atkName,
+      atkBonus: base.atkBonus,
+      atkDmg: base.atkDmg,
+    }));
+    recordUndo('generar encuentro');
     setEncounter((prev) => ({ ...prev, entries: [...prev.entries, ...spawned] }));
     toast(`Encuentro generado (${encounterEnv}): ${count} enemigos`, 'gold');
   };
@@ -944,13 +1022,16 @@ export default function CombatPage() {
     toast('Iniciativas de enemigos iguales agrupadas', 'gold');
   };
 
-  const rollRandomLoot = () => {
+  const rollRandomLoot = async () => {
     const avgLvl = presentCharacters.length
       ? Math.max(1, Math.round(presentCharacters.reduce((s, c) => s + c.level, 0) / presentCharacters.length))
       : 1;
-    const po = avgLvl * (rand(20) + 10);
-    const pp = rand(30);
-    const pc = rand(50);
+    const roll = await requestDiceRoll({ title: 'Botín aleatorio', dice: [20, 30, 50] });
+    if (!roll) return;
+    const [goldDie, silver, copper] = roll.rolls;
+    const po = avgLvl * (goldDie + 10);
+    const pp = silver;
+    const pc = copper;
     setLootForm({ po, pp, pc });
     toast(`Tesoro generado: ${po} PO, ${pp} PP, ${pc} PC`, 'gold');
   };
@@ -1006,13 +1087,18 @@ export default function CombatPage() {
     }));
   };
 
-  const rollDeathSave = (hero) => {
+  const rollDeathSave = async (hero) => {
     if (hero.dead || hero.deathSaves?.stable) return;
+    const roll = await requestDiceRoll({
+      title: `Salvación contra muerte: ${hero.name}`,
+      dice: [20],
+    });
+    if (!roll) return;
     recordUndo('salvación contra muerte');
-    const natural = rand(20);
+    const [natural] = roll.rolls;
     const result = resolveDeathSave(hero, natural);
     updateCharacter(hero.id, () => result.character);
-    addCombatLog(`${hero.name} salvación contra muerte: ${natural} · ${result.result}`);
+    if (!roll.manual) addCombatLog(`${hero.name} salvación contra muerte: ${natural} · ${result.result}`);
     const labels = {
       revived: `${hero.name}: 20 natural, recupera 1 PG`,
       'critical-failure': `${hero.name}: 1 natural, dos fallos`,
@@ -1074,30 +1160,33 @@ export default function CombatPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const rollOneInitiative = (id) => {
-    recordUndo('iniciativa individual');
-    return setEncounter((prev) => {
-      const entry = prev.entries.find((e) => e.id === id);
-      if (!entry) return prev;
-      const bonus =
-        entry.kind === 'hero'
-          ? heroById[entry.charId]
-            ? mod(heroById[entry.charId].stats.des)
-            : 0
-          : Number(entry.initBonus) || 0;
-      const d20 = entry.initAdv ? Math.max(rand(20), rand(20)) : rand(20);
-      const total = d20 + bonus;
-      toast(
-        `${nameOf(entry)}: d20${entry.initAdv ? ' (Ventaja)' : ''} ${d20}${signed(bonus)} = ${total}`,
-        'gold',
-      );
-      return {
-        ...prev,
-        entries: prev.entries.map((e) =>
-          e.id === id ? { ...e, init: total } : e,
-        ),
-      };
+  const rollOneInitiative = async (id) => {
+    const entry = encounter.entries.find((item) => item.id === id);
+    if (!entry) return;
+    const bonus =
+      entry.kind === 'hero'
+        ? heroById[entry.charId]
+          ? mod(heroById[entry.charId].stats.des)
+          : 0
+        : Number(entry.initBonus) || 0;
+    const roll = await requestDiceRoll({
+      title: `Iniciativa: ${nameOf(entry)}`,
+      dice: entry.initAdv ? [20, 20] : [20],
     });
+    if (!roll) return;
+    recordUndo('iniciativa individual');
+    const natural = entry.initAdv ? Math.max(...roll.rolls) : roll.rolls[0];
+    const total = natural + bonus;
+    toast(
+      `${nameOf(entry)}: d20${entry.initAdv ? ' (Ventaja)' : ''} ${natural}${signed(bonus)} = ${total}`,
+      'gold',
+    );
+    setEncounter((prev) => ({
+      ...prev,
+      entries: prev.entries.map((item) =>
+        item.id === id ? { ...item, init: total } : item,
+      ),
+    }));
   };
 
   const addCombatLog = (text) =>
@@ -1137,13 +1226,18 @@ export default function CombatPage() {
           const bonus = saveTotal(hero, 'con');
           toast(`${hero.name}: Concentración CD ${dc}`, 'danger', {
             label: `Tirar CON (${signed(bonus)})`,
-            onClick: () => {
+            onClick: async () => {
               const hasWarCaster = (hero.traits || []).some((t) =>
                 t.name.includes('Conjurador de Guerra'),
               );
               const { mode } = effectiveRollMode(hero, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
-              const first = rand(20);
-              const second = mode === 'normal' ? null : rand(20);
+              const roll = await requestDiceRoll({
+                title: `Concentración: ${hero.name}`,
+                dice: mode === 'normal' ? [20] : [20, 20],
+              });
+              if (!roll) return;
+              const [first, secondRoll] = roll.rolls;
+              const second = mode === 'normal' ? null : secondRoll;
               const d20 = second === null
                 ? first
                 : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
@@ -1203,7 +1297,7 @@ export default function CombatPage() {
     }
   };
 
-  const rollQuickCheck = (event, override = null) => {
+  const rollQuickCheck = async (event, override = null) => {
     event?.preventDefault();
     const form = override ? { ...quickCheckForm, ...override } : quickCheckForm;
     const hero = presentCharacters.find((character) => character.id === form.actorId) || presentCharacters[0];
@@ -1260,8 +1354,13 @@ export default function CombatPage() {
       }
     }
     const mode = hasAdvantage === hasDisadvantage ? 'normal' : hasAdvantage ? 'adv' : 'dis';
-    const first = rand(20);
-    const second = mode === 'normal' ? null : rand(20);
+    const attackRoll = await requestDiceRoll({
+      title: `${hero.name}: ${attack ? selectedAttack?.name || 'Ataque' : form.kind === 'skill' ? skill.name : `Salvación ${form.ability.toUpperCase()}`}`,
+      dice: mode === 'normal' ? [20] : [20, 20],
+    });
+    if (!attackRoll) return;
+    const [first, secondRoll] = attackRoll.rolls;
+    const second = mode === 'normal' ? null : secondRoll;
     const natural = second === null
       ? first
       : mode === 'adv'
@@ -1285,8 +1384,17 @@ export default function CombatPage() {
       (target?.distance || DISTANCES[0]) === DISTANCES[0],
     );
     const damageFormula = String(form.damage || '').trim() || selectedAttack?.dmg || '1d8';
+    let damageRoll = null;
+    if (attack && success) {
+      const damageSides = diceSidesForFormula(damageFormula, critical);
+      if (damageSides?.length) {
+        damageRoll = await requestDiceRoll({ title: `Daño: ${hero.name}`, dice: damageSides });
+        if (!damageRoll) return;
+      }
+    }
     const damage = attack && success
-      ? rollDamageFormula(damageFormula, critical) || parseAndRollFormula(damageFormula, critical)
+      ? rollDamageFormula(damageFormula, critical, damageRoll?.rolls || null) ||
+        parseAndRollFormula(damageFormula, critical, damageRoll?.rolls || null)
       : null;
 
     if (attack && success && !damage) {
@@ -1303,13 +1411,16 @@ export default function CombatPage() {
       total,
       dc,
       success,
+      manual: attackRoll.manual || Boolean(damageRoll?.manual),
       critical,
       targetName: target ? nameOf(target) : '',
       damage: damage?.total ?? null,
     };
     setQuickCheckResult(result);
     recordUndo(attack ? 'ataque rápido' : 'prueba rápida');
-    addCombatLog(`${hero.name}: ${result.label} ${total} vs CD ${dc} (${success ? 'éxito' : 'fallo'})${critical ? ' · ¡crítico!' : ''}${mode !== 'normal' ? ` · ${mode === 'adv' ? 'ventaja' : 'desventaja'}` : ''}${autoFail ? ' · fallo automático' : ''}${attack ? ` contra ${result.targetName}` : ''}`);
+    if (!result.manual) {
+      addCombatLog(`${hero.name}: ${result.label} ${total} vs CD ${dc} (${success ? 'éxito' : 'fallo'})${critical ? ' · ¡crítico!' : ''}${mode !== 'normal' ? ` · ${mode === 'adv' ? 'ventaja' : 'desventaja'}` : ''}${autoFail ? ' · fallo automático' : ''}${attack ? ` contra ${result.targetName}` : ''}`);
+    }
     if (attack && success && damage) changeHp(target, -damage.total, false, critical);
     toast(
       `${hero.name}: ${result.label} ${total} vs ${dc} · ${success ? 'Éxito' : 'Fallo'}${mode !== 'normal' ? ` · ${mode === 'adv' ? 'Ventaja' : 'Desventaja'}` : ''}${attack && damage ? ` · ${damage.total} daño` : ''}`,
@@ -1341,7 +1452,7 @@ export default function CombatPage() {
     toast(`Petición enviada: ${request.label} CD ${request.dc}`, 'gold');
   };
 
-  const rollRequestedGroupCheck = () => {
+  const rollRequestedGroupCheck = async () => {
     const request = partyCheck?.request;
     if (!request) return;
     const hero = presentCharacters.find((character) =>
@@ -1367,8 +1478,13 @@ export default function CombatPage() {
       request.kind === 'save' ? request.ability : skill?.attr,
       request.kind === 'skill' ? skill?.key : null,
     );
-    const first = rand(20);
-    const second = mode === 'normal' ? null : rand(20);
+    const roll = await requestDiceRoll({
+      title: `${hero.name}: ${request.label}`,
+      dice: mode === 'normal' ? [20] : [20, 20],
+    });
+    if (!roll) return;
+    const [first, secondRoll] = roll.rolls;
+    const second = mode === 'normal' ? null : secondRoll;
     const natural = second === null
       ? first
       : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
@@ -1383,7 +1499,7 @@ export default function CombatPage() {
     toast(`${hero.name}: ${total} vs CD ${request.dc}${autoFail ? ' · fallo automático' : ''}`, !autoFail && total >= request.dc ? 'heal' : 'danger');
   };
 
-  const addNpc = (event) => {
+  const addNpc = async (event) => {
     event.preventDefault();
     const name = npcForm.name.trim();
     if (!name) {
@@ -1392,12 +1508,17 @@ export default function CombatPage() {
     }
     const hp = Math.max(1, Number(npcForm.hp) || 1);
     const bonus = Number(npcForm.bonus) || 0;
+    const initiativeRoll = await requestDiceRoll({
+      title: `Iniciativa: ${name}`,
+      dice: [20],
+    });
+    if (!initiativeRoll) return;
     const entry = {
       id: crypto.randomUUID(),
       kind: 'npc',
       name,
       initBonus: bonus,
-      init: rand(20) + bonus,
+      init: initiativeRoll.rolls[0] + bonus,
       hp,
       maxHp: hp,
       ac: Math.max(0, Number(npcForm.ac) || 10),
@@ -1516,18 +1637,25 @@ export default function CombatPage() {
     toast(`Encuentro guardado: ${template.name}`, 'heal');
   };
 
-  const loadEncounterTemplate = (template) => {
-    recordUndo(`cargar encuentro ${template.name}`);
-    const entries = template.entries.map((entry) => ({
+  const loadEncounterTemplate = async (template) => {
+    const roll = template.entries.length
+      ? await requestDiceRoll({
+          title: `Iniciativa: ${template.name}`,
+          dice: template.entries.map(() => 20),
+        })
+      : { rolls: [] };
+    if (!roll) return;
+    const entries = template.entries.map((entry, index) => ({
       ...entry,
       id: crypto.randomUUID(),
       kind: 'npc',
       hp: entry.hp,
-      init: rand(20) + (Number(entry.initBonus) || 0),
+      init: roll.rolls[index] + (Number(entry.initBonus) || 0),
       conditions: [],
       reactionUsed: false,
       effects: [],
     }));
+    recordUndo(`cargar encuentro ${template.name}`);
     setEncounter((prev) => ({
       ...prev,
       entries: [...prev.entries, ...entries],
@@ -1682,7 +1810,7 @@ export default function CombatPage() {
             </button>}
             {!playerView && <button
               onClick={() => stepTurn(1)}
-              disabled={!sorted.length}
+              disabled={!turnOrder.length}
               className="inline-flex items-center gap-xs px-md py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg hover:brightness-110 disabled:opacity-40"
             >
               <Icon name="skip_next" size={16} />
@@ -1761,11 +1889,12 @@ export default function CombatPage() {
           <section className="mb-md rounded-lg border border-outline/30 bg-surface-1 p-sm sm:p-md" aria-label="Próximos turnos" aria-live="polite">
             <div className="mb-xs flex items-center justify-between gap-sm">
               <h2 className="text-label-lg font-semibold text-accent-gold">Orden de turnos</h2>
-              <span className="text-label-sm text-text-muted">{sorted.length} combatientes presentes</span>
+              <span className="text-label-sm text-text-muted">{turnOrder.length} combatientes con turno</span>
             </div>
             <div className="flex gap-xs overflow-x-auto pb-1">
               {(activeEntry ? [activeEntry, nextEntry, afterNextEntry] : [nextEntry, afterNextEntry])
                 .filter(Boolean)
+                .filter((entry, index, entries) => entries.findIndex((candidate) => candidate.id === entry.id) === index)
                 .map((entry, index) => {
                   const labels = activeEntry
                     ? ['Actuando', 'Siguiente', 'Después']
@@ -2048,7 +2177,7 @@ export default function CombatPage() {
                     (candidate.squadKey || candidate.name.replace(/\s+\(\d+\)$/, '')) === squadKey,
                   ).length
                   : 0;
-                const active = entry.id === encounter.activeId;
+                const active = entry.id === activeEntry?.id;
                 const current = hero ? effectiveCurrentHp(hero) : entry.hp;
                 const max = hero ? effectiveMaxHp(hero) : entry.maxHp;
                 const pct = max ? Math.max(0, Math.min(100, Math.round((current / max) * 100))) : 0;
@@ -2399,7 +2528,7 @@ export default function CombatPage() {
                           )}
                           <button
                             type="button"
-                            disabled={active && !npcTarget}
+                            disabled={entry.hp <= 0 || (active && !npcTarget)}
                             onClick={() =>
                               rollCombatAttack(
                                 entry.name,
@@ -2420,7 +2549,12 @@ export default function CombatPage() {
                       {hero && hero.companion?.name && (
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
+                            const initiativeRoll = await requestDiceRoll({
+                              title: `Iniciativa: ${hero.companion.name}`,
+                              dice: [20],
+                            });
+                            if (!initiativeRoll) return;
                             setEncounter((prev) => ({
                               ...prev,
                               entries: [
@@ -2429,7 +2563,7 @@ export default function CombatPage() {
                                   id: crypto.randomUUID(),
                                   kind: 'npc',
                                   name: hero.companion.name,
-                                  init: rand(20) + mod(hero.stats.des),
+                                  init: initiativeRoll.rolls[0] + mod(hero.stats.des),
                                   initBonus: mod(hero.stats.des),
                                   hp: hero.companion.hp ?? 1,
                                   maxHp: hero.companion.maxHp ?? 1,
@@ -2546,7 +2680,7 @@ export default function CombatPage() {
               <div className="flex items-center gap-sm">
                 <button
                   onClick={() => stepTurn(-1)}
-                  disabled={!sorted.length}
+                  disabled={!turnOrder.length}
                   className="flex-1 inline-flex items-center justify-center gap-xs px-sm py-xs rounded bg-surface-2 border-subtle text-text-primary hover:border-accent-gold/50 text-label-lg disabled:opacity-40"
                 >
                   <Icon name="skip_previous" size={16} />
@@ -2554,7 +2688,7 @@ export default function CombatPage() {
                 </button>
                 <button
                   onClick={() => stepTurn(1)}
-                  disabled={!sorted.length}
+                  disabled={!turnOrder.length}
                   className="flex-1 inline-flex items-center justify-center gap-xs px-sm py-xs rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg disabled:opacity-40"
                 >
                   Siguiente
@@ -3383,7 +3517,7 @@ export default function CombatPage() {
             >
               {selectedTargets.length ? `−${massAmount} · ${selectedTargets.length}` : '−1 PG'}
             </button>
-            <button type="button" onClick={() => stepTurn(1)} disabled={!sorted.length} className="min-h-11 rounded bg-accent-gold text-on-accent-gold font-semibold disabled:opacity-40">Siguiente turno</button>
+            <button type="button" onClick={() => stepTurn(1)} disabled={!turnOrder.length} className="min-h-11 rounded bg-accent-gold text-on-accent-gold font-semibold disabled:opacity-40">Siguiente turno</button>
             <button
               type="button"
               onClick={() => selectedTargets.length ? applyMassHp(massAmount) : activeEntry && changeHp(activeEntry, 1)}

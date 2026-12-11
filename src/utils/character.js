@@ -6,6 +6,10 @@ export const profBonus = (level) => Math.floor((level - 1) / 4) + 2;
 
 export const MAX_LEVEL = 20;
 
+export const isThirdCasterSubclass = (className, subclass) =>
+  (className === 'Guerrero' && subclass === 'Caballero Arcano') ||
+  (className === 'Pícaro' && subclass === 'Bribón Arcano');
+
 export const XP_TABLE = [
   0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000,
   85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000,
@@ -17,18 +21,37 @@ export const xpForLevel = (level) => {
 };
 
 export const classSpellSlots = (classLevels, classDefinitions) => {
-  let effectiveCasterLevel = 0;
+  let full = 0;
+  let half = 0;
+  let third = 0;
   let pactLevel = 0;
-  for (const { name, level } of classLevels) {
-    const caster = classDefinitions.find((definition) => definition.name === name)?.caster;
+  const casterFor = ({ name, subclass }) =>
+    isThirdCasterSubclass(name, subclass)
+      ? 'third'
+      : classDefinitions.find((definition) => definition.name === name)?.caster || 'none';
+
+  if (classLevels.length === 1) {
+    const [{ level, ...classEntry }] = classLevels;
+    const caster = casterFor(classEntry);
+    const progression = buildClassSlots(caster, level);
+    return {
+      slots: progression.slots || {},
+      pactSlots: progression.pactSlots || [],
+      pactLevel: progression.pactLevel || 0,
+    };
+  }
+
+  for (const classEntry of classLevels) {
+    const { level } = classEntry;
+    const caster = casterFor(classEntry);
     if (caster === 'pact') pactLevel += level;
-    else if (caster === 'full') effectiveCasterLevel += level;
-    else if (caster === 'half') effectiveCasterLevel += Math.floor(level / 2);
-    else if (caster === 'third') effectiveCasterLevel += Math.floor(level / 3);
+    else if (caster === 'full') full += level;
+    else if (caster === 'half') half += level;
+    else if (caster === 'third') third += level;
   }
   const pact = pactLevel ? buildClassSlots('pact', pactLevel) : { pactSlots: [], pactLevel: 0 };
   return {
-    slots: multiclassCasterSlots({ full: effectiveCasterLevel }),
+    slots: multiclassCasterSlots({ full, half, third }),
     pactSlots: pact.pactSlots,
     pactLevel: pact.pactLevel,
   };
@@ -142,6 +165,18 @@ export const buildClassSlots = (casterType, lvl) => {
     const pactLvl = Math.min(5, Math.ceil(level / 2));
     return { slots: {}, pactSlots: Array(pactCount).fill(true), pactLevel: pactLvl };
   }
+  if (casterType === 'third') {
+    const effectiveLvl = [
+      0, 0, 0, 1, 2, 2, 2, 3, 3, 3, 4,
+      4, 4, 5, 5, 5, 6, 6, 7, 8, 8,
+    ][level];
+    const target = FULL_CASTER_SLOTS[effectiveLvl] || {};
+    return {
+      slots: Object.fromEntries(
+        Object.entries(target).map(([slotLvl, count]) => [slotLvl, Array(count).fill(true)]),
+      ),
+    };
+  }
   if (casterType === 'half' && level < 2) return { slots: {} };
   const effectiveLvl = casterType === 'half' ? Math.ceil(level / 2) : level;
   if (effectiveLvl === 0) return { slots: {} };
@@ -173,17 +208,37 @@ export const nextSlotsForLevel = (char, nextLvl) => {
   return next;
 };
 
-export const rollDamageFormula = (formula, critical = false) => {
+export const diceSidesForFormula = (raw, critical = false) => {
+  const clean = String(raw || '').replace(/\s+/g, '');
+  if (!clean) return null;
+  const tokens = clean.match(/[+-]?(?:\d*d\d+|\d+)/gi);
+  if (!tokens || tokens.join('') !== clean) return null;
+  const sides = [];
+  for (const token of tokens) {
+    const body = token.replace(/^[+-]/, '');
+    const diceMatch = body.match(/^(\d*)d(\d+)$/i);
+    if (!diceMatch) continue;
+    const baseCount = Math.min(100, Math.max(1, parseInt(diceMatch[1] || '1', 10)));
+    const count = critical ? baseCount * 2 : baseCount;
+    const dieSides = Math.min(1000, Math.max(2, parseInt(diceMatch[2], 10)));
+    sides.push(...Array(count).fill(dieSides));
+  }
+  return sides;
+};
+
+export const rollDamageFormula = (formula, critical = false, suppliedRolls = null) => {
   const match = String(formula || '').trim().match(/^(\d*)d(\d+)([+-]\d+)?$/i);
   if (!match) return null;
   const baseCount = Math.max(1, parseInt(match[1] || '1', 10));
   const count = critical ? baseCount * 2 : baseCount;
   const sides = Math.max(2, parseInt(match[2], 10));
+  if (suppliedRolls && (suppliedRolls.length !== count ||
+    suppliedRolls.some((roll) => !Number.isInteger(roll) || roll < 1 || roll > sides))) return null;
   const bonus = match[3] ? parseInt(match[3], 10) : 0;
   const rolls = [];
   let total = bonus;
   for (let i = 0; i < count; i += 1) {
-    const r = Math.floor(Math.random() * sides) + 1;
+    const r = suppliedRolls ? suppliedRolls[i] : Math.floor(Math.random() * sides) + 1;
     rolls.push(r);
     total += r;
   }
@@ -202,11 +257,31 @@ export const parseClassLevels = (classLine, classNames = []) => {
     .split('/')
     .flatMap((part) => {
       for (const [name, escaped] of escapedNames) {
-        const match = part.match(new RegExp(`(?:^|[·\\s])${escaped}(?:\\s*\\([^)]*\\))?\\s+(\\d+)\\s*$`, 'i'));
-        if (match) return [{ name, level: Number(match[1]) }];
+        const match = part.match(new RegExp(`(?:^|[·\\s])${escaped}(?:\\s*\\(([^)]*)\\))?\\s+(\\d+)\\s*$`, 'i'));
+        if (match) {
+          return [{
+            name,
+            ...(match[1] ? { subclass: match[1] } : {}),
+            level: Number(match[2]),
+          }];
+        }
       }
       return [];
     });
+};
+
+export const setClassSubclass = (classLine, className, subclass) => {
+  const escaped = className.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`((?:^|[·\\s])${escaped})(?:\\s*\\([^)]*\\))?(\\s+\\d+\\s*$)`);
+  let updated = false;
+  return String(classLine || '')
+    .split('/')
+    .map((segment) => {
+      if (updated || !pattern.test(segment)) return segment;
+      updated = true;
+      return segment.replace(pattern, (_, prefix, suffix) => `${prefix} (${subclass})${suffix}`);
+    })
+    .join('/');
 };
 
 export const asiLevelsForClass = (className) => {
@@ -278,14 +353,20 @@ export const spendCoins = (coins, amount, unit = 'po') => {
   return { pc, pp, pe, po, ppt };
 };
 
-export const parseAndRollFormula = (raw, critical = false) => {
+export const parseAndRollFormula = (raw, critical = false, suppliedRolls = null) => {
   const clean = String(raw || '').replace(/\s+/g, '');
   if (!clean) return null;
   const tokens = clean.match(/[+-]?(?:\d*d\d+|\d+)/gi);
   if (!tokens || tokens.join('') !== clean) return null;
+  const expectedSides = diceSidesForFormula(clean, critical);
+  if (!expectedSides || (suppliedRolls && (
+    suppliedRolls.length !== expectedSides.length ||
+    suppliedRolls.some((roll, index) => !Number.isInteger(roll) || roll < 1 || roll > expectedSides[index])
+  ))) return null;
   let total = 0;
   const parts = [];
   const rolls = [];
+  let rollIndex = 0;
   for (const token of tokens) {
     const sign = token.startsWith('-') ? -1 : 1;
     const body = token.replace(/^[+-]/, '');
@@ -297,7 +378,8 @@ export const parseAndRollFormula = (raw, critical = false) => {
       const termRolls = [];
       let sum = 0;
       for (let i = 0; i < count; i += 1) {
-        const r = Math.floor(Math.random() * sides) + 1;
+        const r = suppliedRolls ? suppliedRolls[rollIndex] : Math.floor(Math.random() * sides) + 1;
+        rollIndex += 1;
         termRolls.push(r);
         rolls.push(sign * r);
         sum += r;
@@ -448,7 +530,7 @@ export const effectiveRollMode = (char, kind, requested = 'normal', ability = nu
   let disadvantage = requested === 'dis';
   const cannotAct =
     kind === 'attack' &&
-    (Number(char?.hp?.current) <= 0 ||
+    ((Number(typeof char?.hp === 'number' ? char.hp : char?.hp?.current) <= 0) ||
       ['Incapacitado', 'Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente'].some((condition) =>
         conditions.includes(condition),
       ));

@@ -154,6 +154,7 @@ export default function DmToolsPanel({
   onPublishScene,
   onClearPublishedScene,
   onOpenProjector,
+  requestDiceRoll,
 }) {
   const campaignId = activeCampaign?.id || 'baldur';
   const storageKey = `dd5e-dm-tools-${campaignId}`;
@@ -357,7 +358,7 @@ export default function DmToolsPanel({
     updateTravel({ events: [eventText, ...(data.travel.events || [])].slice(0, 10) });
   };
 
-  const rollSecret = (event) => {
+  const rollSecret = async (event) => {
     event.preventDefault();
     const match = rollForm.formula.trim().match(/^(\d{1,2})d(\d{1,3})(?:\s*([+-])\s*(\d+))?$/i);
     if (!match || Number(match[1]) < 1 || Number(match[1]) > 50 || Number(match[2]) < 2) {
@@ -372,11 +373,20 @@ export default function DmToolsPanel({
       toast('El dado no puede superar 1000 caras', 'danger');
       return;
     }
-    const dice = Array.from({ length: count }, () => Math.floor(Math.random() * sides) + 1);
-    const total = dice.reduce((sum, value) => sum + value, modifier);
-    update({
-      hiddenRolls: [{ id: crypto.randomUUID(), label: rollForm.label.trim() || 'Tirada oculta', formula: rollForm.formula.trim(), dice, modifier, total, revealed: false }, ...data.hiddenRolls],
+    const roll = await requestDiceRoll({
+      title: rollForm.label.trim() || 'Tirada del DM',
+      dice: Array.from({ length: count }, () => sides),
     });
+    if (!roll) return;
+    const dice = roll.rolls;
+    const total = dice.reduce((sum, value) => sum + value, modifier);
+    if (roll.manual) {
+      toast(`Resultado físico: ${total} (${dice.join(', ')}${modifier ? ` ${modifier > 0 ? '+' : ''}${modifier}` : ''})`, 'gold');
+    } else {
+      update({
+        hiddenRolls: [{ id: crypto.randomUUID(), label: rollForm.label.trim() || 'Tirada oculta', formula: rollForm.formula.trim(), dice, modifier, total, revealed: false }, ...data.hiddenRolls],
+      });
+    }
     setRollForm({ label: '', formula: '1d20' });
   };
 

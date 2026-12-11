@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { isCriticalHit, resolveAttackRoll } from './combatRules';
+import {
+  isCombatantTurnEligible,
+  isCriticalHit,
+  resolveAttackRoll,
+} from './combatRules';
+
+describe('combat turn eligibility', () => {
+  it('skips defeated NPCs while retaining living enemies and heroes', () => {
+    expect(isCombatantTurnEligible({ kind: 'npc', hp: 0 })).toBe(false);
+    expect(isCombatantTurnEligible({ kind: 'npc', hp: 1 })).toBe(true);
+    expect(isCombatantTurnEligible({ kind: 'hero', charId: 'hero-1' })).toBe(true);
+  });
+});
 
 describe('resolveAttackRoll', () => {
   it('hits when the attack total meets the target armor class', () => {

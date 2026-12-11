@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import Icon from './Icon';
 import { createRehearsalEntries, nextRehearsalTurn } from '../utils/rehearsal';
+import { useGame } from '../context/GameContext';
 
 const SCENE_CUES = [
   'Presentar la escena',
@@ -10,6 +11,7 @@ const SCENE_CUES = [
 ];
 
 export default function DmRehearsalModal({ scenario, characters, onClose }) {
+  const { requestDiceRoll } = useGame();
   const [entries, setEntries] = useState([]);
   const [round, setRound] = useState(1);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -24,11 +26,23 @@ export default function DmRehearsalModal({ scenario, characters, onClose }) {
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [onClose]);
 
-  const startEncounter = () => {
-    const nextEntries = createRehearsalEntries(characters, scenario.monsters);
-    setEntries(nextEntries);
+  const startEncounter = async () => {
+    const nextEntries = createRehearsalEntries(characters, scenario.monsters, () => 0);
+    if (!nextEntries.length) return;
+    const roll = await requestDiceRoll({
+      title: 'Iniciativa del ensayo',
+      dice: nextEntries.map(() => 20),
+    });
+    if (!roll) return;
+    const orderedEntries = nextEntries.map((entry, index) => ({
+      ...entry,
+      initiative: roll.rolls[index] + entry.initiativeBonus,
+    })).sort((left, right) =>
+      right.initiative - left.initiative || left.name.localeCompare(right.name, 'es'),
+    );
+    setEntries(orderedEntries);
     setRound(1);
-    setActiveIndex(nextEntries.length ? 0 : -1);
+    setActiveIndex(orderedEntries.length ? 0 : -1);
   };
 
   const advanceTurn = () => {

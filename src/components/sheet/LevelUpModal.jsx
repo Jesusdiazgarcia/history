@@ -14,7 +14,7 @@ export default function LevelUpModal({
   hitDieSides,
   form,
   setForm,
-  rand,
+  onRollHitDie,
 }) {
   if (!open) return null;
 
@@ -23,10 +23,7 @@ export default function LevelUpModal({
     : hitDieSides;
 
   const conMod = mod(char.stats.con);
-  const matchedClass = Object.keys(SUBCLASSES).find((cName) =>
-    (char.classLine || '').includes(cName),
-  );
-  const showSubclass = !form.multiclass && nextLvl === 3 && Boolean(matchedClass);
+  const showSubclass = nextClassLevel === 3 && Boolean(SUBCLASSES[className]);
 
   return (
     <div
@@ -60,6 +57,7 @@ export default function LevelUpModal({
                     ...f,
                     multiclass: e.target.checked,
                     rolledDie: null,
+                    subclass: '',
                   }))
                 }
               />
@@ -73,6 +71,7 @@ export default function LevelUpModal({
                     ...f,
                     multiClassName: e.target.value,
                     rolledDie: null,
+                    subclass: '',
                   }))
                 }
                 className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
@@ -87,14 +86,14 @@ export default function LevelUpModal({
             {showSubclass && (
               <div className="flex flex-col gap-xs pt-xs">
                 <span className="text-label-sm text-accent-gold uppercase">
-                  Subclase ({matchedClass})
+                  Subclase ({className})
                 </span>
                 <select
-                  value={form.subclass || SUBCLASSES[matchedClass][0]}
+                  value={form.subclass || SUBCLASSES[className][0]}
                   onChange={(e) => setForm((f) => ({ ...f, subclass: e.target.value }))}
                   className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
                 >
-                  {SUBCLASSES[matchedClass].map((sc) => (
+                  {SUBCLASSES[className].map((sc) => (
                     <option key={sc} value={sc}>
                       {sc}
                     </option>
@@ -123,13 +122,11 @@ export default function LevelUpModal({
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  setForm((f) => ({
-                    ...f,
-                    hpMode: 'roll',
-                    rolledDie: f.rolledDie ?? rand(activeDieSides),
-                  }))
-                }
+                onClick={async () => {
+                  const rolledDie = await onRollHitDie(activeDieSides);
+                  if (rolledDie === null) return;
+                  setForm((f) => ({ ...f, hpMode: 'roll', rolledDie }));
+                }}
                 className={`p-sm rounded border text-left text-body-sm ${
                   form.hpMode === 'roll'
                     ? 'bg-accent-gold/15 border-accent-gold text-text-primary'
@@ -139,7 +136,7 @@ export default function LevelUpModal({
                 <strong className="block text-accent-gold">Tirar d{activeDieSides}</strong>
                 {form.rolledDie
                   ? `Dado: ${form.rolledDie} (+${Math.max(1, form.rolledDie + conMod)} PG)`
-                  : 'Tirar al confirmar'}
+                  : 'Tira ahora para usar el resultado'}
               </button>
             </div>
           </div>

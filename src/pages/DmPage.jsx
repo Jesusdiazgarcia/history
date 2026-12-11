@@ -156,6 +156,7 @@ export default function DmPage() {
     updateCampaignState,
     privateCampaignState,
     updatePrivateCampaignState,
+    requestDiceRoll,
   } = useGame();
   const topicsKey = `dd5e-dm-topics-${activeCampaign?.id || 'baldur'}`;
   const syncLabel = getSyncStatusLabel(syncStatus, onlineCount, lastSyncedAt);
@@ -469,13 +470,18 @@ export default function DmPage() {
           const bonus = saveTotal(hero, 'con');
           toast(`${hero.name}: salvación de concentración CD ${dc}`, 'danger', {
             label: `Tirar CON (${signed(bonus)})`,
-            onClick: () => {
+            onClick: async () => {
               const hasWarCaster = (hero.traits || []).some((trait) =>
                 trait.name.includes('Conjurador de Guerra'),
               );
               const { mode } = effectiveRollMode(hero, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
-              const first = Math.floor(Math.random() * 20) + 1;
-              const second = mode === 'normal' ? null : Math.floor(Math.random() * 20) + 1;
+              const roll = await requestDiceRoll({
+                title: `Concentración: ${hero.name}`,
+                dice: mode === 'normal' ? [20] : [20, 20],
+              });
+              if (!roll) return;
+              const [first, secondRoll] = roll.rolls;
+              const second = mode === 'normal' ? null : secondRoll;
               const die = second === null
                 ? first
                 : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
@@ -2778,6 +2784,7 @@ export default function DmPage() {
             npcs={topics.npcs}
             characters={sessionParticipants}
             toast={toast}
+            requestDiceRoll={requestDiceRoll}
             onOpenCombat={() => navigate('/combate')}
             privateCampaignState={privateCampaignState}
             updatePrivateCampaignState={updatePrivateCampaignState}

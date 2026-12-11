@@ -99,6 +99,7 @@ export default function RosterPage() {
     lastSyncedAt,
     isCampaignLoading,
     beginnerMode,
+    requestDiceRoll,
     campaignState,
     updateCampaignState,
     replaceCampaignState,
@@ -572,17 +573,25 @@ export default function RosterPage() {
     }
   };
 
-  const runGroupCheck = () => {
+  const runGroupCheck = async () => {
     if (!characters.length) return;
     const dc = Math.max(1, Number(groupCheck.dc) || 10);
     const skillObj = SKILLS.find((s) => s.key === groupCheck.kind);
-    const results = characters.map((c) => {
+    const checks = characters.map((c) => {
       const bonus = skillObj
         ? skillTotal(c, skillObj)
         : saveTotal(c, groupCheck.kind.replace('save:', ''));
-      const d20 = Math.floor(Math.random() * 20) + 1;
+      return { character: c, bonus };
+    });
+    const roll = await requestDiceRoll({
+      title: 'Tirada grupal',
+      dice: checks.map(() => 20),
+    });
+    if (!roll) return;
+    const results = checks.map(({ character, bonus }, index) => {
+      const d20 = roll.rolls[index];
       const total = d20 + bonus;
-      return { id: c.id, name: c.name, total, ok: total >= dc };
+      return { id: character.id, name: character.name, total, ok: total >= dc };
     });
     const passed = results.filter((r) => r.ok).length;
     const groupSuccess = passed >= Math.ceil(characters.length / 2);

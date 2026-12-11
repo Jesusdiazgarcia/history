@@ -6,7 +6,12 @@ import { removeDemoCharacters } from '../utils/demoCharacters';
 import { extractInviteCode } from '../utils/inviteLinks';
 import { separateCampaignData, stripPrivateCampaignData } from '../utils/campaignState';
 import { appendRollHistory, normalizeRollHistory } from '../utils/rollHistory';
-import { areSyncValuesEqual, hasRemoteVersionConflict } from '../utils/syncStatus';
+import DiceRollDialog from '../components/DiceRollDialog';
+import {
+  areSyncValuesEqual,
+  hasRemoteVersionConflict,
+  mergeSyncValues,
+} from '../utils/syncStatus';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 const STORAGE_KEY = 'dd5e-characters-v1';
@@ -44,6 +49,26 @@ const storeRemoteVersion = (campaignId, scope, version) => {
   } catch (error) {
     console.error('No se pudo guardar la versión sincronizada de la campaña.', error);
   }
+};
+
+const nextRemoteTimestamp = (currentTimestamp) => {
+  const currentTime = Date.parse(currentTimestamp);
+  const nextTime = Number.isFinite(currentTime) ? currentTime + 1 : 0;
+  return new Date(Math.max(Date.now(), nextTime)).toISOString();
+};
+
+const createPendingSnapshot = (campaignId, scope, pendingKey, value, remoteSnapshot) => {
+  const previous = readPendingState(pendingKey);
+  return {
+    version: crypto.randomUUID(),
+    baseUpdatedAt: previous
+      ? previous.baseUpdatedAt
+      : readRemoteVersion(campaignId, scope),
+    baseSnapshot: previous
+      ? previous.baseSnapshot
+      : remoteSnapshot,
+    ...value,
+  };
 };
 
 const loadRollHistory = (campaignId) => {
@@ -187,6 +212,9 @@ export function GameProvider({ children }) {
   const [rollHistoryByCampaign, setRollHistoryByCampaign] = useState(() => ({
     [activeCampaignId]: loadRollHistory(activeCampaignId),
   }));
+  const [activeDiceRequest, setActiveDiceRequest] = useState(null);
+  const diceRollResolverRef = useRef(null);
+  const diceRollQueueRef = useRef([]);
   const rollHistory = useMemo(
     () => rollHistoryByCampaign[activeCampaignId] ?? loadRollHistory(activeCampaignId),
     [activeCampaignId, rollHistoryByCampaign],
@@ -245,6 +273,7 @@ export function GameProvider({ children }) {
     campaignState,
     privateCampaignState,
   });
+  const remoteSnapshotsRef = useRef({});
   const channelRef = useRef(null);
   const toastRef = useRef(null);
   const lastCloudError = useRef('');
@@ -337,6 +366,37 @@ export function GameProvider({ children }) {
     }));
   }, [activeCampaignId]);
 
+  const requestDiceRoll = useCallback(({ title, dice }) => {
+    if (!Array.isArray(dice) || dice.length === 0 ||
+      dice.some((sides) => !Number.isInteger(sides) || sides < 2 || sides > 1000)) {
+      return Promise.reject(new Error('La solicitud de dados no es válida.'));
+    }
+    return new Promise((resolve) => {
+      const request = { id: crypto.randomUUID(), title, dice };
+      const queued = { request, resolve };
+      if (diceRollResolverRef.current) {
+        diceRollQueueRef.current.push(queued);
+        return;
+      }
+      diceRollResolverRef.current = resolve;
+      setActiveDiceRequest(request);
+    });
+  }, []);
+
+  const completeDiceRoll = useCallback((result) => {
+    const resolve = diceRollResolverRef.current;
+    if (!resolve) return;
+    resolve(result);
+    const next = diceRollQueueRef.current.shift();
+    if (next) {
+      diceRollResolverRef.current = next.resolve;
+      setActiveDiceRequest(next.request);
+      return;
+    }
+    diceRollResolverRef.current = null;
+    setActiveDiceRequest(null);
+  }, []);
+
   const applyPartyCheckEvent = useCallback((event) => {
     if (!event || event.campaignId !== activeCampaignId) return;
     setPartyChecks((current) => {
@@ -395,6 +455,18 @@ export function GameProvider({ children }) {
     toastRef.current?.(message, 'danger');
   }, []);
 
+  const reportSyncConflict = useCallback((paths) => {
+    const fields = paths.slice(0, 3).join(', ');
+    const message = fields
+      ? `Hay cambios simultáneos en ${fields}. No se sobrescribió la versión remota; tus cambios siguen guardados en este dispositivo.`
+      : 'La campaña cambió simultáneamente en otro dispositivo. No se sobrescribió la versión remota; tus cambios siguen guardados aquí.';
+    setSyncNotice(message);
+    setSyncStatus('error');
+    if (lastCloudError.current === message) return;
+    lastCloudError.current = message;
+    toastRef.current?.(message, 'danger');
+  }, []);
+
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return undefined;
     let cancelled = false;
@@ -445,16 +517,22 @@ export function GameProvider({ children }) {
       skipRemotePush.current = false;
       return;
     }
-    const pending = {
-      version: crypto.randomUUID(),
-      baseUpdatedAt: readRemoteVersion(activeCampaignId, 'campaign'),
-      characters,
-      state: stripPrivateCampaignData(campaignState),
-    };
+    const pending = createPendingSnapshot(
+      activeCampaignId,
+      'campaign',
+      pendingCampaignStateKeyFor(activeCampaignId),
+      {
+        characters,
+        state: stripPrivateCampaignData(campaignState),
+      },
+      remoteSnapshotsRef.current.campaign,
+    );
     try {
       localStorage.setItem(pendingCampaignStateKeyFor(activeCampaignId), JSON.stringify(pending));
     } catch (error) {
       console.error('No se pudo guardar una copia local antes de sincronizar.', error);
+      toastRef.current?.('No se pudo guardar la copia local de la campaña.', 'danger');
+      return;
     }
     if (!navigator.onLine) {
       return;
@@ -463,50 +541,123 @@ export function GameProvider({ children }) {
       const pendingKey = pendingCampaignStateKeyFor(activeCampaignId);
       const latestPending = readPendingState(pendingKey);
       if (latestPending && latestPending.version !== pending.version) return;
-      const pendingToSync = latestPending || pending;
-      const queuedPending = {
-        ...pendingToSync,
-        baseUpdatedAt: readRemoteVersion(activeCampaignId, 'campaign'),
-      };
-      if (latestPending) {
-        try {
-          localStorage.setItem(pendingKey, JSON.stringify(queuedPending));
-        } catch (error) {
-          console.error('No se pudo guardar una copia local antes de sincronizar.', error);
+      let pendingToSync = latestPending || pending;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const currentPending = readPendingState(pendingKey);
+        if (currentPending && currentPending.version !== pending.version) return;
+
+        const { data: remote, error: readError } = await supabase
+          .from('campaigns')
+          .select('characters, state, updated_at')
+          .eq('id', activeCampaignId)
+          .maybeSingle();
+        if (readError) {
+          reportCloudError(readError);
+          return;
         }
-      }
-      const updatedAt = new Date().toISOString();
-      const { data, error } = await supabase
-        .from('campaigns')
-        .update({
-          characters: queuedPending.characters,
-          state: queuedPending.state,
-          updated_at: updatedAt,
-        })
-        .eq('id', activeCampaignId)
-        .select('updated_at')
-        .maybeSingle();
-      if (error) {
-        reportCloudError(error);
+        if (!remote) {
+          reportCloudError(new Error('No se encontró la campaña para sincronizar.'));
+          return;
+        }
+
+        const remoteSnapshot = {
+          characters: Array.isArray(remote.characters)
+            ? remote.characters.map(toMetricCharacter)
+            : [],
+          state: stripPrivateCampaignData(remote.state || {}),
+        };
+        const localSnapshot = {
+          characters: pendingToSync.characters,
+          state: pendingToSync.state,
+        };
+        if (!pendingToSync.baseSnapshot) {
+          if (areSyncValuesEqual(localSnapshot, remoteSnapshot)) {
+            clearPendingState(pendingKey, pendingToSync.version);
+            storeRemoteVersion(activeCampaignId, 'campaign', remote.updated_at);
+            remoteSnapshotsRef.current.campaign = remoteSnapshot;
+            const hasOtherPendingChanges = readPendingState(
+              pendingPrivateStateKeyFor(activeCampaignId),
+            );
+            setSyncStatus(hasOtherPendingChanges ? 'syncing' : 'synced');
+            setSyncNotice('');
+            return;
+          }
+          reportSyncConflict(['campaña pendiente']);
+          return;
+        }
+
+        const merged = mergeSyncValues(
+          pendingToSync.baseSnapshot,
+          localSnapshot,
+          remoteSnapshot,
+        );
+        if (merged.conflicts.length) {
+          reportSyncConflict(merged.conflicts);
+          return;
+        }
+
+        const rebasedPending = {
+          ...pendingToSync,
+          baseUpdatedAt: remote.updated_at,
+          baseSnapshot: remoteSnapshot,
+          characters: merged.value.characters,
+          state: merged.value.state,
+        };
+        try {
+          localStorage.setItem(pendingKey, JSON.stringify(rebasedPending));
+        } catch (error) {
+          reportCloudError(error);
+          return;
+        }
+
+        const updatedAt = nextRemoteTimestamp(remote.updated_at);
+        let updateQuery = supabase
+          .from('campaigns')
+          .update({
+            characters: rebasedPending.characters,
+            state: rebasedPending.state,
+            updated_at: updatedAt,
+          })
+          .eq('id', activeCampaignId);
+        updateQuery = typeof remote.updated_at === 'string'
+          ? updateQuery.eq('updated_at', remote.updated_at)
+          : updateQuery.is('updated_at', null);
+        const { data, error } = await updateQuery.select('updated_at').maybeSingle();
+        if (error) {
+          reportCloudError(error);
+          return;
+        }
+        if (!data) {
+          pendingToSync = rebasedPending;
+          continue;
+        }
+
+        clearPendingState(pendingKey, rebasedPending.version);
+        const savedAt = data.updated_at || updatedAt;
+        storeRemoteVersion(activeCampaignId, 'campaign', savedAt);
+        remoteSnapshotsRef.current.campaign = {
+          characters: rebasedPending.characters,
+          state: rebasedPending.state,
+        };
+        lastCloudError.current = '';
+        const hasPendingChanges =
+          readPendingState(pendingKey) ||
+          readPendingState(pendingPrivateStateKeyFor(activeCampaignId));
+        if (!readPendingState(pendingKey)) {
+          skipRemotePush.current = true;
+          setCharacters(rebasedPending.characters);
+          setCampaignState(rebasedPending.state);
+        }
+        if (hasPendingChanges) {
+          setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+          return;
+        }
+        setSyncNotice('');
+        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+        setLastSyncedAt(new Date());
         return;
       }
-      if (!data) {
-        reportCloudError(new Error('Supabase no confirmó el guardado de la campaña.'));
-        return;
-      }
-      clearPendingState(pendingKey, queuedPending.version);
-      storeRemoteVersion(activeCampaignId, 'campaign', data.updated_at || updatedAt);
-      lastCloudError.current = '';
-      const hasPendingChanges =
-        readPendingState(pendingKey) ||
-        readPendingState(pendingPrivateStateKeyFor(activeCampaignId));
-      if (hasPendingChanges) {
-        setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-        return;
-      }
-      setSyncNotice('');
-      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-      setLastSyncedAt(new Date());
+      reportCloudError(new Error('La campaña cambió repetidamente durante la sincronización. Vuelve a intentarlo.'));
     };
     const timeoutId = window.setTimeout(() => {
       campaignPushQueueRef.current = campaignPushQueueRef.current
@@ -522,6 +673,8 @@ export function GameProvider({ children }) {
     activeCampaign?.isRemote,
     authReady,
     reportCloudError,
+    reportSyncConflict,
+    setCampaignState,
     remoteLoadedCampaignId,
     syncRetryCount,
   ]);
@@ -555,15 +708,21 @@ export function GameProvider({ children }) {
       skipRemotePrivatePush.current = false;
       return;
     }
-    const pending = {
-      version: crypto.randomUUID(),
-      baseUpdatedAt: readRemoteVersion(activeCampaignId, 'private'),
-      state: privateCampaignState,
-    };
+    const pending = createPendingSnapshot(
+      activeCampaignId,
+      'private',
+      pendingPrivateStateKeyFor(activeCampaignId),
+      {
+        state: privateCampaignState,
+      },
+      remoteSnapshotsRef.current.private,
+    );
     try {
       localStorage.setItem(pendingPrivateStateKeyFor(activeCampaignId), JSON.stringify(pending));
     } catch (error) {
       console.error('No se pudo guardar una copia local de las notas antes de sincronizar.', error);
+      toastRef.current?.('No se pudo guardar la copia local de las notas.', 'danger');
+      return;
     }
     if (!navigator.onLine) {
       return;
@@ -572,52 +731,119 @@ export function GameProvider({ children }) {
       const pendingKey = pendingPrivateStateKeyFor(activeCampaignId);
       const latestPending = readPendingState(pendingKey);
       if (latestPending && latestPending.version !== pending.version) return;
-      const pendingToSync = latestPending || pending;
-      const queuedPending = {
-        ...pendingToSync,
-        baseUpdatedAt: readRemoteVersion(activeCampaignId, 'private'),
-      };
-      if (latestPending) {
-        try {
-          localStorage.setItem(pendingKey, JSON.stringify(queuedPending));
-        } catch (error) {
-          console.error('No se pudo guardar una copia local de las notas antes de sincronizar.', error);
+      let pendingToSync = latestPending || pending;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const currentPending = readPendingState(pendingKey);
+        if (currentPending && currentPending.version !== pending.version) return;
+
+        const { data: remote, error: readError } = await supabase
+          .from('campaign_private_state')
+          .select('state, updated_at')
+          .eq('campaign_id', activeCampaignId)
+          .maybeSingle();
+        if (readError) {
+          reportCloudError(readError);
+          return;
         }
-      }
-      const updatedAt = new Date().toISOString();
-      const { data, error } = await supabase
-        .from('campaign_private_state')
-        .upsert(
-          {
-            campaign_id: activeCampaignId,
-            state: queuedPending.state,
-            updated_at: updatedAt,
-          },
-          { onConflict: 'campaign_id' },
-        )
-        .select('updated_at')
-        .maybeSingle();
-      if (error) {
-        reportCloudError(error);
+
+        const remoteState = remote?.state || {};
+        if (!pendingToSync.baseSnapshot) {
+          if (areSyncValuesEqual(pendingToSync.state, remoteState)) {
+            clearPendingState(pendingKey, pendingToSync.version);
+            storeRemoteVersion(activeCampaignId, 'private', remote?.updated_at);
+            remoteSnapshotsRef.current.private = remoteState;
+            const hasOtherPendingChanges = readPendingState(
+              pendingCampaignStateKeyFor(activeCampaignId),
+            );
+            setSyncStatus(hasOtherPendingChanges ? 'syncing' : 'synced');
+            setSyncNotice('');
+            return;
+          }
+          reportSyncConflict(['estado privado']);
+          return;
+        }
+
+        const merged = mergeSyncValues(
+          pendingToSync.baseSnapshot,
+          pendingToSync.state,
+          remoteState,
+        );
+        if (merged.conflicts.length) {
+          reportSyncConflict(merged.conflicts);
+          return;
+        }
+
+        const rebasedPending = {
+          ...pendingToSync,
+          baseUpdatedAt: remote?.updated_at || null,
+          baseSnapshot: remoteState,
+          state: merged.value || {},
+        };
+        try {
+          localStorage.setItem(pendingKey, JSON.stringify(rebasedPending));
+        } catch (error) {
+          reportCloudError(error);
+          return;
+        }
+
+        const updatedAt = nextRemoteTimestamp(remote?.updated_at);
+        const values = {
+          campaign_id: activeCampaignId,
+          state: rebasedPending.state,
+          updated_at: updatedAt,
+        };
+        let result;
+        if (remote) {
+          let updateQuery = supabase
+            .from('campaign_private_state')
+            .update(values)
+            .eq('campaign_id', activeCampaignId);
+          updateQuery = typeof remote.updated_at === 'string'
+            ? updateQuery.eq('updated_at', remote.updated_at)
+            : updateQuery.is('updated_at', null);
+          result = await updateQuery.select('updated_at').maybeSingle();
+        } else {
+          result = await supabase
+            .from('campaign_private_state')
+            .insert(values)
+            .select('updated_at')
+            .maybeSingle();
+        }
+        if (result.error) {
+          if (result.error.code === '23505') {
+            pendingToSync = rebasedPending;
+            continue;
+          }
+          reportCloudError(result.error);
+          return;
+        }
+        if (!result.data) {
+          pendingToSync = rebasedPending;
+          continue;
+        }
+
+        clearPendingState(pendingKey, rebasedPending.version);
+        const savedAt = result.data.updated_at || updatedAt;
+        storeRemoteVersion(activeCampaignId, 'private', savedAt);
+        remoteSnapshotsRef.current.private = rebasedPending.state;
+        lastCloudError.current = '';
+        const hasPendingChanges =
+          readPendingState(pendingCampaignStateKeyFor(activeCampaignId)) ||
+          readPendingState(pendingKey);
+        if (!readPendingState(pendingKey)) {
+          skipRemotePrivatePush.current = true;
+          setPrivateCampaignState(rebasedPending.state);
+        }
+        if (hasPendingChanges) {
+          setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+          return;
+        }
+        setSyncNotice('');
+        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+        setLastSyncedAt(new Date());
         return;
       }
-      if (!data) {
-        reportCloudError(new Error('Supabase no confirmó el guardado de las notas privadas.'));
-        return;
-      }
-      clearPendingState(pendingKey, queuedPending.version);
-      storeRemoteVersion(activeCampaignId, 'private', data.updated_at || updatedAt);
-      lastCloudError.current = '';
-      const hasPendingChanges =
-        readPendingState(pendingCampaignStateKeyFor(activeCampaignId)) ||
-        readPendingState(pendingKey);
-      if (hasPendingChanges) {
-        setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-        return;
-      }
-      setSyncNotice('');
-      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-      setLastSyncedAt(new Date());
+      reportCloudError(new Error('Las notas cambiaron repetidamente durante la sincronización. Vuelve a intentarlo.'));
     };
     const timeoutId = window.setTimeout(() => {
       privatePushQueueRef.current = privatePushQueueRef.current
@@ -634,6 +860,8 @@ export function GameProvider({ children }) {
     authReady,
     remoteLoadedCampaignId,
     reportCloudError,
+    reportSyncConflict,
+    setPrivateCampaignState,
     syncRetryCount,
   ]);
 
@@ -660,12 +888,16 @@ export function GameProvider({ children }) {
     ) return;
 
     if (campaignChanged) {
-      const pending = {
-        version: crypto.randomUUID(),
-        baseUpdatedAt: readRemoteVersion(activeCampaignId, 'campaign'),
-        characters,
-        state: stripPrivateCampaignData(campaignState),
-      };
+      const pending = createPendingSnapshot(
+        activeCampaignId,
+        'campaign',
+        pendingCampaignStateKeyFor(activeCampaignId),
+        {
+          characters,
+          state: stripPrivateCampaignData(campaignState),
+        },
+        remoteSnapshotsRef.current.campaign,
+      );
       try {
         localStorage.setItem(
           pendingCampaignStateKeyFor(activeCampaignId),
@@ -677,11 +909,15 @@ export function GameProvider({ children }) {
     }
 
     if (privateChanged && activeCampaign.role === 'owner') {
-      const pending = {
-        version: crypto.randomUUID(),
-        baseUpdatedAt: readRemoteVersion(activeCampaignId, 'private'),
-        state: privateCampaignState,
-      };
+      const pending = createPendingSnapshot(
+        activeCampaignId,
+        'private',
+        pendingPrivateStateKeyFor(activeCampaignId),
+        {
+          state: privateCampaignState,
+        },
+        remoteSnapshotsRef.current.private,
+      );
       try {
         localStorage.setItem(
           pendingPrivateStateKeyFor(activeCampaignId),
@@ -791,13 +1027,22 @@ export function GameProvider({ children }) {
         !areSyncValuesEqual(pendingPrivate.state, privateData?.state || {});
       if (campaignConflict || privateConflict) {
         setSyncNotice(
-          'La campaña cambió en otro dispositivo mientras estabas sin conexión. Se conservaron los cambios de este dispositivo y se están sincronizando.',
+            'La campaña cambió en otro dispositivo. Se intentarán combinar los cambios sin sobrescribirlos.',
         );
       } else if (!pendingCampaign && !pendingPrivate) {
         setSyncNotice('');
       }
       storeRemoteVersion(activeCampaignId, 'campaign', data.updated_at);
       storeRemoteVersion(activeCampaignId, 'private', privateData?.updated_at);
+      if (!pendingCampaign) {
+        remoteSnapshotsRef.current.campaign = {
+          characters: remoteCharacters,
+          state: remoteState,
+        };
+      }
+      if (!pendingPrivate) {
+        remoteSnapshotsRef.current.private = privateData?.state || {};
+      }
 
       if (Array.isArray(data.characters)) {
         const nextCharacters = Array.isArray(pendingCampaign?.characters)
@@ -852,13 +1097,17 @@ export function GameProvider({ children }) {
             );
           if (hasConflict) {
             setSyncNotice(
-              'La campaña cambió en otro dispositivo mientras estabas sin conexión. Se conservaron los cambios de este dispositivo y se están sincronizando.',
+              'La campaña cambió en otro dispositivo. Se intentarán combinar los cambios sin sobrescribirlos.',
             );
             setSyncStatus('syncing');
             setSyncRetryCount((count) => count + 1);
             return;
           }
           storeRemoteVersion(activeCampaignId, 'campaign', payload.new?.updated_at);
+          remoteSnapshotsRef.current.campaign = {
+            characters: remoteCharacters,
+            state: remoteCampaignState,
+          };
           if (Array.isArray(nextChars)) {
             skipRemotePush.current = !hasLegacyMeasurements(nextChars);
             setCharacters(remoteCharacters);
@@ -889,13 +1138,14 @@ export function GameProvider({ children }) {
               !areSyncValuesEqual(pending.state, payload.new.state);
             if (hasConflict) {
               setSyncNotice(
-                'La campaña cambió en otro dispositivo mientras estabas sin conexión. Se conservaron los cambios de este dispositivo y se están sincronizando.',
+                'La campaña cambió en otro dispositivo. Se intentarán combinar los cambios sin sobrescribirlos.',
               );
               setSyncStatus('syncing');
               setSyncRetryCount((count) => count + 1);
               return;
             }
             storeRemoteVersion(activeCampaignId, 'private', payload.new.updated_at);
+            remoteSnapshotsRef.current.private = payload.new.state;
             skipRemotePrivatePush.current = true;
             setPrivateCampaignState(payload.new.state);
           }
@@ -1294,6 +1544,7 @@ export function GameProvider({ children }) {
     createCampaign,
     joinCampaignByCode,
     renewCampaignInvite,
+    requestDiceRoll,
     broadcastRoll,
     rollHistory,
     clearRollHistory,
@@ -1322,7 +1573,16 @@ export function GameProvider({ children }) {
     isCloudSync: isSupabaseConfigured,
   };
 
-  return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
+  return (
+    <GameContext.Provider value={value}>
+      {children}
+      <DiceRollDialog
+        key={activeDiceRequest?.id}
+        request={activeDiceRequest}
+        onComplete={completeDiceRoll}
+      />
+    </GameContext.Provider>
+  );
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

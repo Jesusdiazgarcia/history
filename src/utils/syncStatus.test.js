@@ -4,6 +4,7 @@ import {
   formatLastSyncedAt,
   getSyncStatusLabel,
   hasRemoteVersionConflict,
+  mergeSyncValues,
 } from './syncStatus';
 
 describe('sync status helpers', () => {
@@ -19,6 +20,43 @@ describe('sync status helpers', () => {
     expect(hasRemoteVersionConflict({ baseUpdatedAt: 'one' }, 'two')).toBe(true);
     expect(hasRemoteVersionConflict({ baseUpdatedAt: 'one' }, 'one')).toBe(false);
     expect(hasRemoteVersionConflict({}, 'two')).toBe(false);
+  });
+
+  it('merges concurrent edits to different character fields and ID-backed lists', () => {
+    const result = mergeSyncValues(
+      {
+        characters: [{ id: 'hero-1', hp: { current: 12 }, notes: 'old' }],
+        journal: [],
+      },
+      {
+        characters: [{ id: 'hero-1', hp: { current: 8 }, notes: 'old' }],
+        journal: [{ id: 'local-note', text: 'local' }],
+      },
+      {
+        characters: [{ id: 'hero-1', hp: { current: 12 }, notes: 'remote' }],
+        journal: [{ id: 'remote-note', text: 'remote' }],
+      },
+    );
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.value).toEqual({
+      characters: [{ id: 'hero-1', hp: { current: 8 }, notes: 'remote' }],
+      journal: [
+        { id: 'remote-note', text: 'remote' },
+        { id: 'local-note', text: 'local' },
+      ],
+    });
+  });
+
+  it('flags simultaneous edits to the same scalar instead of choosing a winner', () => {
+    const result = mergeSyncValues(
+      { sharedNotes: 'base' },
+      { sharedNotes: 'local edit' },
+      { sharedNotes: 'remote edit' },
+    );
+
+    expect(result.conflicts).toEqual(['sharedNotes']);
+    expect(result.value.sharedNotes).toBe('remote edit');
   });
 
   it('explains each synchronization state in plain language', () => {

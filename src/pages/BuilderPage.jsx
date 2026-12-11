@@ -14,7 +14,13 @@ import {
   SKILLS,
   SUBCLASSES,
 } from '../data/dndData';
-import { mod, signed, xpForLevel, buildClassSlots } from '../utils/character';
+import {
+  mod,
+  signed,
+  xpForLevel,
+  buildClassSlots,
+  isThirdCasterSubclass,
+} from '../utils/character';
 import { readImageFile } from '../utils/imageFile';
 import {
   DEFAULT_PORTRAIT_FOCUS,
@@ -165,8 +171,12 @@ const EQUIPMENT = {
   ],
 };
 
-const buildSlots = (classDef, lvl) =>
-  classDef.magic ? buildClassSlots(classDef.caster || 'full', lvl) : { slots: {} };
+const buildSlots = (classDef, lvl, subclass) =>
+  isThirdCasterSubclass(classDef.name, subclass)
+    ? buildClassSlots('third', lvl)
+    : classDef.magic
+      ? buildClassSlots(classDef.caster || 'full', lvl)
+      : { slots: {} };
 
 const STEPS = ['Raza', 'Trasfondo', 'Clase', 'Atributos', 'Personaje'];
 const LINEAGE_GLOWS = {
@@ -216,6 +226,7 @@ export default function BuilderPage() {
     setBackground(nextBg);
     setAlignment(nextAlign);
     setCls(nextCls);
+    setSubclass('');
     setPickedSkills(nextCls.skillPool.slice(0, nextCls.skillCount));
     toast(`Inspiración: ${nextName} (${nextLineage.name} · ${nextCls.name})`, 'gold');
   };
@@ -280,6 +291,7 @@ export default function BuilderPage() {
   const chooseClass = (nextCls) => {
     const limit = nextCls.skillCount || 2;
     setCls(nextCls);
+    setSubclass('');
     setPickedSkills((prev) => {
       const retained = prev.filter((key) => nextCls.skills.includes(key)).slice(0, limit);
       const suggested = nextCls.skills.filter((key) => !retained.includes(key));
@@ -321,11 +333,14 @@ export default function BuilderPage() {
       skills[k] = Math.max(1, skills[k] || 0);
     });
 
-    const { slots, pactSlots, pactLevel } = buildSlots(cls, level);
+    const selectedSubclass = level >= 3
+      ? subclass || SUBCLASSES[cls.name]?.[0] || ''
+      : '';
+    const { slots, pactSlots, pactLevel } = buildSlots(cls, level, selectedSubclass);
 
     const equipment = (EQUIPMENT[cls.name] || EQUIPMENT.default).filter((e) => e.weight > 0);
 
-    const subText = level >= 3 && subclass ? ` (${subclass})` : '';
+    const subText = selectedSubclass ? ` (${selectedSubclass})` : '';
     addCharacter({
       id,
       name: name.trim() || 'Nuevo Héroe',
@@ -353,7 +368,7 @@ export default function BuilderPage() {
       attacks: cls.attacks.map((a) => ({ ...a })),
       slots,
       pactSlots,
-      casting: cls.casting,
+      casting: isThirdCasterSubclass(cls.name, selectedSubclass) ? 'int' : cls.casting,
       pactLevel,
       coins: { pc: 0, pp: 0, pe: 0, po: 150, ppt: 0 },
       inventory: equipment.map((e) => ({ name: e.name, weight: e.weight })),

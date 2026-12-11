@@ -23,6 +23,7 @@ import {
   nextSlotsForLevel,
   rollDamageFormula,
   parseAndRollFormula,
+  diceSidesForFormula,
   applyRest,
   applyCharacterDamage,
   resolveDeathSave,
@@ -30,6 +31,7 @@ import {
   hitDiceSpentByType,
   parseClassLevels,
   incrementClassLevel,
+  setClassSubclass,
   classSpellSlots,
   asiLevelsForClass,
 } from './character';
@@ -201,9 +203,14 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
   it('recalculates class-level ASIs and multiclass caster slots', () => {
     const classNames = ['Bárbaro', 'Bardo', 'Brujo', 'Guerrero', 'Paladín', 'Pícaro'];
     const parsed = parseClassLevels('Humano · Bardo (Lore) 3 / Brujo 2', classNames);
-    expect(parsed).toEqual([{ name: 'Bardo', level: 3 }, { name: 'Brujo', level: 2 }]);
+    expect(parsed).toEqual([
+      { name: 'Bardo', subclass: 'Lore', level: 3 },
+      { name: 'Brujo', level: 2 },
+    ]);
     expect(incrementClassLevel('Humano · Bardo (Lore) 3 / Brujo 2', 'Brujo', classNames))
       .toBe('Humano · Bardo (Lore) 3 / Brujo 3');
+    expect(setClassSubclass('Humano · Guerrero 3 / Brujo 2', 'Guerrero', 'Caballero Arcano'))
+      .toBe('Humano · Guerrero (Caballero Arcano) 3 / Brujo 2');
     expect(classSpellSlots(parsed, [
       { name: 'Bardo', caster: 'full' },
       { name: 'Brujo', caster: 'pact' },
@@ -215,6 +222,41 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
     expect(asiLevelsForClass('Guerrero')).toContain(6);
     expect(asiLevelsForClass('Pícaro')).toContain(10);
     expect(asiLevelsForClass('Bardo')).not.toContain(6);
+  });
+
+  it('grants subclass caster slots on creation and level-up without breaking multiclass rounding', () => {
+    const definitions = [
+      { name: 'Guerrero', caster: undefined },
+      { name: 'Pícaro', caster: undefined },
+      { name: 'Paladín', caster: 'half' },
+    ];
+    const eldritchKnight = parseClassLevels(
+      'Humano · Guerrero (Caballero Arcano) 3',
+      definitions.map(({ name }) => name),
+    );
+    expect(buildClassSlots('third', 2).slots).toEqual({});
+    expect(classSpellSlots(eldritchKnight, definitions).slots[1]).toHaveLength(2);
+    expect(classSpellSlots(
+      parseClassLevels('Humano · Guerrero (Caballero Arcano) 4', definitions.map(({ name }) => name)),
+      definitions,
+    ).slots[1]).toHaveLength(3);
+    expect(classSpellSlots(
+      parseClassLevels('Humano · Pícaro (Bribón Arcano) 3', definitions.map(({ name }) => name)),
+      definitions,
+    ).slots[1]).toHaveLength(2);
+    expect(classSpellSlots(
+      parseClassLevels('Humano · Paladín 3', definitions.map(({ name }) => name)),
+      definitions,
+    ).slots[1]).toHaveLength(3);
+    expect(classSpellSlots([
+      { name: 'Bardo', level: 3 },
+      { name: 'Guerrero', subclass: 'Caballero Arcano', level: 3 },
+    ], [{ name: 'Bardo', caster: 'full' }, ...definitions]).slots[2]).toHaveLength(3);
+  });
+
+  it('prevents numeric-HP combatants at zero HP from attacking', () => {
+    expect(effectiveRollMode({ hp: 0 }, 'attack').cannotAct).toBe(true);
+    expect(effectiveRollMode({ hp: 1 }, 'attack').cannotAct).toBe(false);
   });
 
   it('doubles dice count without doubling modifier on critical damage rolls', () => {
@@ -237,6 +279,21 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
     expect(res.total).toBeGreaterThanOrEqual(6);
     expect(res.total).toBeLessThanOrEqual(19);
     expect(parseAndRollFormula('invalid')).toBeNull();
+  });
+
+  it('evaluates valid physical die results without rerolling them', () => {
+    expect(diceSidesForFormula('2d6+1d4')).toEqual([6, 6, 4]);
+    expect(parseAndRollFormula('2d6+1d4+3', false, [2, 5, 4])).toMatchObject({
+      total: 14,
+      detail: '[2+5]+[4]+3',
+      rolls: [2, 5, 4],
+    });
+    expect(parseAndRollFormula('2d6', false, [2])).toBeNull();
+    expect(parseAndRollFormula('1d4', false, [5])).toBeNull();
+    expect(rollDamageFormula('1d8+2', false, [7])).toMatchObject({
+      total: 9,
+      rolls: [7],
+    });
   });
 
   it('doubles every damage die in compound critical formulas, not flat modifiers', () => {

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import Icon from '../components/Icon';
+import { useGame } from '../context/GameContext';
 
 const STEPS = [
   {
@@ -23,18 +24,24 @@ const STEPS = [
 
 export default function PracticePage() {
   const navigate = useNavigate();
+  const { requestDiceRoll } = useGame();
   const [step, setStep] = useState(0);
   const [result, setResult] = useState(null);
   const [completed, setCompleted] = useState([]);
   const current = STEPS[step];
 
-  const rollCurrentStep = () => {
+  const rollCurrentStep = async () => {
+    const sides = step === 2 ? 8 : 20;
+    const roll = await requestDiceRoll({
+      title: current.action,
+      dice: [sides],
+    });
+    if (!roll) return;
+    const [natural] = roll.rolls;
     if (step === 2) {
-      const dice = Math.floor(Math.random() * 8) + 1;
-      const total = dice + 2;
-      setResult({ label: 'Daño de práctica', detail: `1d8 (${dice}) + 2`, total });
+      const total = natural + 2;
+      setResult({ label: 'Daño de práctica', detail: `1d8 (${natural}) + 2`, total });
     } else {
-      const natural = Math.floor(Math.random() * 20) + 1;
       const bonus = step === 0 ? 3 : 4;
       const dc = step === 0 ? 12 : 13;
       const total = natural + bonus;
