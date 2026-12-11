@@ -23,4 +23,10 @@ describe('removeDemoCharacters', () => {
       ),
     ).toEqual([{ id: 'player-1', name: 'Kaelen Voss' }]);
   });
+
+  it('accepts demo ids without importing the full demo character definitions', () => {
+    expect(
+      removeDemoCharacters([{ id: 'kaelen' }, { id: 'player-1' }], ['kaelen']),
+    ).toEqual([{ id: 'player-1' }]);
+  });
 });

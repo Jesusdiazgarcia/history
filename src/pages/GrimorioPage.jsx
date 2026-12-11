@@ -14,13 +14,15 @@ import {
   mod,
   toMetricDistanceText,
   applyRest,
+  characterPactSlots,
+  characterSpellSlots,
+  armorRuleEffects,
 } from '../utils/character';
 import arcaneParchment from '../assets/art/arcane-parchment.jpg';
 
 const levelLabel = (level) => (level === 0 ? 'Truco' : `Nivel ${level}`);
 
-// Los espacios de Pacto se guardan bajo la clave '3' y su nivel lo define char.pactLevel.
-const PACT_SLOT_KEY = '3';
+const PACT_SLOT_KEY = 'pact';
 const CUSTOM_SPELLS_KEY = 'dd5e-custom-spells-v1';
 
 const loadCustomSpells = () => {
@@ -296,9 +298,14 @@ export default function GrimorioPage() {
 
   const spendSlot = (slotKey, idx) =>
     updateCharacter(char.id, (c) => {
-      const next = [...c.slots[slotKey]];
+      if (slotKey === PACT_SLOT_KEY) {
+        const next = [...characterPactSlots(c)];
+        next[idx] = false;
+        return { ...c, slots: characterSpellSlots(c), pactSlots: next };
+      }
+      const next = [...(characterSpellSlots(c)[slotKey] || [])];
       next[idx] = false;
-      return { ...c, slots: { ...c.slots, [slotKey]: next } };
+      return { ...c, slots: { ...characterSpellSlots(c), [slotKey]: next } };
     });
 
   const setConcentration = (spell) => {
@@ -308,27 +315,36 @@ export default function GrimorioPage() {
   };
 
   const castRitual = (spell) => {
+    if (armorRuleEffects(char).nonProficient) {
+      toast('No puedes lanzar conjuros con una armadura que no dominas', 'danger');
+      return;
+    }
     setConcentration(spell);
     toast(`Ritual lanzado: ${spell.name} (+10 min, sin gastar ranura)`, 'gold');
   };
 
   const castSpell = (spell, targetLevel = spell.level) => {
+    if (armorRuleEffects(char).nonProficient) {
+      toast('No puedes lanzar conjuros con una armadura que no dominas', 'danger');
+      return;
+    }
     if (spell.level === 0) {
       setConcentration(spell);
       toast(`Truco lanzado: ${spell.name}`, 'magic');
       return;
     }
     const desired = Math.max(spell.level, Number(targetLevel) || spell.level);
-    const ownSlots = char.slots?.[desired] || [];
+    const ordinarySlots = characterSpellSlots(char);
+    const ownSlots = ordinarySlots[desired] || [];
     const ownIdx = ownSlots.findIndex(Boolean);
-    if (ownIdx !== -1 && !(isPact && String(desired) === PACT_SLOT_KEY)) {
+    if (ownIdx !== -1) {
       spendSlot(desired, ownIdx);
       setConcentration(spell);
       toast(`Conjuro lanzado: ${spell.name} (ranura nivel ${desired})`, 'magic');
       return;
     }
     if (char.pactLevel && desired <= char.pactLevel) {
-      const pact = char.slots?.[PACT_SLOT_KEY] || [];
+      const pact = characterPactSlots(char);
       const pactIdx = pact.findIndex(Boolean);
       if (pactIdx !== -1) {
         spendSlot(PACT_SLOT_KEY, pactIdx);
@@ -350,27 +366,40 @@ export default function GrimorioPage() {
     setDetailOpen(true);
   };
 
-  const pactSlotKey = '3';
   const isPact = Boolean(char.pactLevel);
+  const ordinarySlots = characterSpellSlots(char);
+  const pactSlots = characterPactSlots(char);
   const availableCastingLevels = [...new Set(
-    Object.entries(char.slots || {})
+    Object.entries(ordinarySlots)
       .filter(([, slots]) => Array.isArray(slots) && slots.some(Boolean))
-      .map(([lvl]) => isPact && lvl === PACT_SLOT_KEY ? char.pactLevel : Number(lvl)),
+      .map(([lvl]) => Number(lvl))
+      .concat(pactSlots.some(Boolean) && char.pactLevel ? [char.pactLevel] : []),
   )].filter(Number.isFinite).sort((a, b) => a - b);
   const tierLabel = (lvl) =>
-    isPact && lvl === pactSlotKey ? `Pacto (Nv. ${char.pactLevel})` : `Nivel ${lvl}`;
-  const slotSummary = Object.keys(char.slots || {}).map((lvl) => {
-    const arr = char.slots[lvl];
-    const isPactTier = isPact && lvl === pactSlotKey;
-    return {
-      lvl,
-      label: tierLabel(lvl),
-      sub: isPactTier ? 'Recupera en Descanso Corto' : 'Recupera en Descanso Largo',
-      available: arr.filter(Boolean).length,
-      total: arr.length,
-      pact: isPactTier,
-    };
-  });
+    lvl === PACT_SLOT_KEY ? `Pacto (Nv. ${char.pactLevel})` : `Nivel ${lvl}`;
+  const slotSummary = [
+    ...Object.keys(ordinarySlots).map((lvl) => {
+      const arr = ordinarySlots[lvl];
+      return {
+        lvl,
+        label: tierLabel(lvl),
+        sub: 'Recupera en Descanso Largo',
+        available: arr.filter(Boolean).length,
+        total: arr.length,
+        pact: false,
+      };
+    }),
+    ...(isPact && pactSlots.length
+      ? [{
+          lvl: PACT_SLOT_KEY,
+          label: `Pacto (Nv. ${char.pactLevel})`,
+          sub: 'Recupera en Descanso Corto',
+          available: pactSlots.filter(Boolean).length,
+          total: pactSlots.length,
+          pact: true,
+        }]
+      : []),
+  ];
 
   return (
     <div className="relative min-h-screen bg-canvas text-text-primary antialiased">

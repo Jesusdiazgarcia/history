@@ -1,3 +1,5 @@
+import { effectiveCurrentHp, effectiveMaxHp } from './character';
+
 const normalize = (value) => String(value || '').trim().toLocaleLowerCase('es');
 
 export const characterClasses = (character) => {
@@ -22,8 +24,8 @@ export const rosterRaceOptions = (characters) =>
   [...new Set(characters.map(characterRace).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
 
 const isLowHealth = (character) =>
-  Number(character?.hp?.max) > 0 &&
-  Number(character?.hp?.current) / Number(character.hp.max) <= 0.25;
+  effectiveMaxHp(character) > 0 &&
+  effectiveCurrentHp(character) / effectiveMaxHp(character) <= 0.25;
 
 export function filterAndSortCharacters(characters, options = {}) {
   const {

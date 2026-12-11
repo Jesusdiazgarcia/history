@@ -7,12 +7,15 @@ import {
   mod,
   profBonus,
   effectiveMaxHp,
+  effectiveCurrentHp,
   effectiveSpeed,
+  effectiveRollMode,
   toMetricCharacter,
   toMetricDistanceText,
   carryingCapacity,
   jumpDistances,
   computeArmorAc,
+  armorRuleEffects,
   coinsWeight,
   inventoryWeight,
   evaluateEncounter,
@@ -21,6 +24,14 @@ import {
   rollDamageFormula,
   parseAndRollFormula,
   applyRest,
+  applyCharacterDamage,
+  resolveDeathSave,
+  hitDiceCounts,
+  hitDiceSpentByType,
+  parseClassLevels,
+  incrementClassLevel,
+  classSpellSlots,
+  asiLevelsForClass,
 } from './character';
 
 describe('D&D 5e XP & progression helpers', () => {
@@ -59,6 +70,44 @@ describe('D&D 5e Exhaustion, Armor AC, and Encumbrance', () => {
     expect(effectiveSpeed({ ...base, exhaustion: 2 })).toBe(4.5);
     expect(effectiveMaxHp({ ...base, exhaustion: 4 })).toBe(20);
     expect(effectiveSpeed({ ...base, exhaustion: 5 })).toBe(0);
+  });
+
+  it('caps current HP at the exhaustion-adjusted maximum', () => {
+    const hero = { hp: { current: 35, max: 40 }, exhaustion: 4 };
+    expect(effectiveMaxHp(hero)).toBe(20);
+    expect(effectiveCurrentHp(hero)).toBe(20);
+  });
+
+  it('calculates unarmored defense and armor restrictions', () => {
+    expect(computeArmorAc({
+      classLine: 'Enano · Bárbaro 1',
+      stats: { des: 14, con: 16 },
+      inventory: [],
+    })).toBe(15);
+    expect(computeArmorAc({
+      classLine: 'Elfo · Monje 1',
+      stats: { des: 16, sab: 14 },
+      inventory: [],
+    })).toBe(15);
+    expect(computeArmorAc({
+      classLine: 'Humano · Guerrero 1',
+      stats: { des: 8 },
+      inventory: [{ name: 'Armadura de Placas +1', equipped: true }],
+    })).toBe(19);
+    const untrained = armorRuleEffects({
+      classLine: 'Mago 1',
+      stats: { fue: 8 },
+      inventory: [{ name: 'Armadura de Placas', equipped: true }],
+    });
+    expect(untrained.nonProficient).toBe(true);
+    expect(untrained.speedPenalty).toBe(3);
+    expect(untrained.stealthDisadvantage).toBe(true);
+    expect(effectiveRollMode(
+      { ...untrained, classLine: 'Mago 1', inventory: [{ name: 'Armadura de Placas', equipped: true }] },
+      'save',
+      'normal',
+      'fue',
+    ).mode).toBe('dis');
   });
 
   it('migrates saved and imported legacy speeds to meters once', () => {
@@ -131,13 +180,41 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
     expect(evaluateEncounter(party, [{ xp: 4500 }]).difficulty).toBe('Mortal');
   });
 
+  it('adjusts encounter multipliers for unusually small and large parties', () => {
+    const singleMonster = [{ xp: 100 }];
+    expect(evaluateEncounter([{ level: 1 }, { level: 1 }], singleMonster).adjustedXp).toBe(150);
+    expect(evaluateEncounter(Array.from({ length: 4 }, () => ({ level: 1 })), singleMonster).adjustedXp).toBe(100);
+    expect(evaluateEncounter(Array.from({ length: 6 }, () => ({ level: 1 })), [{ xp: 50 }, { xp: 50 }]).adjustedXp).toBe(100);
+  });
+
   it('builds spell slots for full, half, and pact casters across levels 1-20', () => {
     expect(buildClassSlots('full', 20).slots[9]).toHaveLength(1);
     expect(buildClassSlots('half', 1).slots).toEqual({});
+    expect(buildClassSlots('half', 2).slots[1]).toHaveLength(2);
     expect(buildClassSlots('half', 5).slots[2]).toHaveLength(2);
-    expect(buildClassSlots('pact', 7)).toEqual({ slots: { 3: [true, true] }, pactLevel: 4 });
-    expect(buildClassSlots('pact', 11)).toEqual({ slots: { 3: [true, true, true] }, pactLevel: 5 });
+    expect(buildClassSlots('half', 3).slots[1]).toHaveLength(3);
+    expect(buildClassSlots('pact', 7)).toEqual({ slots: {}, pactSlots: [true, true], pactLevel: 4 });
+    expect(buildClassSlots('pact', 11)).toEqual({ slots: {}, pactSlots: [true, true, true], pactLevel: 5 });
     expect(nextSlotsForLevel({ slots: { 1: [true, true] } }, 2)[1]).toHaveLength(3);
+  });
+
+  it('recalculates class-level ASIs and multiclass caster slots', () => {
+    const classNames = ['Bárbaro', 'Bardo', 'Brujo', 'Guerrero', 'Paladín', 'Pícaro'];
+    const parsed = parseClassLevels('Humano · Bardo (Lore) 3 / Brujo 2', classNames);
+    expect(parsed).toEqual([{ name: 'Bardo', level: 3 }, { name: 'Brujo', level: 2 }]);
+    expect(incrementClassLevel('Humano · Bardo (Lore) 3 / Brujo 2', 'Brujo', classNames))
+      .toBe('Humano · Bardo (Lore) 3 / Brujo 3');
+    expect(classSpellSlots(parsed, [
+      { name: 'Bardo', caster: 'full' },
+      { name: 'Brujo', caster: 'pact' },
+    ])).toEqual({
+      slots: { 1: [true, true, true, true], 2: [true, true] },
+      pactSlots: [true, true],
+      pactLevel: 1,
+    });
+    expect(asiLevelsForClass('Guerrero')).toContain(6);
+    expect(asiLevelsForClass('Pícaro')).toContain(10);
+    expect(asiLevelsForClass('Bardo')).not.toContain(6);
   });
 
   it('doubles dice count without doubling modifier on critical damage rolls', () => {
@@ -162,10 +239,65 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
     expect(parseAndRollFormula('invalid')).toBeNull();
   });
 
+  it('doubles every damage die in compound critical formulas, not flat modifiers', () => {
+    const result = parseAndRollFormula('1d4+2d6+3', true);
+    const diceTerms = result.detail.match(/\[[^\]]+\]/g);
+    expect(diceTerms).toHaveLength(2);
+    expect(diceTerms.map((term) => term.slice(1, -1).split('+').length)).toEqual([2, 4]);
+    expect(result.detail.endsWith('+3')).toBe(true);
+  });
+
+  it('applies temporary HP first, handles massive damage, and rolls death saves', () => {
+    const withTemp = applyCharacterDamage({
+      hp: { current: 8, max: 20, temp: 5 },
+      concentration: 'Bendición',
+    }, 7);
+    expect(withTemp.character.hp).toEqual({ current: 6, max: 20, temp: 0 });
+    expect(withTemp.character.concentration).toBe('Bendición');
+
+    const atZero = applyCharacterDamage({
+      hp: { current: 0, max: 20, temp: 0 },
+      deathSaves: { fail: 0, ok: 0 },
+    }, 4, true);
+    expect(atZero.character.deathSaves.fail).toBe(2);
+
+    const massive = applyCharacterDamage({ hp: { current: 5, max: 20, temp: 0 } }, 25);
+    expect(massive.character.dead).toBe(true);
+
+    const naturalOne = resolveDeathSave({
+      hp: { current: 0, max: 20 },
+      deathSaves: { fail: 1, ok: 0 },
+    }, 1);
+    expect(naturalOne.result).toBe('dead');
+    expect(naturalOne.character.dead).toBe(true);
+
+    const naturalTwenty = resolveDeathSave({
+      hp: { current: 0, max: 20 },
+      deathSaves: { fail: 2, ok: 1 },
+    }, 20);
+    expect(naturalTwenty.character.hp.current).toBe(1);
+    expect(naturalTwenty.character.deathSaves.fail).toBe(0);
+  });
+
+  it('tracks spent hit dice by die type and restores half of the total on a long rest', () => {
+    const hero = {
+      hitDice: '2d10 + 5d8',
+      hitDiceSpent: 4,
+      hp: { current: 10, max: 40, temp: 6 },
+    };
+    expect(hitDiceCounts(hero.hitDice)).toEqual({ 10: 2, 8: 5 });
+    expect(hitDiceSpentByType(hero)).toEqual({ 10: 2, 8: 2 });
+    const rested = applyRest(hero, 'long');
+    expect(rested.hitDiceSpent).toBe(1);
+    expect(rested.hp.temp).toBe(0);
+    expect(applyRest({ ...hero, hitDiceSpent: 2 }, 'long').hitDiceSpent).toBe(0);
+  });
+
   it('restores resources, traits, slots, and reduces exhaustion on rests', () => {
     const hero = {
       exhaustion: 2,
-      hp: { current: 10, max: 40 },
+      hp: { current: 10, max: 40, temp: 3 },
+      hitDice: '7d8',
       hitDiceSpent: 5,
       pactLevel: 2,
       concentration: 'Bendición',
@@ -177,13 +309,15 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
       ],
     };
     const afterShort = applyRest(hero, 'short');
-    expect(afterShort.slots[3]).toEqual([true, true]);
+    expect(afterShort.pactSlots).toEqual([true, true]);
+    expect(afterShort.slots[3]).toBeUndefined();
     expect(afterShort.resources[0].current).toBe(5);
     expect(afterShort.resources[1].current).toBe(0);
 
     const afterLong = applyRest(hero, 'long');
     expect(afterLong.exhaustion).toBe(1);
     expect(afterLong.hp.current).toBe(40);
+    expect(afterLong.hp.temp).toBe(0);
     expect(afterLong.hitDiceSpent).toBe(2);
     expect(afterLong.concentration).toBeNull();
     expect(afterLong.traits[0].uses).toBe(3);

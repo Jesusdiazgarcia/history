@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_CHARACTERS, LYRA_PORTRAIT, PORTRAIT } from '../data/dndData';
+import kaelenPortrait from '../assets/art/kaelen.jpg';
+import lyraPortrait from '../assets/art/lyra.jpg';
 import { applyRest, toMetricCharacter } from '../utils/character';
 import { removeDemoCharacters } from '../utils/demoCharacters';
 import { extractInviteCode } from '../utils/inviteLinks';
@@ -137,7 +138,7 @@ const playTone = (tone) => {
   }
 };
 
-const PORTRAIT_MIGRATIONS = { kaelen: PORTRAIT, lyra: LYRA_PORTRAIT };
+const PORTRAIT_MIGRATIONS = { kaelen: kaelenPortrait, lyra: lyraPortrait };
 
 const loadCharacters = (campaignId = 'baldur') => {
   try {
@@ -159,7 +160,7 @@ const loadCharacters = (campaignId = 'baldur') => {
       return metricCharacter;
     });
     return campaignId === 'baldur'
-      ? removeDemoCharacters(characters, DEFAULT_CHARACTERS)
+      ? removeDemoCharacters(characters, ['kaelen', 'lyra'])
       : characters;
   } catch (error) {
     console.error(`No se pudieron cargar los personajes guardados de ${campaignId}.`, error);
@@ -247,6 +248,8 @@ export function GameProvider({ children }) {
   const channelRef = useRef(null);
   const toastRef = useRef(null);
   const lastCloudError = useRef('');
+  const campaignPushQueueRef = useRef(Promise.resolve());
+  const privatePushQueueRef = useRef(Promise.resolve());
   const [onlineCount, setOnlineCount] = useState(1);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' || navigator.onLine,
@@ -442,7 +445,6 @@ export function GameProvider({ children }) {
       skipRemotePush.current = false;
       return;
     }
-    const updatedAt = new Date().toISOString();
     const pending = {
       version: crypto.randomUUID(),
       baseUpdatedAt: readRemoteVersion(activeCampaignId, 'campaign'),
@@ -457,42 +459,62 @@ export function GameProvider({ children }) {
     if (!navigator.onLine) {
       return;
     }
-    supabase
-      .from('campaigns')
-      .update(
-        {
-          characters: pending.characters,
-          state: pending.state,
+    const syncCampaign = async () => {
+      const pendingKey = pendingCampaignStateKeyFor(activeCampaignId);
+      const latestPending = readPendingState(pendingKey);
+      if (latestPending && latestPending.version !== pending.version) return;
+      const pendingToSync = latestPending || pending;
+      const queuedPending = {
+        ...pendingToSync,
+        baseUpdatedAt: readRemoteVersion(activeCampaignId, 'campaign'),
+      };
+      if (latestPending) {
+        try {
+          localStorage.setItem(pendingKey, JSON.stringify(queuedPending));
+        } catch (error) {
+          console.error('No se pudo guardar una copia local antes de sincronizar.', error);
+        }
+      }
+      const updatedAt = new Date().toISOString();
+      const { data, error } = await supabase
+        .from('campaigns')
+        .update({
+          characters: queuedPending.characters,
+          state: queuedPending.state,
           updated_at: updatedAt,
-        },
-      )
-      .eq('id', activeCampaignId)
-      .select('updated_at')
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) {
-          reportCloudError(error);
-          return;
-        }
-        if (!data) {
-          reportCloudError(new Error('Supabase no confirmó el guardado de la campaña.'));
-          return;
-        }
-        clearPendingState(pendingCampaignStateKeyFor(activeCampaignId), pending.version);
-        storeRemoteVersion(activeCampaignId, 'campaign', data.updated_at || updatedAt);
-        lastCloudError.current = '';
-        const hasPendingChanges =
-          readPendingState(pendingCampaignStateKeyFor(activeCampaignId)) ||
-          readPendingState(pendingPrivateStateKeyFor(activeCampaignId));
-        if (hasPendingChanges) {
-          setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-          return;
-        }
-        setSyncNotice('');
-        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-        setLastSyncedAt(new Date());
-      })
-      .catch(reportCloudError);
+        })
+        .eq('id', activeCampaignId)
+        .select('updated_at')
+        .maybeSingle();
+      if (error) {
+        reportCloudError(error);
+        return;
+      }
+      if (!data) {
+        reportCloudError(new Error('Supabase no confirmó el guardado de la campaña.'));
+        return;
+      }
+      clearPendingState(pendingKey, queuedPending.version);
+      storeRemoteVersion(activeCampaignId, 'campaign', data.updated_at || updatedAt);
+      lastCloudError.current = '';
+      const hasPendingChanges =
+        readPendingState(pendingKey) ||
+        readPendingState(pendingPrivateStateKeyFor(activeCampaignId));
+      if (hasPendingChanges) {
+        setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+        return;
+      }
+      setSyncNotice('');
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+      setLastSyncedAt(new Date());
+    };
+    const timeoutId = window.setTimeout(() => {
+      campaignPushQueueRef.current = campaignPushQueueRef.current
+        .catch(reportCloudError)
+        .then(syncCampaign)
+        .catch(reportCloudError);
+    }, 350);
+    return () => window.clearTimeout(timeoutId);
   }, [
     characters,
     campaignState,
@@ -533,7 +555,6 @@ export function GameProvider({ children }) {
       skipRemotePrivatePush.current = false;
       return;
     }
-    const updatedAt = new Date().toISOString();
     const pending = {
       version: crypto.randomUUID(),
       baseUpdatedAt: readRemoteVersion(activeCampaignId, 'private'),
@@ -547,42 +568,64 @@ export function GameProvider({ children }) {
     if (!navigator.onLine) {
       return;
     }
-    supabase
-      .from('campaign_private_state')
-      .upsert(
-        {
-          campaign_id: activeCampaignId,
-          state: pending.state,
-          updated_at: updatedAt,
-        },
-        { onConflict: 'campaign_id' },
-      )
-      .select('updated_at')
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) {
-          reportCloudError(error);
-          return;
+    const syncPrivateCampaign = async () => {
+      const pendingKey = pendingPrivateStateKeyFor(activeCampaignId);
+      const latestPending = readPendingState(pendingKey);
+      if (latestPending && latestPending.version !== pending.version) return;
+      const pendingToSync = latestPending || pending;
+      const queuedPending = {
+        ...pendingToSync,
+        baseUpdatedAt: readRemoteVersion(activeCampaignId, 'private'),
+      };
+      if (latestPending) {
+        try {
+          localStorage.setItem(pendingKey, JSON.stringify(queuedPending));
+        } catch (error) {
+          console.error('No se pudo guardar una copia local de las notas antes de sincronizar.', error);
         }
-        if (!data) {
-          reportCloudError(new Error('Supabase no confirmó el guardado de las notas privadas.'));
-          return;
-        }
-        clearPendingState(pendingPrivateStateKeyFor(activeCampaignId), pending.version);
-        storeRemoteVersion(activeCampaignId, 'private', data.updated_at || updatedAt);
-        lastCloudError.current = '';
-        const hasPendingChanges =
-          readPendingState(pendingCampaignStateKeyFor(activeCampaignId)) ||
-          readPendingState(pendingPrivateStateKeyFor(activeCampaignId));
-        if (hasPendingChanges) {
-          setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-          return;
-        }
-        setSyncNotice('');
-        setSyncStatus(navigator.onLine ? 'synced' : 'offline');
-        setLastSyncedAt(new Date());
-      })
-      .catch(reportCloudError);
+      }
+      const updatedAt = new Date().toISOString();
+      const { data, error } = await supabase
+        .from('campaign_private_state')
+        .upsert(
+          {
+            campaign_id: activeCampaignId,
+            state: queuedPending.state,
+            updated_at: updatedAt,
+          },
+          { onConflict: 'campaign_id' },
+        )
+        .select('updated_at')
+        .maybeSingle();
+      if (error) {
+        reportCloudError(error);
+        return;
+      }
+      if (!data) {
+        reportCloudError(new Error('Supabase no confirmó el guardado de las notas privadas.'));
+        return;
+      }
+      clearPendingState(pendingKey, queuedPending.version);
+      storeRemoteVersion(activeCampaignId, 'private', data.updated_at || updatedAt);
+      lastCloudError.current = '';
+      const hasPendingChanges =
+        readPendingState(pendingCampaignStateKeyFor(activeCampaignId)) ||
+        readPendingState(pendingKey);
+      if (hasPendingChanges) {
+        setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+        return;
+      }
+      setSyncNotice('');
+      setSyncStatus(navigator.onLine ? 'synced' : 'offline');
+      setLastSyncedAt(new Date());
+    };
+    const timeoutId = window.setTimeout(() => {
+      privatePushQueueRef.current = privatePushQueueRef.current
+        .catch(reportCloudError)
+        .then(syncPrivateCampaign)
+        .catch(reportCloudError);
+    }, 350);
+    return () => window.clearTimeout(timeoutId);
   }, [
     privateCampaignState,
     activeCampaignId,

@@ -8,6 +8,8 @@ export default function LevelUpModal({
   onConfirm,
   char,
   nextLvl,
+  nextClassLevel,
+  className,
   isAsiLevel,
   hitDieSides,
   form,
@@ -145,7 +147,7 @@ export default function LevelUpModal({
           {isAsiLevel && (
             <div className="flex flex-col gap-xs pt-sm border-t border-outline/30">
               <span className="text-label-sm text-accent-gold uppercase">
-                Mejora de Característica o Dote (Nivel {nextLvl})
+                Mejora de Característica o Dote ({className} {nextClassLevel})
               </span>
               <div className="grid grid-cols-4 gap-xs">
                 {[
@@ -172,7 +174,15 @@ export default function LevelUpModal({
                 <div className="grid grid-cols-2 gap-sm mt-xs">
                   <select
                     value={form.attr1}
-                    onChange={(e) => setForm((f) => ({ ...f, attr1: e.target.value }))}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        attr1: e.target.value,
+                        attr2: f.attr2 === e.target.value
+                          ? ATTRS.find((attribute) => attribute.key !== e.target.value)?.key || 'con'
+                          : f.attr2,
+                      }))
+                    }
                     className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
                   >
                     {ATTRS.map((a) => (
@@ -187,7 +197,7 @@ export default function LevelUpModal({
                       onChange={(e) => setForm((f) => ({ ...f, attr2: e.target.value }))}
                       className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
                     >
-                      {ATTRS.map((a) => (
+                      {ATTRS.filter((a) => a.key !== form.attr1).map((a) => (
                         <option key={a.key} value={a.key}>
                           {a.label} ({char.stats[a.key]})
                         </option>

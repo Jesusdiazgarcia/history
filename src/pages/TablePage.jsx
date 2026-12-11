@@ -4,7 +4,13 @@ import Icon from '../components/Icon';
 import EmptyState from '../components/EmptyState';
 import PlayerMobileNav from '../components/PlayerMobileNav';
 import { useGame } from '../context/GameContext';
-import { hpBarClass, hpPct, hpTextClass } from '../utils/character';
+import {
+  hpBarClass,
+  hpPct,
+  hpTextClass,
+  effectiveCurrentHp,
+  effectiveMaxHp,
+} from '../utils/character';
 import {
   countPlayerPollVotes,
   normalizePlayerPoll,
@@ -1139,7 +1145,7 @@ export default function TablePage() {
                   <h3 className="truncate text-body-sm font-semibold text-text-primary">{character.name}</h3>
                   {showHealth && (
                     <span className={`shrink-0 text-label-sm font-semibold ${hpTextClass(character)}`}>
-                      {character.hp.current}/{character.hp.max} PG
+                      {effectiveCurrentHp(character)}/{effectiveMaxHp(character)} PG
                     </span>
                   )}
                 </div>

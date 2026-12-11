@@ -1,5 +1,7 @@
 import kaelenPortrait from '../assets/art/kaelen.jpg';
 import lyraPortrait from '../assets/art/lyra.jpg';
+import { SKILLS } from './skills';
+export { SKILLS } from './skills';
 
 const RACE_ART = import.meta.glob('../assets/art/races/*.jpg', { eager: true, import: 'default' });
 const CLASS_ART = import.meta.glob('../assets/art/classes/*.jpg', { eager: true, import: 'default' });
@@ -13,27 +15,6 @@ export const ATTRS = [
   { key: 'int', label: 'INT', name: 'Inteligencia' },
   { key: 'sab', label: 'SAB', name: 'Sabiduría' },
   { key: 'car', label: 'CAR', name: 'Carisma' },
-];
-
-export const SKILLS = [
-  { key: 'acrobacias', name: 'Acrobacias', attr: 'des' },
-  { key: 'atletismo', name: 'Atletismo', attr: 'fue' },
-  { key: 'conArcano', name: 'C. Arcano', attr: 'int' },
-  { key: 'engaño', name: 'Engaño', attr: 'car' },
-  { key: 'historia', name: 'Historia', attr: 'int' },
-  { key: 'interpretación', name: 'Interpretación', attr: 'car' },
-  { key: 'intimidación', name: 'Intimidación', attr: 'car' },
-  { key: 'investigación', name: 'Investigación', attr: 'int' },
-  { key: 'juegoManos', name: 'Juego de Manos', attr: 'des' },
-  { key: 'medicina', name: 'Medicina', attr: 'sab' },
-  { key: 'naturaleza', name: 'Naturaleza', attr: 'int' },
-  { key: 'percepcion', name: 'Percepción', attr: 'sab' },
-  { key: 'perspicacia', name: 'Perspicacia', attr: 'sab' },
-  { key: 'persuasión', name: 'Persuasión', attr: 'car' },
-  { key: 'religión', name: 'Religión', attr: 'int' },
-  { key: 'sigilo', name: 'Sigilo', attr: 'des' },
-  { key: 'supervivencia', name: 'Supervivencia', attr: 'sab' },
-  { key: 'tratoAnimales', name: 'Trato con Animales', attr: 'sab' },
 ];
 
 const LINEAGES_DEFS = [

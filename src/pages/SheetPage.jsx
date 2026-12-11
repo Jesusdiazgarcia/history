@@ -10,7 +10,7 @@ import DiceTray from '../components/sheet/DiceTray';
 import LevelUpModal from '../components/sheet/LevelUpModal';
 import InventoryPanel from '../components/sheet/InventoryPanel';
 import { useGame } from '../context/GameContext';
-import { ATTRS, CLASS_RESOURCE_PRESETS, FEATS, SKILLS } from '../data/dndData';
+import { ATTRS, CLASS_RESOURCE_PRESETS, CLASSES, FEATS, SKILLS } from '../data/dndData';
 import { portraitFocusStyle } from '../utils/portraitFocus';
 import { suggestActionChecks } from '../utils/actionGuidance';
 import { consumeInventoryItem, undoInventoryItemUse } from '../utils/inventoryUsage';
@@ -31,6 +31,19 @@ import {
   nextLevelXpFor,
   getCharExp,
   nextSlotsForLevel,
+  classSpellSlots,
+  parseClassLevels,
+  asiLevelsForClass,
+  incrementClassLevel,
+  mergeSlotUsage,
+  characterPactSlots,
+  characterSpellSlots,
+  hitDiceCounts,
+  hitDiceSpentByType,
+  effectiveRollMode,
+  applyCharacterDamage,
+  resolveDeathSave,
+  armorRuleEffects,
   parseAndRollFormula,
   formatCharacterSummary,
   effectiveMaxHp,
@@ -213,15 +226,33 @@ export default function SheetPage() {
 
   const nextLevelXp = useMemo(() => nextLevelXpFor(char?.level), [char?.level]);
 
-  const hitDieMatchAll = [...(char?.hitDice || '').matchAll(/(\d+)d(\d+)/g)];
-
-  const totalHitDice = hitDieMatchAll.reduce(
-    (sum, match) => sum + Number(match[1]),
-    0,
+  const hitDieMatchAll = useMemo(() => [...(char?.hitDice || '').matchAll(/(\d+)d(\d+)/g)], [char?.hitDice]);
+  const dieOptions = useMemo(
+    () => [...new Set(hitDieMatchAll.map((m) => Number(m[2])))].sort((a, b) => b - a),
+    [hitDieMatchAll],
   );
-  const dieOptions = [...new Set(hitDieMatchAll.map((m) => Number(m[2])))].sort((a, b) => b - a);
   const firstDieSides = dieOptions.length ? dieOptions[0] : 8;
   const hitDieSides = Number((char?.hitDice || '').match(/d(\d+)/)?.[1] || firstDieSides);
+  const spentDiceByType = useMemo(
+    () => hitDiceSpentByType(char),
+    [char],
+  );
+  const remainingDiceByType = useMemo(
+    () => Object.fromEntries(
+      Object.entries(hitDiceCounts(char?.hitDice)).map(([sides, count]) => [
+        sides,
+        count - (spentDiceByType[sides] || 0),
+      ]),
+    ),
+    [char?.hitDice, spentDiceByType],
+  );
+  const availableDieSides = useMemo(
+    () => dieOptions.filter((sides) => remainingDiceByType[sides] > 0),
+    [dieOptions, remainingDiceByType],
+  );
+  const effectiveMax = effectiveMaxHp(char);
+  const displayedCurrentHp = Math.min(char.hp.current, effectiveMax);
+  const armorEffects = armorRuleEffects(char);
 
   const [chosenDieSides, setChosenDieSides] = useState(firstDieSides);
 
@@ -230,6 +261,12 @@ export default function SheetPage() {
   useEffect(() => {
     setChosenDieSides(firstDieSides);
   }, [firstDieSides]);
+
+  useEffect(() => {
+    if (availableDieSides.length && !availableDieSides.includes(chosenDieSides)) {
+      setChosenDieSides(availableDieSides[0]);
+    }
+  }, [availableDieSides, chosenDieSides]);
 
   useEffect(() => {
     if (!modalOpen) return undefined;
@@ -302,7 +339,7 @@ export default function SheetPage() {
   };
 
   const rollDamage = (name, formula, critical = false) => {
-    const res = rollDamageFormula(formula, critical);
+    const res = rollDamageFormula(formula, critical) || parseAndRollFormula(formula, critical);
     if (!res) return;
     const tag = critical ? ' (CRÍTICO)' : '';
     const modifier = Number(formula.match(/[+-]\d+$/)?.[0] || 0);
@@ -321,37 +358,45 @@ export default function SheetPage() {
     toast(`Daño ${name}${tag}: ${res.total} (${res.diceExpr})`, critical ? 'heal' : 'gold');
   };
 
-  const rollCheck = (label, bonus, checkKind = 'ability', critDmgFormula = null) => {
-    const ex = char.exhaustion || 0;
-    const conds = char.conditions || [];
-    const condDis =
-      ((conds.includes('Envenenado') || conds.includes('Asustado')) &&
-        (checkKind === 'ability' || checkKind === 'attack')) ||
-      (ex >= 1 && checkKind === 'ability') ||
-      (ex >= 3 && (checkKind === 'attack' || checkKind === 'save'));
-    const effectiveMode =
-      rollMode === 'adv' && condDis ? 'normal' : condDis ? 'dis' : rollMode;
+  const rollCheck = (label, bonus, checkKind = 'ability', critDmgFormula = null, ability = null, skillKey = null) => {
+    const { mode: effectiveMode, autoFail, cannotAct } = effectiveRollMode(
+      char,
+      checkKind,
+      rollMode,
+      ability,
+      skillKey,
+    );
+    if (cannotAct) {
+      toast(`${label}: no puedes realizar acciones mientras estés incapacitado`, 'danger');
+      return;
+    }
     const r1 = rand(20);
     const r2 = effectiveMode === 'normal' ? r1 : rand(20);
     const d20 = effectiveMode === 'adv' ? Math.max(r1, r2) : effectiveMode === 'dis' ? Math.min(r1, r2) : r1;
     const total = d20 + bonus;
-    const modeTag = effectiveMode === 'adv' ? ' [Ventaja]' : effectiveMode === 'dis' ? ' [Desventaja]' : '';
+    const isAttackCritical = checkKind === 'attack' && d20 === 20;
+    const isAttackFumble = checkKind === 'attack' && d20 === 1;
+    const modeTag = `${effectiveMode === 'adv' ? ' [Ventaja]' : effectiveMode === 'dis' ? ' [Desventaja]' : ''}${autoFail ? ' [Fallo automático]' : ''}`;
     const rollDetail = effectiveMode === 'normal' ? `${d20}` : `${r1}/${r2}→${d20}`;
     setExplainedRoll({
       label: `${label}${modeTag}`,
       equation: `d20: ${rollDetail} ${signed(bonus)} = ${total}`,
-      outcome: d20 === 20
+      outcome: isAttackCritical
         ? '20 natural · crítico'
-        : d20 === 1
+        : isAttackFumble
           ? '1 natural · pifia'
+          : autoFail
+            ? 'Fallo automático por condición'
+            : checkKind !== 'attack' && (d20 === 20 || d20 === 1)
+              ? `${d20} natural · sin éxito o fallo automático`
           : effectiveMode === 'adv'
             ? 'Ventaja: se conserva el dado más alto'
             : effectiveMode === 'dis'
               ? 'Desventaja: se conserva el dado más bajo'
               : 'Tirada normal',
-      tone: d20 === 20 ? 'heal' : d20 === 1 ? 'danger' : 'gold',
+      tone: isAttackCritical ? 'heal' : isAttackFumble || autoFail ? 'danger' : 'gold',
     });
-    if (d20 === 20) {
+    if (isAttackCritical) {
       toast(
         `${label}${modeTag}: ¡CRÍTICO NATURAL! (${total})`,
         'heal',
@@ -359,13 +404,13 @@ export default function SheetPage() {
           ? { label: 'Daño Crítico', onClick: () => rollDamage(label, critDmgFormula, true) }
           : null,
       );
-    } else if (d20 === 1) {
+    } else if (isAttackFumble) {
       toast(`${label}${modeTag}: ¡PIFIA! (${total})`, 'danger');
     } else {
-      toast(`${label}${modeTag}: ${total} (d20: ${rollDetail}${signed(bonus)})`, 'gold');
+      toast(`${label}${modeTag}: ${total} (d20: ${rollDetail}${signed(bonus)})${autoFail ? ' · fallo automático' : ''}`, autoFail ? 'danger' : 'gold');
     }
     addLog({
-      kind: d20 === 20 ? 'crit' : d20 === 1 ? 'fumble' : 'normal',
+      kind: isAttackCritical ? 'crit' : isAttackFumble ? 'fumble' : 'normal',
       label: `${label}${modeTag}`,
       total,
       detail: `${rollDetail}${signed(bonus)}`,
@@ -378,23 +423,31 @@ export default function SheetPage() {
     const bonus = guidedRoll.kind === 'skill'
       ? skillTotal(char, skill)
       : saveTotal(char, guidedRoll.ability);
+    const checkKind = guidedRoll.kind === 'skill' ? 'ability' : 'save';
+    const { mode, autoFail } = effectiveRollMode(
+      char,
+      checkKind,
+      guidedRoll.mode,
+      guidedRoll.kind === 'save' ? guidedRoll.ability : skill.attr,
+      guidedRoll.kind === 'skill' ? skill.key : null,
+    );
     const first = rand(20);
-    const second = guidedRoll.mode === 'normal' ? null : rand(20);
+    const second = mode === 'normal' ? null : rand(20);
     const natural = second === null
       ? first
-      : guidedRoll.mode === 'adv'
+      : mode === 'adv'
         ? Math.max(first, second)
         : Math.min(first, second);
     const total = natural + bonus;
     const dc = Math.max(1, Number(guidedRoll.dc) || 10);
-    const success = total >= dc;
+    const success = !autoFail && total >= dc;
     const label = guidedRoll.kind === 'skill' ? skill.name : `Salvación ${guidedRoll.ability.toUpperCase()}`;
     const dice = second === null ? `${natural}` : `${first}/${second} → ${natural}`;
-    setGuidedRollResult({ label, dice, bonus, total, dc, success });
+    setGuidedRollResult({ label, dice, bonus, total, dc, success, autoFail, mode });
     setExplainedRoll({
       label,
       equation: `d20: ${dice} ${signed(bonus)} = ${total}`,
-      outcome: `${success ? 'Éxito' : 'Fallo'} contra CD ${dc}`,
+      outcome: `${success ? 'Éxito' : autoFail ? 'Fallo automático por condición' : 'Fallo'} contra CD ${dc}`,
       tone: success ? 'heal' : 'gold',
     });
     addLog({
@@ -403,7 +456,7 @@ export default function SheetPage() {
       total,
       detail: `${dice}${signed(bonus)}`,
     });
-    toast(`${label}: ${total} vs CD ${dc} · ${success ? 'Éxito' : 'Fallo'}`, success ? 'heal' : 'gold');
+    toast(`${label}: ${total} vs CD ${dc} · ${success ? 'Éxito' : 'Fallo'}${autoFail ? ' automático' : ''}`, success ? 'heal' : 'danger');
   };
 
   const rollDie = (sides) => {
@@ -430,29 +483,33 @@ export default function SheetPage() {
     const raw = Math.max(0, Number(delta) || 0);
     const amount = Math.max(0, Math.floor(raw * mult));
     if (!amount) return;
-    const previousHp = char.hp.current;
+    if (char.dead && mode !== 'damage') {
+      toast('Un personaje muerto no recupera PG sin un efecto de resurrección', 'danger');
+      return;
+    }
+    const previousHp = displayedCurrentHp;
     const previousConcentration = char.concentration;
-    const nextHp = mode === 'damage' ? Math.max(0, previousHp - amount) : null;
+    const damageResult = mode === 'damage' ? applyCharacterDamage(char, amount) : null;
     const undoHpChange = {
       label: 'Deshacer',
       onClick: () =>
         update((c) => ({
           ...c,
-          hp: { ...c.hp, current: previousHp },
-          ...(mode === 'damage' && nextHp === 0
-            ? { concentration: previousConcentration }
+          hp: { ...c.hp, current: previousHp, ...(mode === 'damage' ? { temp: char.hp.temp || 0 } : {}) },
+          ...(mode === 'damage'
+            ? {
+                concentration: previousConcentration,
+                deathSaves: char.deathSaves,
+                dead: char.dead || false,
+              }
             : {}),
         })),
     };
     if (mode === 'damage') {
       const concSpell = char.concentration;
-      update((c) => ({
-        ...c,
-        hp: { ...c.hp, current: Math.max(0, c.hp.current - amount) },
-        concentration: nextHp === 0 ? '' : c.concentration,
-      }));
+      update(() => damageResult.character);
       triggerFlash('damage');
-      if (concSpell && nextHp === 0) {
+      if (concSpell && damageResult.current === 0) {
         toast(`-${amount} PG · Concentración perdida en ${concSpell} (0 PG)`, 'danger', undoHpChange);
       } else if (concSpell) {
         const dc = Math.max(10, Math.floor(amount / 2));
@@ -465,14 +522,19 @@ export default function SheetPage() {
               const hasWarCaster = (char.traits || []).some((t) =>
                 t.name.includes('Conjurador de Guerra'),
               );
-              const d20 = hasWarCaster ? Math.max(rand(20), rand(20)) : rand(20);
-              const total = d20 + conSaveBonus;
+              const { mode } = effectiveRollMode(char, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
+              const first = rand(20);
+              const second = mode === 'normal' ? null : rand(20);
+              const finalDie = second === null
+                ? first
+                : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
+              const total = finalDie + conSaveBonus;
               const ok = total >= dc;
               addLog({
-                kind: d20 === 20 ? 'crit' : d20 === 1 ? 'fumble' : 'normal',
+                kind: 'normal',
                 label: `Concentración (${concSpell})${hasWarCaster ? ' [Ventaja]' : ''}`,
                 total,
-                detail: `${d20}${signed(conSaveBonus)} vs CD ${dc}`,
+                detail: `${finalDie}${signed(conSaveBonus)} vs CD ${dc}`,
               });
               if (!ok) {
                 update((c) => ({ ...c, concentration: '' }));
@@ -494,10 +556,38 @@ export default function SheetPage() {
       update((c) => ({
         ...c,
         hp: { ...c.hp, current: Math.min(maxCap, c.hp.current + amount) },
+        deathSaves: c.hp.current === 0 ? { ok: 0, fail: 0, stable: false, dead: false } : c.deathSaves,
+        dead: c.hp.current === 0 ? false : c.dead,
       }));
       triggerFlash('heal');
       toast(`+${amount} PG curados`, 'heal', undoHpChange);
     }
+  };
+
+  const rollDeathSave = () => {
+    const natural = rand(20);
+    const result = resolveDeathSave(char, natural);
+    if (result.result === 'ignored') {
+      toast('No se tira: el personaje ya está estable o muerto', 'gold');
+      return;
+    }
+    update(() => result.character);
+    addLog({
+      kind: result.result === 'dead' ? 'fumble' : result.result === 'revived' ? 'crit' : 'normal',
+      label: 'Salvación contra muerte',
+      total: natural,
+      detail: `d20: ${natural} · ${result.result}`,
+    });
+    const messages = {
+      revived: '20 natural: recuperas 1 PG y vuelves en ti',
+      'critical-failure': `1 natural: dos fallos (${result.character.deathSaves.fail}/3)`,
+      failure: `Fallo (${result.character.deathSaves.fail}/3)`,
+      success: `Éxito (${result.character.deathSaves.ok}/3)`,
+      stable: 'Tres éxitos: quedas estable a 0 PG',
+      dead: 'Tres fallos: el personaje ha muerto',
+    };
+    const tone = ['dead', 'critical-failure', 'failure'].includes(result.result) ? 'danger' : 'heal';
+    toast(messages[result.result], tone);
   };
 
   const performRest = (type) => {
@@ -522,17 +612,29 @@ export default function SheetPage() {
   const toggleCondition = (condition) =>
     update((c) => {
       const current = Array.isArray(c.conditions) ? c.conditions : [];
-      const next = current.includes(condition)
+      const removing = current.includes(condition);
+      const next = removing
         ? current.filter((item) => item !== condition)
         : [...current, condition];
-      return { ...c, conditions: next };
+      const losesConcentration = !removing &&
+        ['Incapacitado', 'Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente'].includes(condition);
+      return {
+        ...c,
+        conditions: losesConcentration ? next.filter((item) => item !== 'Concentración') : next,
+        ...(losesConcentration ? { concentration: '' } : {}),
+      };
     });
 
   const toggleSlot = (level, idx) =>
     update((c) => {
-      const arr = [...(c.slots?.[level] || [])];
+      if (level === 'pact') {
+        const arr = [...characterPactSlots(c)];
+        arr[idx] = !arr[idx];
+        return { ...c, slots: characterSpellSlots(c), pactSlots: arr };
+      }
+      const arr = [...(characterSpellSlots(c)[level] || [])];
       arr[idx] = !arr[idx];
-      return { ...c, slots: { ...c.slots, [level]: arr } };
+      return { ...c, slots: { ...characterSpellSlots(c), [level]: arr } };
     });
 
   const openAttackModal = (index = null) => {
@@ -714,19 +816,33 @@ export default function SheetPage() {
     }));
 
   const spendHitDie = () => {
-    if ((char.hitDiceSpent || 0) >= totalHitDice) {
-      toast('No quedan dados de golpe: descansa para recuperarlos', 'danger');
+    if (char.dead) {
+      toast('Un personaje muerto no puede gastar dados de golpe', 'danger');
       return;
     }
-    const roll = rand(chosenDieSides);
+    const sides = Number(chosenDieSides);
+    if (!(remainingDiceByType[sides] > 0)) {
+      toast(`No quedan dados de golpe d${sides}: descansa para recuperarlos`, 'danger');
+      return;
+    }
+    const roll = rand(sides);
     const heal = Math.max(1, roll + mod(char.stats.con));
     update((c) => ({
       ...c,
-      hp: { ...c.hp, current: Math.min(c.hp.max, c.hp.current + heal) },
-      hitDiceSpent: (c.hitDiceSpent || 0) + 1,
+      hp: { ...c.hp, current: Math.min(effectiveMaxHp(c), c.hp.current + heal) },
+      deathSaves: c.hp.current === 0 ? { ok: 0, fail: 0, stable: false, dead: false } : c.deathSaves,
+      dead: c.hp.current === 0 ? false : c.dead,
+      hitDiceSpentByType: {
+        ...hitDiceSpentByType(c),
+        [sides]: (hitDiceSpentByType(c)[sides] || 0) + 1,
+      },
+      hitDiceSpent: Object.values({
+        ...hitDiceSpentByType(c),
+        [sides]: (hitDiceSpentByType(c)[sides] || 0) + 1,
+      }).reduce((sum, count) => sum + count, 0),
     }));
     triggerFlash('heal');
-    toast(`Dado de golpe: +${heal} PG (d${chosenDieSides}: ${roll})`, 'heal');
+    toast(`Dado de golpe: +${heal} PG (d${sides}: ${roll})`, 'heal');
   };
 
   const currentExp = getCharExp(char);
@@ -746,7 +862,14 @@ export default function SheetPage() {
       );
 
   const nextLvl = char.level + 1;
-  const isAsiLevel = [4, 8, 12, 16, 19].includes(nextLvl);
+  const classNames = CLASSES.map((definition) => definition.name);
+  const currentClassLevels = parseClassLevels(char.classLine, classNames);
+  const selectedClassName = levelUpForm.multiclass
+    ? levelUpForm.multiClassName
+    : currentClassLevels[0]?.name || classNames.find((name) => char.classLine?.includes(name)) || classNames[0];
+  const selectedClassLevel = currentClassLevels.find((entry) => entry.name === selectedClassName)?.level || 0;
+  const nextClassLevel = selectedClassLevel + 1;
+  const isAsiLevel = asiLevelsForClass(selectedClassName).includes(nextClassLevel);
 
   const levelUp = () => {
     if (isMaxLevel) {
@@ -775,9 +898,8 @@ export default function SheetPage() {
 
   const confirmLevelUp = (e) => {
     e.preventDefault();
-    const multiDieMap = { Bárbaro: 12, Guerrero: 10, Paladín: 10, Explorador: 10, Mago: 6, Hechicero: 6 };
     const activeDieSides = levelUpForm.multiclass
-      ? multiDieMap[levelUpForm.multiClassName] || 8
+      ? CLASSES.find((definition) => definition.name === levelUpForm.multiClassName)?.die || 8
       : hitDieSides;
     const conMod = mod(char.stats.con);
     const dieResult =
@@ -808,21 +930,13 @@ export default function SheetPage() {
         updatedStats[levelUpForm.attr2] = Math.min(20, updatedStats[levelUpForm.attr2] + 1);
       }
       const targetLevel = c.level + 1;
-      let updatedClassLine = c.classLine || '';
-      if (levelUpForm.multiclass) {
-        const mcRegex = new RegExp(`(${levelUpForm.multiClassName}\\s+)(\\d+)`);
-        if (mcRegex.test(updatedClassLine)) {
-          updatedClassLine = updatedClassLine.replace(mcRegex, (m0, p1, n) => `${p1}${Number(n) + 1}`);
-        } else {
-          updatedClassLine = `${updatedClassLine} / ${levelUpForm.multiClassName} 1`;
-        }
-      } else if (
-        typeof updatedClassLine === 'string' &&
-        updatedClassLine.endsWith(` ${c.level}`) &&
-        !updatedClassLine.includes('/')
-      ) {
-        updatedClassLine = `${updatedClassLine.slice(0, -String(c.level).length)}${targetLevel}`;
-      }
+      const existingClassLevels = parseClassLevels(c.classLine, classNames);
+      const classToAdvance = levelUpForm.multiclass
+        ? levelUpForm.multiClassName
+        : existingClassLevels[0]?.name || selectedClassName;
+      const updatedClassLine = incrementClassLevel(c.classLine, classToAdvance, classNames);
+      const updatedClassLevels = parseClassLevels(updatedClassLine, classNames);
+      const slotProgression = classSpellSlots(updatedClassLevels, CLASSES);
       const nextTraits = chosenFeat
         ? [
             ...(c.traits || []),
@@ -839,13 +953,33 @@ export default function SheetPage() {
         ...c,
         level: targetLevel,
         stats: updatedStats,
-        hp: { ...c.hp, max: c.hp.max + gain, current: c.hp.current + gain },
+        hp: {
+          ...c.hp,
+          max: c.hp.max + gain,
+          current: Math.min(
+            effectiveMaxHp({ ...c, hp: { ...c.hp, max: c.hp.max + gain } }),
+            c.hp.current + gain,
+          ),
+        },
         hitDice: dice,
+        hitDiceSpentByType: {
+          ...hitDiceSpentByType(c),
+          [activeDieSides]: hitDiceSpentByType(c)[activeDieSides] || 0,
+        },
         classLine: updatedClassLine,
         traits: nextTraits,
         initBonus: chosenFeat?.id === 'alerta' ? (c.initBonus || 0) + 5 : c.initBonus,
-        slots: levelUpForm.multiclass ? c.slots : nextSlotsForLevel(c, targetLevel),
-        pactLevel: !levelUpForm.multiclass && c.pactLevel ? Math.min(5, Math.ceil(targetLevel / 2)) : c.pactLevel,
+        slots: updatedClassLevels.length && Object.keys(slotProgression.slots).length
+          ? mergeSlotUsage(slotProgression.slots, characterSpellSlots(c))
+          : updatedClassLevels.length && !slotProgression.pactLevel
+            ? characterSpellSlots(c)
+            : updatedClassLevels.length
+              ? {}
+          : nextSlotsForLevel(c, targetLevel),
+        pactSlots: slotProgression.pactSlots.length
+          ? mergeSlotUsage({ pact: slotProgression.pactSlots }, { pact: characterPactSlots(c) }).pact
+          : [],
+        pactLevel: slotProgression.pactLevel || 0,
         exp: getCharExp(c),
         levelHistory: [
           ...(c.levelHistory || []),
@@ -1005,13 +1139,18 @@ export default function SheetPage() {
   };
   const sheetSectionVisibility = (section) =>
     tab === section ? 'flex' : 'hidden';
-  const slotLevels = Object.keys(char.slots || {});
+  const spellSlots = characterSpellSlots(char);
+  const pactSlots = characterPactSlots(char);
+  const slotLevels = [
+    ...Object.keys(spellSlots),
+    ...(char.pactLevel && pactSlots.length ? ['pact'] : []),
+  ];
   const castingMod = mod(char.stats[char.casting || 'car']);
   const pactLevel = char.pactLevel;
-  const pactSlotKey = '3';
+  const pactSlotKey = 'pact';
 
   const tierLabel = (lvl) =>
-    pactLevel && lvl === pactSlotKey ? `Pacto (Nv. ${pactLevel})` : `Nivel ${lvl}`;
+    lvl === pactSlotKey ? `Pacto (Nv. ${pactLevel})` : `Nivel ${lvl}`;
 
   const renderSkillRows = (skills) =>
     skills.map((sk) => {
@@ -1039,7 +1178,7 @@ export default function SheetPage() {
             </span>
           </div>
           <button
-            onClick={() => rollCheck(sk.name, total)}
+            onClick={() => rollCheck(sk.name, total, 'ability', null, sk.attr, sk.key)}
             className={`roll-pill inline-flex items-center gap-xs px-sm py-0.5 rounded-full bg-surface-2 border text-label-sm font-semibold tabular-data shrink-0 ${
               value > 0
                 ? 'border-accent-gold/40 text-accent-gold'
@@ -1275,7 +1414,7 @@ export default function SheetPage() {
             </div>
             <div className="mt-md grid grid-cols-2 gap-xs sm:grid-cols-4">
               {[
-                ['Puntos de golpe', `${char.hp.current}/${char.hp.max}`],
+                ['Puntos de golpe', `${displayedCurrentHp}/${effectiveMax}`],
                 ['Clase de armadura', char.ac],
                 ['Iniciativa', signed(desMod)],
                 ['Velocidad', `${effectiveSpeedMeters(char)} m`],
@@ -1307,8 +1446,19 @@ export default function SheetPage() {
                   Agotamiento {char.exhaustion}/6
                 </span>
               )}
+              {armorEffects.nonProficient && (
+                <span className="rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm py-xs text-label-sm font-semibold text-semantic-warning">
+                  Armadura sin competencia: desventaja en FUE/DES y no puedes lanzar conjuros
+                </span>
+              )}
+              {armorEffects.speedPenalty > 0 && (
+                <span className="rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm py-xs text-label-sm font-semibold text-semantic-warning">
+                  Velocidad reducida por requisito de Fuerza
+                </span>
+              )}
               {!(char.conditions || []).some((condition) => condition !== 'Concentración') &&
-                !char.concentration && !(Number(char.exhaustion) > 0) && (
+                !char.concentration && !(Number(char.exhaustion) > 0) &&
+                !armorEffects.nonProficient && !armorEffects.speedPenalty && (
                   <span className="text-label-sm text-semantic-hp">Sin estados que vigilar</span>
                 )}
             </div>
@@ -1324,7 +1474,7 @@ export default function SheetPage() {
                       <button
                         key={key}
                         type="button"
-                        onClick={() => rollCheck(skill.name, total)}
+                        onClick={() => rollCheck(skill.name, total, 'ability', null, skill.attr, skill.key)}
                         className="inline-flex min-h-11 items-center justify-between gap-xs rounded bg-surface-2 px-sm text-label-sm text-text-primary hover:border hover:border-accent-gold/50"
                       >
                         <span>{skill.name}</span>
@@ -1538,7 +1688,7 @@ export default function SheetPage() {
                   <button
                     key={skill.key}
                     type="button"
-                    onClick={() => rollCheck(skill.name, total)}
+                    onClick={() => rollCheck(skill.name, total, 'ability', null, skill.attr, skill.key)}
                     aria-label={`Tirar ${skill.name}`}
                     className="min-h-11 inline-flex items-center justify-between gap-xs rounded bg-surface-2 border-subtle px-sm text-label-sm font-semibold text-text-primary hover:border-accent-gold/40"
                   >
@@ -1671,7 +1821,7 @@ export default function SheetPage() {
                     >
                       <span className="epic-heading text-label-sm text-text-secondary">{a.label}</span>
                       <button
-                        onClick={() => rollCheck(a.name, bonus)}
+                        onClick={() => rollCheck(a.name, bonus, 'ability', null, a.key)}
                         className={`roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-1 font-bold text-stat-lg tabular-data border ${
                           beneficial
                             ? 'border-accent-gold/40 text-accent-gold'
@@ -1725,7 +1875,7 @@ export default function SheetPage() {
                         </span>
                       </button>
                       <button
-                        onClick={() => rollCheck(`Salvación ${a.label}`, total)}
+                        onClick={() => rollCheck(`Salvación ${a.label}`, total, 'save', null, a.key)}
                         className={`roll-pill inline-flex items-center gap-xs px-xs py-0.5 rounded-full tabular-data shrink-0 ${
                           proficient ? 'text-accent-gold font-bold' : 'text-text-primary font-semibold'
                         }`}
@@ -1794,7 +1944,7 @@ export default function SheetPage() {
                 </button>
 
                 <button
-                  onClick={() => rollCheck('Iniciativa', desMod)}
+                  onClick={() => rollCheck('Iniciativa', desMod, 'ability', null, 'des')}
                   className="roll-pill bg-surface-1 border-subtle rounded-lg p-md flex flex-col items-center justify-center gap-xs"
                 >
                   <span className="epic-heading text-label-sm text-text-secondary">Iniciativa</span>
@@ -1871,20 +2021,20 @@ export default function SheetPage() {
                       <input
                         type="number"
                         aria-label="HP Actual"
-                        value={char.hp.current}
+                        value={displayedCurrentHp}
                         min="0"
-                        max={char.hp.max}
+                        max={effectiveMax}
                         onChange={(e) =>
                           setHpField(
                             'current',
-                            Math.max(0, Math.min(char.hp.max, parseInt(e.target.value, 10) || 0)),
+                            Math.max(0, Math.min(effectiveMax, parseInt(e.target.value, 10) || 0)),
                           )
                         }
                         className="inline-editable w-16 text-right font-stat text-stat-xl text-text-primary tabular-data p-xs"
                       />
                       <span className="text-stat-lg text-text-secondary tabular-data">/</span>
                       <span className="font-stat text-stat-lg text-text-secondary tabular-data">
-                        {char.hp.max}
+                        {effectiveMax}
                       </span>
                     </div>
                     <div className="flex flex-col items-center px-sm py-xs rounded bg-surface-2 border-subtle">
@@ -1907,8 +2057,8 @@ export default function SheetPage() {
                   className="w-full h-3.5 bg-surface-2 rounded-full overflow-hidden border-subtle"
                   role="progressbar"
                   aria-valuemin="0"
-                  aria-valuemax={char.hp.max}
-                  aria-valuenow={char.hp.current}
+                  aria-valuemax={effectiveMax}
+                  aria-valuenow={displayedCurrentHp}
                 >
                   <div
                     className={`hp-bar-fill h-full rounded-full ${hpBarClass(char)}`}
@@ -1918,8 +2068,21 @@ export default function SheetPage() {
 
                 {char.hp.current === 0 && (
                   <p className="text-label-sm text-semantic-danger bg-semantic-danger/10 border border-semantic-danger/40 rounded px-sm py-xs">
-                    <strong>0 PG (Inconsciente):</strong> Al inicio de tu turno tira 1d20 sin bonos.
-                    10+ es éxito (3 = estable), 9 o menos es fallo (3 = muerte). Un 20 te devuelve 1 PG.
+                    <strong>0 PG:</strong>{' '}
+                    {char.dead
+                      ? 'Personaje muerto.'
+                      : char.deathSaves?.stable
+                        ? 'Estable e inconsciente; no tires más salvaciones.'
+                        : `Éxitos ${char.deathSaves?.ok || 0}/3 · Fallos ${char.deathSaves?.fail || 0}/3.`}
+                    {!char.dead && !char.deathSaves?.stable && (
+                      <button
+                        type="button"
+                        onClick={rollDeathSave}
+                        className="ml-sm rounded bg-surface-2 px-sm py-xs text-label-sm text-text-primary hover:bg-surface-hover"
+                      >
+                        Tirar salvación contra muerte
+                      </button>
+                    )}
                   </p>
                 )}
 
@@ -1976,19 +2139,31 @@ export default function SheetPage() {
                         onChange={(e) => chooseDie(Number(e.target.value))}
                         className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover"
                       >
-                        {dieOptions.map((s) => (
+                        {dieOptions.filter((s) => remainingDiceByType[s] > 0).map((s) => (
                           <option key={s} value={s}>
-                            d{s}
+                            d{s} · {remainingDiceByType[s]} disponibles
                           </option>
                         ))}
                       </select>
-                    ) : (
+                    ) : null}
+                    {dieOptions.length <= 1 && (
                       <button
                         onClick={spendHitDie}
+                        disabled={!remainingDiceByType[hitDieSides]}
                         className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover"
                       >
                         <Icon name="casino" size={13} />
                         Gastar dado (d{hitDieSides})
+                      </button>
+                    )}
+                    {dieOptions.length > 1 && (
+                      <button
+                        onClick={spendHitDie}
+                        disabled={!remainingDiceByType[chosenDieSides]}
+                        className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover disabled:opacity-50"
+                      >
+                        <Icon name="casino" size={13} />
+                        Gastar dado (d{chosenDieSides})
                       </button>
                     )}
                   </div>
@@ -2155,7 +2330,7 @@ export default function SheetPage() {
                     CD Salvación: <strong className="text-text-primary">{8 + prof + castingMod}</strong>
                   </span>
                   <button
-                    onClick={() => rollCheck('Ataque de Conjuro', prof + castingMod)}
+                    onClick={() => rollCheck('Ataque de Conjuro', prof + castingMod, 'attack', null, char.casting || 'car')}
                     className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border border-semantic-magic/50 text-text-primary font-semibold tabular-data"
                   >
                     <span>Ataque {signed(prof + castingMod)}</span>
@@ -2182,9 +2357,9 @@ export default function SheetPage() {
               {slotLevels.length ? (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-md">
                   {slotLevels.map((lvl) => {
-                    const arr = char.slots[lvl];
+                    const arr = lvl === pactSlotKey ? pactSlots : spellSlots[lvl];
                     const available = arr.filter(Boolean).length;
-                    const isPactTier = pactLevel && lvl === pactSlotKey;
+                    const isPactTier = lvl === pactSlotKey;
                       return (
                         <div
                           key={lvl}
@@ -2205,7 +2380,7 @@ export default function SheetPage() {
                             <button
                               key={idx}
                               onClick={() => toggleSlot(lvl, idx)}
-                              aria-label={`Ranura nivel ${lvl} #${idx + 1}${filled ? '' : ' (gastada)'}`}
+                              aria-label={`Ranura ${isPactTier ? `de Pacto nivel ${pactLevel}` : `nivel ${lvl}`} #${idx + 1}${filled ? '' : ' (gastada)'}`}
                               className={`w-6 h-6 border flex items-center justify-center transition-all hover:scale-110 hover:border-accent-gold ${
                                 isPactTier ? 'rounded-full' : 'rounded'
                               } ${
@@ -2308,10 +2483,24 @@ export default function SheetPage() {
                         key={lvl}
                         type="button"
                         onClick={() =>
-                          update((c) => ({
-                            ...c,
-                            exhaustion: (c.exhaustion || 0) === lvl ? lvl - 1 : lvl,
-                          }))
+                          update((c) => {
+                            const nextExhaustion = (c.exhaustion || 0) === lvl ? lvl - 1 : lvl;
+                            const nextCharacter = { ...c, exhaustion: nextExhaustion };
+                            const nextMax = effectiveMaxHp(nextCharacter);
+                            if (nextExhaustion >= 6) {
+                              return {
+                                ...nextCharacter,
+                                hp: { ...c.hp, current: 0 },
+                                concentration: null,
+                                dead: true,
+                                deathSaves: { ok: 0, fail: 3, stable: false, dead: true },
+                              };
+                            }
+                            return {
+                              ...nextCharacter,
+                              hp: { ...c.hp, current: Math.min(c.hp.current, nextMax) },
+                            };
+                          })
                         }
                         aria-label={`Nivel de agotamiento ${lvl}`}
                         className={`w-4 h-4 rounded-sm border transition-colors ${
@@ -2921,6 +3110,8 @@ export default function SheetPage() {
         onConfirm={confirmLevelUp}
         char={char}
         nextLvl={nextLvl}
+        nextClassLevel={nextClassLevel}
+        className={selectedClassName}
         isAsiLevel={isAsiLevel}
         hitDieSides={hitDieSides}
         form={levelUpForm}

@@ -1,4 +1,4 @@
-import { SKILLS } from '../data/dndData';
+import { SKILLS } from '../data/skills';
 
 export const mod = (score) => Math.floor((score - 10) / 2);
 
@@ -15,6 +15,37 @@ export const xpForLevel = (level) => {
   const clamped = Math.max(1, Math.min(MAX_LEVEL, Number(level) || 1));
   return XP_TABLE[clamped - 1];
 };
+
+export const classSpellSlots = (classLevels, classDefinitions) => {
+  let effectiveCasterLevel = 0;
+  let pactLevel = 0;
+  for (const { name, level } of classLevels) {
+    const caster = classDefinitions.find((definition) => definition.name === name)?.caster;
+    if (caster === 'pact') pactLevel += level;
+    else if (caster === 'full') effectiveCasterLevel += level;
+    else if (caster === 'half') effectiveCasterLevel += Math.floor(level / 2);
+    else if (caster === 'third') effectiveCasterLevel += Math.floor(level / 3);
+  }
+  const pact = pactLevel ? buildClassSlots('pact', pactLevel) : { pactSlots: [], pactLevel: 0 };
+  return {
+    slots: multiclassCasterSlots({ full: effectiveCasterLevel }),
+    pactSlots: pact.pactSlots,
+    pactLevel: pact.pactLevel,
+  };
+};
+
+export const characterSpellSlots = (char) => {
+  const slots = char?.slots || {};
+  if (!char?.pactLevel || Array.isArray(char.pactSlots)) return slots;
+  return Object.fromEntries(Object.entries(slots).filter(([level]) => level !== '3'));
+};
+
+export const characterPactSlots = (char) =>
+  Array.isArray(char?.pactSlots)
+    ? char.pactSlots
+    : char?.pactLevel
+      ? char.slots?.[3] || []
+      : [];
 
 export const nextLevelXpFor = (level) => {
   const clamped = Math.max(1, Math.min(MAX_LEVEL, Number(level) || 1));
@@ -54,7 +85,10 @@ export const evaluateEncounter = (heroes, npcs) => {
     return { rawXp, adjustedXp: 0, difficulty: 'Trivial' };
   }
   const count = npcs.length;
-  const mult = count === 1 ? 1 : count === 2 ? 1.5 : count <= 6 ? 2 : count <= 10 ? 2.5 : count <= 14 ? 3 : 4;
+  const multipliers = [1, 1.5, 2, 2.5, 3, 4];
+  const multiplierIndex = count === 1 ? 0 : count === 2 ? 1 : count <= 6 ? 2 : count <= 10 ? 3 : count <= 14 ? 4 : 5;
+  const partyAdjustment = heroes.length <= 2 ? 1 : heroes.length >= 6 ? -1 : 0;
+  const mult = multipliers[Math.max(0, Math.min(multipliers.length - 1, multiplierIndex + partyAdjustment))];
   const adjustedXp = Math.round(rawXp * mult);
   const totals = heroes.reduce(
     (acc, h) => {
@@ -106,9 +140,10 @@ export const buildClassSlots = (casterType, lvl) => {
   if (casterType === 'pact') {
     const pactCount = level >= 17 ? 4 : level >= 11 ? 3 : level >= 2 ? 2 : 1;
     const pactLvl = Math.min(5, Math.ceil(level / 2));
-    return { slots: { 3: Array(pactCount).fill(true) }, pactLevel: pactLvl };
+    return { slots: {}, pactSlots: Array(pactCount).fill(true), pactLevel: pactLvl };
   }
-  const effectiveLvl = casterType === 'half' ? (level < 2 ? 0 : Math.ceil(level / 2)) : level;
+  if (casterType === 'half' && level < 2) return { slots: {} };
+  const effectiveLvl = casterType === 'half' ? Math.ceil(level / 2) : level;
   if (effectiveLvl === 0) return { slots: {} };
   const target = FULL_CASTER_SLOTS[effectiveLvl] || {};
   return {
@@ -159,6 +194,54 @@ export const rollDamageFormula = (formula, critical = false) => {
   };
 };
 
+export const parseClassLevels = (classLine, classNames = []) => {
+  const escapedNames = [...classNames]
+    .sort((a, b) => b.length - a.length)
+    .map((name) => [name, name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')]);
+  return String(classLine || '')
+    .split('/')
+    .flatMap((part) => {
+      for (const [name, escaped] of escapedNames) {
+        const match = part.match(new RegExp(`(?:^|[·\\s])${escaped}(?:\\s*\\([^)]*\\))?\\s+(\\d+)\\s*$`, 'i'));
+        if (match) return [{ name, level: Number(match[1]) }];
+      }
+      return [];
+    });
+};
+
+export const asiLevelsForClass = (className) => {
+  if (className === 'Guerrero') return [4, 6, 8, 12, 14, 16, 19];
+  if (className === 'Pícaro') return [4, 8, 10, 12, 16, 19];
+  return [4, 8, 12, 16, 19];
+};
+
+export const incrementClassLevel = (classLine, className, classNames = []) => {
+  const source = String(classLine || '');
+  if (!source.trim()) return classNames.includes(className) ? `${className} 1` : source;
+  const escaped = className.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`((?:^|[·\\s])${escaped}(?:\\s*\\([^)]*\\))?\\s+)(\\d+)(\\s*$)`);
+  const segments = source.split('/');
+  let updated = false;
+  const next = segments.map((segment) => {
+    if (updated || !pattern.test(segment)) return segment;
+    updated = true;
+    return segment.replace(pattern, (_, prefix, level, suffix) => `${prefix}${Number(level) + 1}${suffix}`);
+  });
+  if (!updated) {
+    if (!classNames.includes(className)) return source;
+    next.push(` ${className} 1`);
+  }
+  return next.join('/');
+};
+
+export const mergeSlotUsage = (nextSlots, previousSlots = {}) =>
+  Object.fromEntries(
+    Object.entries(nextSlots).map(([level, slots]) => {
+      const previous = previousSlots[level] || [];
+      return [level, slots.map((available, index) => available && previous[index] !== false)];
+    }),
+  );
+
 export const multiclassCasterSlots = ({ full = 0, half = 0, third = 0 } = {}) => {
   const effective = Math.min(
     20,
@@ -195,36 +278,39 @@ export const spendCoins = (coins, amount, unit = 'po') => {
   return { pc, pp, pe, po, ppt };
 };
 
-export const parseAndRollFormula = (raw) => {
+export const parseAndRollFormula = (raw, critical = false) => {
   const clean = String(raw || '').replace(/\s+/g, '');
   if (!clean) return null;
   const tokens = clean.match(/[+-]?(?:\d*d\d+|\d+)/gi);
   if (!tokens || tokens.join('') !== clean) return null;
   let total = 0;
   const parts = [];
+  const rolls = [];
   for (const token of tokens) {
     const sign = token.startsWith('-') ? -1 : 1;
     const body = token.replace(/^[+-]/, '');
     const diceMatch = body.match(/^(\d*)d(\d+)$/i);
     if (diceMatch) {
-      const count = Math.min(100, Math.max(1, parseInt(diceMatch[1] || '1', 10)));
+      const baseCount = Math.min(100, Math.max(1, parseInt(diceMatch[1] || '1', 10)));
+      const count = critical ? baseCount * 2 : baseCount;
       const sides = Math.min(1000, Math.max(2, parseInt(diceMatch[2], 10)));
-      const rolls = [];
+      const termRolls = [];
       let sum = 0;
       for (let i = 0; i < count; i += 1) {
         const r = Math.floor(Math.random() * sides) + 1;
-        rolls.push(r);
+        termRolls.push(r);
+        rolls.push(sign * r);
         sum += r;
       }
       total += sign * sum;
-      parts.push(`${sign < 0 ? '-' : parts.length ? '+' : ''}[${rolls.join('+')}]`);
+      parts.push(`${sign < 0 ? '-' : parts.length ? '+' : ''}[${termRolls.join('+')}]`);
     } else {
       const val = parseInt(body, 10);
       total += sign * val;
       parts.push(`${sign < 0 ? '-' : parts.length ? '+' : ''}${val}`);
     }
   }
-  return { total, detail: parts.join('') };
+  return { total, detail: parts.join(''), rolls };
 };
 
 export const formatCharacterSummary = (char) => {
@@ -237,7 +323,7 @@ export const formatCharacterSummary = (char) => {
     .join('\n');
   const lines = [
     `**${char.name}** — ${char.classLine} (Nivel ${char.level})`,
-    `CA: ${char.ac} | PG: ${char.hp.current}/${char.hp.max}${char.hp.temp ? ` (+${char.hp.temp} temp)` : ''} | Velocidad: ${char.speed.toLocaleString('es-ES')} m | Comp: +${profBonus(char.level)}`,
+    `CA: ${char.ac} | PG: ${effectiveCurrentHp(char)}/${effectiveMaxHp(char)}${char.hp.temp ? ` (+${char.hp.temp} temp)` : ''} | Velocidad: ${effectiveSpeed(char).toLocaleString('es-ES')} m | Comp: +${profBonus(char.level)}`,
     `Atributos: ${attrs}`,
   ];
   if (atks) lines.push(`Ataques:\n${atks}`);
@@ -271,6 +357,282 @@ export const passiveInsight = (char) => passiveSkill(char, 'perspicacia', 'sab')
 export const effectiveMaxHp = (char) => {
   const base = Math.max(1, Number(char?.hp?.max) || 1);
   return (char?.exhaustion || 0) >= 4 ? Math.max(1, Math.floor(base / 2)) : base;
+};
+
+export const effectiveCurrentHp = (char) =>
+  Math.min(Math.max(0, Number(char?.hp?.current) || 0), effectiveMaxHp(char));
+
+const ARMOR_RULES = [
+  { pattern: /cuero tachonado/, category: 'light', base: 12, dexCap: Infinity, stealthDisadvantage: false },
+  { pattern: /cuero/, category: 'light', base: 11, dexCap: Infinity, stealthDisadvantage: false },
+  { pattern: /acolchada/, category: 'light', base: 11, dexCap: Infinity, stealthDisadvantage: true },
+  { pattern: /camisa de malla/, category: 'medium', base: 13, dexCap: 2, stealthDisadvantage: false },
+  { pattern: /semiplacas|media armadura/, category: 'medium', base: 15, dexCap: 2, stealthDisadvantage: true },
+  { pattern: /coraza|peto/, category: 'medium', base: 14, dexCap: 2, stealthDisadvantage: false },
+  { pattern: /escamas|pieles/, category: 'medium', base: 14, dexCap: 2, stealthDisadvantage: true },
+  { pattern: /cota de malla|malla completa/, category: 'heavy', base: 16, dexCap: 0, strength: 10, stealthDisadvantage: true },
+  { pattern: /armadura laminada|laminas/, category: 'heavy', base: 17, dexCap: 0, strength: 15, stealthDisadvantage: true },
+  { pattern: /placas/, category: 'heavy', base: 18, dexCap: 0, strength: 15, stealthDisadvantage: true },
+  { pattern: /anillas|anillada/, category: 'heavy', base: 14, dexCap: 0, stealthDisadvantage: true },
+];
+
+const ARMOR_PROFICIENCIES = {
+  'bárbaro': ['light', 'medium', 'shield'],
+  'bardo': ['light'],
+  'clérigo': ['light', 'medium', 'shield'],
+  'druida': ['light', 'medium', 'shield'],
+  'guerrero': ['light', 'medium', 'heavy', 'shield'],
+  'monje': [],
+  'paladín': ['light', 'medium', 'heavy', 'shield'],
+  'explorador': ['light', 'medium', 'shield'],
+  'pícaro': ['light'],
+  'hechicero': [],
+  'brujo': ['light'],
+  'mago': [],
+};
+
+const MULTICLASS_ARMOR_PROFICIENCIES = {
+  'bárbaro': ['shield'],
+  'bardo': ['light'],
+  'clérigo': ['light', 'medium', 'shield'],
+  'druida': ['light', 'medium', 'shield'],
+  'guerrero': ['light', 'medium', 'shield'],
+  'monje': [],
+  'paladín': ['light', 'medium', 'shield'],
+  'explorador': ['light', 'medium', 'shield'],
+  'pícaro': ['light'],
+  'hechicero': [],
+  'brujo': ['light'],
+  'mago': [],
+};
+
+const equippedArmorItems = (char) =>
+  (char?.inventory || [])
+    .filter((item) => item.equipped)
+    .map((item) => {
+      const name = String(item.name || '').toLowerCase();
+      const shield = name.includes('escudo');
+      const armor = ARMOR_RULES.find((rule) => rule.pattern.test(name));
+      const magicBonus = Number(name.match(/\+([1-3])(?:\b|$)/)?.[1]) || 0;
+      return { item, name, shield, armor, magicBonus };
+    });
+
+export const armorRuleEffects = (char) => {
+  const equipped = equippedArmorItems(char);
+  const armor = equipped.find((entry) => entry.armor)?.armor || null;
+  const shield = equipped.some((entry) => entry.shield);
+  const classNames = Object.keys(ARMOR_PROFICIENCIES);
+  const classes = parseClassLevels(char?.classLine, classNames);
+  const proficiencies = new Set(
+    classes.flatMap((entry, index) =>
+      (index === 0
+        ? ARMOR_PROFICIENCIES[entry.name.toLowerCase()]
+        : MULTICLASS_ARMOR_PROFICIENCIES[entry.name.toLowerCase()]) || [],
+    ),
+  );
+  const knownClass = classes.length > 0;
+  const nonProficient =
+    Boolean(knownClass && armor && !proficiencies.has(armor.category)) ||
+    Boolean(knownClass && shield && !proficiencies.has('shield'));
+  return {
+    nonProficient,
+    stealthDisadvantage: Boolean(armor?.stealthDisadvantage),
+    speedPenalty: armor?.strength && Number(char?.stats?.fue || 10) < armor.strength ? 3 : 0,
+  };
+};
+
+export const effectiveRollMode = (char, kind, requested = 'normal', ability = null, skillKey = null) => {
+  const conditions = Array.isArray(char?.conditions) ? char.conditions : [];
+  const armorEffects = armorRuleEffects(char);
+  let advantage = requested === 'adv';
+  let disadvantage = requested === 'dis';
+  const cannotAct =
+    kind === 'attack' &&
+    (Number(char?.hp?.current) <= 0 ||
+      ['Incapacitado', 'Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente'].some((condition) =>
+        conditions.includes(condition),
+      ));
+  const autoFail =
+    kind === 'save' &&
+    ['fue', 'des'].includes(ability) &&
+    ['Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente'].some((condition) =>
+      conditions.includes(condition),
+    );
+
+  if ((kind === 'ability' || kind === 'attack') &&
+      ['Envenenado', 'Asustado'].some((condition) => conditions.includes(condition))) {
+    disadvantage = true;
+  }
+  if (kind === 'ability' && Number(char?.exhaustion) >= 1) disadvantage = true;
+  if ((kind === 'attack' || kind === 'save') && Number(char?.exhaustion) >= 3) disadvantage = true;
+  if (kind === 'attack' &&
+      ['Cegado', 'Restringido', 'Derribado'].some((condition) => conditions.includes(condition))) {
+    disadvantage = true;
+  }
+  if (kind === 'attack' && conditions.includes('Invisible')) advantage = true;
+  if (kind === 'save' && ability === 'des' && conditions.includes('Restringido')) {
+    disadvantage = true;
+  }
+  if (armorEffects.nonProficient &&
+      ((kind === 'ability' || kind === 'save') && ['fue', 'des'].includes(ability) ||
+        kind === 'attack' && (!ability || ['fue', 'des'].includes(ability)))) {
+    disadvantage = true;
+  }
+  if (armorEffects.stealthDisadvantage && kind === 'ability' && skillKey === 'sigilo') {
+    disadvantage = true;
+  }
+
+  return {
+    mode: advantage === disadvantage ? 'normal' : advantage ? 'adv' : 'dis',
+    autoFail,
+    cannotAct,
+  };
+};
+
+export const applyCharacterDamage = (char, rawDamage, critical = false) => {
+  const damage = Math.max(0, Math.floor(Number(rawDamage) || 0));
+  const hp = char?.hp || { current: 0, max: 1, temp: 0 };
+  const temp = Math.max(0, Number(hp.temp) || 0);
+  const maxHp = effectiveMaxHp(char);
+  const currentBefore = Math.min(Math.max(0, Number(hp.current) || 0), maxHp);
+  const absorbed = Math.min(temp, damage);
+  const hpDamage = damage - absorbed;
+  const current = Math.max(0, currentBefore - hpDamage);
+  const overflow = Math.max(0, hpDamage - currentBefore);
+  const deathSaves = {
+    ok: Math.max(0, Number(char.deathSaves?.ok) || 0),
+    fail: Math.max(0, Number(char.deathSaves?.fail) || 0),
+    ...(char.deathSaves || {}),
+  };
+  deathSaves.ok = Math.max(0, Number(deathSaves.ok) || 0);
+  deathSaves.fail = Math.max(0, Number(deathSaves.fail) || 0);
+  let dead = Boolean(char.dead || deathSaves.dead);
+
+  if (currentBefore <= 0 && damage > 0 && !dead) {
+    deathSaves.ok = 0;
+    deathSaves.fail = Math.min(3, deathSaves.fail + (critical ? 2 : 1));
+    deathSaves.stable = false;
+    dead = deathSaves.fail >= 3 || damage >= maxHp;
+  } else if (currentBefore > 0 && current === 0) {
+    deathSaves.ok = 0;
+    deathSaves.fail = 0;
+    deathSaves.stable = false;
+    dead = overflow >= maxHp;
+  }
+  if (dead) deathSaves.dead = true;
+
+  return {
+    character: {
+      ...char,
+      hp: { ...hp, current, temp: temp - absorbed },
+      concentration: current === 0 ? '' : char.concentration,
+      deathSaves,
+      dead,
+    },
+    damage,
+    absorbed,
+    hpDamage,
+    current,
+    dead,
+  };
+};
+
+export const resolveDeathSave = (char, d20) => {
+  if (Number(char?.hp?.current) > 0 || char?.dead || char?.deathSaves?.dead || char?.deathSaves?.stable) {
+    return { character: char, result: 'ignored' };
+  }
+  const roll = Math.max(1, Math.min(20, Math.floor(Number(d20) || 1)));
+  const deathSaves = {
+    ok: Math.max(0, Number(char.deathSaves?.ok) || 0),
+    fail: Math.max(0, Number(char.deathSaves?.fail) || 0),
+    ...(char.deathSaves || {}),
+    stable: false,
+  };
+  deathSaves.ok = Math.max(0, Number(deathSaves.ok) || 0);
+  deathSaves.fail = Math.max(0, Number(deathSaves.fail) || 0);
+  let current = Number(char.hp.current) || 0;
+  let dead = Boolean(char.dead || deathSaves.dead);
+  let result;
+  if (roll === 20) {
+    current = 1;
+    deathSaves.ok = 0;
+    deathSaves.fail = 0;
+    result = 'revived';
+  } else if (roll === 1) {
+    deathSaves.fail = Math.min(3, deathSaves.fail + 2);
+    result = 'critical-failure';
+  } else if (roll >= 10) {
+    deathSaves.ok = Math.min(3, deathSaves.ok + 1);
+    result = 'success';
+  } else {
+    deathSaves.fail = Math.min(3, deathSaves.fail + 1);
+    result = 'failure';
+  }
+  if (deathSaves.fail >= 3) {
+    dead = true;
+    deathSaves.dead = true;
+    result = 'dead';
+  } else if (deathSaves.ok >= 3) {
+    deathSaves.stable = true;
+    result = 'stable';
+  }
+  if (current > 0) {
+    deathSaves.ok = 0;
+    deathSaves.fail = 0;
+    deathSaves.stable = false;
+    deathSaves.dead = false;
+    dead = false;
+  }
+  return {
+    character: { ...char, hp: { ...char.hp, current }, deathSaves, dead },
+    result,
+    roll,
+  };
+};
+
+export const hitDiceCounts = (formula) =>
+  [...String(formula || '').matchAll(/(\d+)d(\d+)/gi)].reduce((counts, match) => {
+    counts[match[2]] = (counts[match[2]] || 0) + Number(match[1]);
+    return counts;
+  }, {});
+
+export const hitDiceSpentByType = (char) => {
+  const counts = hitDiceCounts(char?.hitDice);
+  const available = { ...counts };
+  const stored = char?.hitDiceSpentByType;
+  if (stored && typeof stored === 'object') {
+    return Object.fromEntries(
+      Object.entries(counts).map(([sides, count]) => [
+        sides,
+        Math.min(count, Math.max(0, Number(stored[sides]) || 0)),
+      ]),
+    );
+  }
+  let untypedSpent = Math.max(0, Number(char?.hitDiceSpent) || 0);
+  for (const sides of Object.keys(available).sort((a, b) => Number(b) - Number(a))) {
+    const spent = Math.min(available[sides], untypedSpent);
+    available[sides] = spent;
+    untypedSpent -= spent;
+  }
+  return available;
+};
+
+const spentHitDiceTotal = (spent) =>
+  Object.values(spent).reduce((sum, count) => sum + count, 0);
+
+const recoverHitDice = (char) => {
+  const counts = hitDiceCounts(char?.hitDice);
+  const spent = hitDiceSpentByType(char);
+  let toRecover = Math.min(
+    spentHitDiceTotal(spent),
+    Math.max(1, Math.floor(Object.values(counts).reduce((sum, count) => sum + count, 0) / 2)),
+  );
+  for (const sides of Object.keys(spent).sort((a, b) => Number(b) - Number(a))) {
+    const recovered = Math.min(spent[sides], toRecover);
+    spent[sides] -= recovered;
+    toRecover -= recovered;
+  }
+  return { hitDiceSpentByType: spent, hitDiceSpent: spentHitDiceTotal(spent) };
 };
 
 const legacySpeedToMeters = (speed) => Math.round((Number(speed) || 0) * 0.3 * 10) / 10;
@@ -367,39 +729,41 @@ export const toMetricCharacter = (char) => {
 export const effectiveSpeed = (char) => {
   const ex = char?.exhaustion || 0;
   if (ex >= 5) return 0;
-  const base = Number(char?.speed) || 9;
+  if (['Agarrado', 'Restringido', 'Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente']
+    .some((condition) => char?.conditions?.includes(condition))) return 0;
+  const base = Math.max(0, (Number(char?.speed) || 9) - armorRuleEffects(char).speedPenalty);
   return ex >= 2 ? base / 2 : base;
 };
 
 export const effectiveSpeedMeters = (char) => effectiveSpeed(char);
 
 export const computeArmorAc = (char) => {
-  const equipped = (char?.inventory || []).filter((item) => item.equipped);
+  const equipped = equippedArmorItems(char);
   const dex = mod(char?.stats?.des ?? 10);
   let baseAc = null;
-  let hasShield = false;
-  for (const item of equipped) {
-    const n = (item.name || '').toLowerCase();
-    if (n.includes('escudo')) {
-      hasShield = true;
-    } else if (n.includes('placas')) {
-      baseAc = Math.max(baseAc ?? 0, 18);
-    } else if (n.includes('cota de malla') || n.includes('anillas')) {
-      baseAc = Math.max(baseAc ?? 0, 16);
-    } else if (n.includes('coraza') || n.includes('escamas') || n.includes('semiplacas')) {
-      baseAc = Math.max(baseAc ?? 0, (n.includes('semiplacas') ? 15 : 14) + Math.min(2, dex));
-    } else if (n.includes('cuero tachonado')) {
-      baseAc = Math.max(baseAc ?? 0, 12 + dex);
-    } else if (n.includes('cuero') || n.includes('acolchada')) {
-      baseAc = Math.max(baseAc ?? 0, 11 + dex);
+  let shieldBonus = 0;
+  for (const entry of equipped) {
+    if (entry.shield) shieldBonus = Math.max(shieldBonus, 2 + entry.magicBonus);
+    if (entry.armor) {
+      const dexBonus = entry.armor.dexCap === 0 ? 0 : Math.min(entry.armor.dexCap, dex);
+      const armorAc = entry.armor.base + dexBonus + entry.magicBonus;
+      baseAc = Math.max(baseAc ?? 0, armorAc);
     }
   }
-  if (baseAc === null && !hasShield) return null;
-  return (baseAc ?? 10 + dex) + (hasShield ? 2 : 0);
+  const classLine = String(char?.classLine || '').toLowerCase();
+  const isBarbarian = classLine.includes('bárbaro');
+  const isMonk = classLine.includes('monje');
+  if (baseAc === null && !shieldBonus && !isBarbarian && !isMonk) return null;
+  const unarmoredBase = isBarbarian
+    ? 10 + dex + mod(char?.stats?.con ?? 10)
+    : isMonk && !shieldBonus
+      ? 10 + dex + mod(char?.stats?.sab ?? 10)
+      : 10 + dex;
+  return (baseAc ?? unarmoredBase) + shieldBonus;
 };
 
 export const hpPct = (char) =>
-  Math.max(0, Math.min(100, Math.round((char.hp.current / Math.max(1, char.hp.max)) * 100)));
+  Math.max(0, Math.min(100, Math.round((effectiveCurrentHp(char) / effectiveMaxHp(char)) * 100)));
 
 export const hpTone = (char) => {
   const pct = hpPct(char);
@@ -465,12 +829,13 @@ export const jumpDistances = (char) => {
 };
 
 export const applyRest = (char, type) => {
+  const ordinarySlots = characterSpellSlots(char);
+  const pactSlots = characterPactSlots(char);
   if (type === 'short') {
     return {
       ...char,
-      slots: char.pactLevel
-        ? { ...char.slots, 3: (char.slots?.[3] || []).map(() => true) }
-        : char.slots,
+      pactSlots: char.pactLevel ? pactSlots.map(() => true) : char.pactSlots,
+      slots: ordinarySlots,
       traits: (char.traits || []).map((t) =>
         t.maxUses && t.resetOn === 'short' ? { ...t, uses: t.maxUses } : t,
       ),
@@ -484,11 +849,15 @@ export const applyRest = (char, type) => {
   return {
     ...char,
     exhaustion: nextEx,
-    hp: { ...char.hp, current: nextMax },
+    hp: { ...char.hp, current: char.dead ? char.hp.current : nextMax, temp: 0 },
     concentration: null,
-    hitDiceSpent: Math.floor((char.hitDiceSpent || 0) / 2),
+    ...recoverHitDice(char),
+    deathSaves: !char.dead && char.hp.current === 0
+      ? { ok: 0, fail: 0, stable: false, dead: false }
+      : char.deathSaves,
+    pactSlots: char.pactLevel ? pactSlots.map(() => true) : char.pactSlots,
     slots: Object.fromEntries(
-      Object.entries(char.slots || {}).map(([lvl, arr]) => [lvl, arr.map(() => true)]),
+      Object.entries(ordinarySlots).map(([lvl, arr]) => [lvl, arr.map(() => true)]),
     ),
     traits: (char.traits || []).map((t) =>
       t.maxUses ? { ...t, uses: t.maxUses } : t,

@@ -321,7 +321,7 @@ export default function BuilderPage() {
       skills[k] = Math.max(1, skills[k] || 0);
     });
 
-    const { slots, pactLevel } = buildSlots(cls, level);
+    const { slots, pactSlots, pactLevel } = buildSlots(cls, level);
 
     const equipment = (EQUIPMENT[cls.name] || EQUIPMENT.default).filter((e) => e.weight > 0);
 
@@ -352,6 +352,7 @@ export default function BuilderPage() {
       exp: xpForLevel(level),
       attacks: cls.attacks.map((a) => ({ ...a })),
       slots,
+      pactSlots,
       casting: cls.casting,
       pactLevel,
       coins: { pc: 0, pp: 0, pe: 0, po: 150, ppt: 0 },

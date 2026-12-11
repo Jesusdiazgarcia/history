@@ -18,10 +18,15 @@ import {
   rollDamageFormula,
   saveTotal,
   skillTotal,
+  effectiveRollMode,
+  applyCharacterDamage,
+  resolveDeathSave,
+  effectiveCurrentHp,
+  effectiveMaxHp,
 } from '../utils/character';
 import { decrementActorEffects } from '../utils/dmTools';
 import { createLiveTableSnapshot } from '../utils/sessionBoard';
-import { resolveAttackRoll } from '../utils/combatRules';
+import { isCriticalHit, resolveAttackRoll } from '../utils/combatRules';
 
 const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
 const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
@@ -210,7 +215,7 @@ export default function CombatPage() {
     dc: 15,
     targetId: '',
     attackIndex: 0,
-    damage: '1d8',
+    damage: '',
   });
   const [quickCheckResult, setQuickCheckResult] = useState(null);
   const [favoriteChecksByCampaign, setFavoriteChecksByCampaign] = useState(() => ({
@@ -486,7 +491,7 @@ export default function CombatPage() {
     : [];
 
   const recordUndo = (label) => {
-    const snapshot = JSON.parse(JSON.stringify({ encounter, characters }));
+    const snapshot = { encounter, characters };
     undoStackRef.current = [...undoStackRef.current.slice(-19), { ...snapshot, label }];
     setUndoCount(undoStackRef.current.length);
   };
@@ -702,7 +707,10 @@ export default function CombatPage() {
     if (shouldRecord) recordUndo(`estado ${condition}`);
     const current = target.conditions || [];
     const has = current.includes(condition);
-    const nextConds = has ? current.filter((c) => c !== condition) : [...current, condition];
+    let nextConds = has ? current.filter((c) => c !== condition) : [...current, condition];
+    const losesConcentration = !has &&
+      ['Incapacitado', 'Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente'].includes(condition);
+    if (losesConcentration) nextConds = nextConds.filter((item) => item !== 'Concentración');
     setEncounter((prev) => ({
       ...prev,
       entries: prev.entries.map((entry) =>
@@ -710,7 +718,11 @@ export default function CombatPage() {
       ),
     }));
     if (target.kind === 'hero') {
-      updateCharacter(target.charId, (c) => ({ ...c, conditions: nextConds }));
+      updateCharacter(target.charId, (c) => ({
+        ...c,
+        conditions: nextConds,
+        ...(losesConcentration ? { concentration: '' } : {}),
+      }));
     }
   };
 
@@ -765,16 +777,19 @@ export default function CombatPage() {
     let failed = 0;
     const outcomes = [];
     targets.forEach((hero) => {
-      const roll = rand(20) + saveTotal(hero, aoeForm.attr);
-      const ok = roll >= dc;
+      const { mode, autoFail } = effectiveRollMode(hero, 'save', 'normal', aoeForm.attr);
+      const first = rand(20);
+      const second = mode === 'normal' ? null : rand(20);
+      const natural = second === null
+        ? first
+        : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
+      const roll = natural + saveTotal(hero, aoeForm.attr);
+      const ok = !autoFail && roll >= dc;
       if (!ok) failed += 1;
       const taken = ok ? Math.floor(dmg / 2) : dmg;
       outcomes.push(`${hero.name}: ${roll} ${ok ? 'éxito' : `fallo, ${taken} PG`}`);
       if (taken > 0) {
-        updateCharacter(hero.id, (c) => ({
-          ...c,
-          hp: { ...c.hp, current: Math.max(0, c.hp.current - taken) },
-        }));
+        changeHp({ kind: 'hero', charId: hero.id, conditions: [] }, -taken, false);
       }
     });
     addCombatLog(`Área (${aoeForm.attr.toUpperCase()} CD ${dc}, ${dmg} daño): ${failed}/${targets.length} fallaron · ${outcomes.join(' · ')}`);
@@ -783,6 +798,9 @@ export default function CombatPage() {
 
   const rollCombatAttack = (attackerName, atkName, atkBonus, atkDmg, targetHero = null) => {
     if (targetHero) {
+      const attackerCharacter = Object.values(heroById).find((character) => character.name === attackerName);
+      const attackerEntry = encounter.entries.find((entry) => entry.kind === 'npc' && entry.name === attackerName);
+      const attackerState = attackerCharacter || attackerEntry || {};
       const targetEntry = encounter.entries.find(
         (entry) => entry.kind === 'hero' && entry.charId === targetHero.id,
       ) || {
@@ -791,17 +809,45 @@ export default function CombatPage() {
         conditions: [],
         cover: 0,
       };
-      const d20 = rand(20);
+      const { mode: attackerMode, cannotAct } = effectiveRollMode(attackerState, 'attack');
+      if (cannotAct) {
+        toast(`${attackerName} no puede atacar mientras esté incapacitado`, 'danger');
+        return;
+      }
+      const targetConditions = [
+        ...(targetEntry.conditions || []),
+        ...(targetHero.conditions || []),
+      ];
+      let advantage = attackerMode === 'adv';
+      let disadvantage = attackerMode === 'dis';
+      if (['Cegado', 'Paralizado', 'Petrificado', 'Restringido', 'Aturdido', 'Inconsciente']
+        .some((condition) => targetConditions.includes(condition))) advantage = true;
+      if (targetConditions.includes('Invisible')) disadvantage = true;
+      if (targetConditions.includes('Derribado')) {
+        if (targetEntry.distance === DISTANCES[0]) advantage = true;
+        else disadvantage = true;
+      }
+      const mode = advantage === disadvantage ? 'normal' : advantage ? 'adv' : 'dis';
+      const first = rand(20);
+      const second = mode === 'normal' ? null : rand(20);
+      const d20 = second === null
+        ? first
+        : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
       const targetArmorClass = (Number(targetHero.ac) || 0) + (targetEntry.cover || 0);
-      const { total, hit, critical } = resolveAttackRoll(d20, atkBonus, targetArmorClass);
+      const { total, hit } = resolveAttackRoll(d20, atkBonus, targetArmorClass);
+      const critical = hit && isCriticalHit(
+        d20,
+        targetConditions,
+        (targetEntry.distance || DISTANCES[0]) === DISTANCES[0],
+      );
       const dmgRes = hit
-        ? rollDamageFormula(atkDmg, critical) || parseAndRollFormula(atkDmg)
+        ? rollDamageFormula(atkDmg, critical) || parseAndRollFormula(atkDmg, critical)
         : null;
       const dmgText = dmgRes ? ` · Daño ${dmgRes.total}` : '';
       const tag = critical ? ' ¡CRÍTICO!' : d20 === 1 ? ' ¡PIFIA!' : '';
 
       recordUndo('ataque de enemigo');
-      if (hit && dmgRes) changeHp(targetEntry, -dmgRes.total, false);
+      if (hit && dmgRes) changeHp(targetEntry, -dmgRes.total, false, critical);
       toast(
         `${attackerName} (${atkName}) → ${targetHero.name}: ${total} vs CA ${targetArmorClass}, ${hit ? 'impacto' : 'fallo'}${tag}${dmgText}`,
         hit ? 'danger' : 'gold',
@@ -816,7 +862,7 @@ export default function CombatPage() {
     const d20 = rand(20);
     const total = d20 + (Number(atkBonus) || 0);
     const isCrit = d20 === 20;
-    const dmgRes = rollDamageFormula(atkDmg, isCrit) || parseAndRollFormula(atkDmg);
+    const dmgRes = rollDamageFormula(atkDmg, isCrit) || parseAndRollFormula(atkDmg, isCrit);
     const dmgText = dmgRes ? ` · Daño ${dmgRes.total}` : '';
     const tag = isCrit ? ' ¡CRÍTICO!' : d20 === 1 ? ' ¡PIFIA!' : '';
     toast(`${attackerName} (${atkName}): ${total}${tag}${dmgText}`, isCrit ? 'heal' : d20 === 1 ? 'danger' : 'gold');
@@ -944,13 +990,38 @@ export default function CombatPage() {
   };
 
   const toggleDeathSave = (hero, field, index) => {
+    if (hero.dead || hero.deathSaves?.stable) return;
     recordUndo('salvación contra muerte');
     const current = hero.deathSaves?.[field] || 0;
     const nextVal = current === index + 1 ? index : index + 1;
     updateCharacter(hero.id, (c) => ({
       ...c,
-      deathSaves: { ok: 0, fail: 0, ...(c.deathSaves || {}), [field]: nextVal },
+      deathSaves: {
+        ok: field === 'ok' ? nextVal : c.deathSaves?.ok || 0,
+        fail: field === 'fail' ? nextVal : c.deathSaves?.fail || 0,
+        stable: field === 'ok' ? nextVal >= 3 : Boolean(c.deathSaves?.stable),
+        dead: field === 'fail' ? nextVal >= 3 : Boolean(c.dead),
+      },
+      dead: field === 'fail' ? nextVal >= 3 : c.dead,
     }));
+  };
+
+  const rollDeathSave = (hero) => {
+    if (hero.dead || hero.deathSaves?.stable) return;
+    recordUndo('salvación contra muerte');
+    const natural = rand(20);
+    const result = resolveDeathSave(hero, natural);
+    updateCharacter(hero.id, () => result.character);
+    addCombatLog(`${hero.name} salvación contra muerte: ${natural} · ${result.result}`);
+    const labels = {
+      revived: `${hero.name}: 20 natural, recupera 1 PG`,
+      'critical-failure': `${hero.name}: 1 natural, dos fallos`,
+      failure: `${hero.name}: fallo en salvación contra muerte`,
+      success: `${hero.name}: éxito en salvación contra muerte`,
+      stable: `${hero.name}: queda estable`,
+      dead: `${hero.name}: ha muerto`,
+    };
+    toast(labels[result.result], ['dead', 'failure', 'critical-failure'].includes(result.result) ? 'danger' : 'heal');
   };
 
   useEffect(() => {
@@ -1035,29 +1106,34 @@ export default function CombatPage() {
       log: [`R${prev.round} · ${text}`, ...(prev.log || [])].slice(0, 35),
     }));
 
-  const changeHp = (entry, amount, shouldRecord = true) => {
+  const changeHp = (entry, amount, shouldRecord = true, critical = false) => {
     if (entry.kind === 'hero') {
       const hero = heroById[entry.charId];
       if (!hero) return;
       if (shouldRecord) recordUndo(amount < 0 ? 'daño al héroe' : 'curación del héroe');
       if (amount < 0) {
         const dmg = Math.abs(amount);
-        const temp = hero.hp.temp || 0;
-        const absorbed = Math.min(temp, dmg);
-        const rem = dmg - absorbed;
-        const nextCurrent = Math.max(0, hero.hp.current - rem);
-        const nextTemp = temp - absorbed;
+        const damageResult = applyCharacterDamage(hero, dmg, critical);
         const hasConc = Boolean(hero.concentration) || (entry.conditions || []).includes('Concentración');
-        updateCharacter(hero.id, (c) => ({
-          ...c,
-          hp: { ...c.hp, current: nextCurrent, temp: nextTemp },
-          concentration: nextCurrent === 0 ? '' : c.concentration,
-        }));
-        addCombatLog(`${hero.name} recibió ${dmg} de daño (${nextCurrent}/${hero.hp.max} PG)`);
-        if (hasConc && nextCurrent === 0) {
+        const clearEncounterConcentration = () =>
+          setEncounter((prev) => ({
+            ...prev,
+            entries: prev.entries.map((item) =>
+              item.id === entry.id
+                ? { ...item, conditions: (item.conditions || []).filter((condition) => condition !== 'Concentración') }
+                : item,
+            ),
+          }));
+        updateCharacter(hero.id, () => damageResult.character);
+        addCombatLog(`${hero.name} recibió ${dmg} de daño (${damageResult.current}/${effectiveMaxHp(hero)} PG)`);
+        if (damageResult.dead) {
+          clearEncounterConcentration();
+          toast(`${hero.name} ha muerto`, 'danger');
+        } else if (hasConc && damageResult.current === 0) {
+          clearEncounterConcentration();
           toast(`${hero.name} perdió la concentración (0 PG)`, 'danger');
-        } else if (hasConc && rem > 0) {
-          const dc = Math.max(10, Math.floor(rem / 2));
+        } else if (hasConc) {
+          const dc = Math.max(10, Math.floor(dmg / 2));
           const bonus = saveTotal(hero, 'con');
           toast(`${hero.name}: Concentración CD ${dc}`, 'danger', {
             label: `Tirar CON (${signed(bonus)})`,
@@ -1065,10 +1141,18 @@ export default function CombatPage() {
               const hasWarCaster = (hero.traits || []).some((t) =>
                 t.name.includes('Conjurador de Guerra'),
               );
-              const d20 = hasWarCaster ? Math.max(rand(20), rand(20)) : rand(20);
+              const { mode } = effectiveRollMode(hero, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
+              const first = rand(20);
+              const second = mode === 'normal' ? null : rand(20);
+              const d20 = second === null
+                ? first
+                : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
               const r = d20 + bonus;
               const ok = r >= dc;
-              if (!ok) updateCharacter(hero.id, (c) => ({ ...c, concentration: '' }));
+              if (!ok) {
+                updateCharacter(hero.id, (c) => ({ ...c, concentration: '' }));
+                clearEncounterConcentration();
+              }
               toast(
                 ok
                   ? `${hero.name}: ${r} vs CD ${dc} (Mantiene${hasWarCaster ? ' · Conjurador' : ''})`
@@ -1080,9 +1164,18 @@ export default function CombatPage() {
         }
         return;
       }
-      const next = Math.max(0, Math.min(hero.hp.max, hero.hp.current + amount));
-      updateCharacter(hero.id, (c) => ({ ...c, hp: { ...c.hp, current: next } }));
-      addCombatLog(`${hero.name} recuperó ${amount} PG (${next}/${hero.hp.max} PG)`);
+      if (hero.dead) {
+        toast(`${hero.name} está muerto; la curación no lo resucita`, 'danger');
+        return;
+      }
+      const next = Math.max(0, Math.min(effectiveMaxHp(hero), hero.hp.current + amount));
+      updateCharacter(hero.id, (c) => ({
+        ...c,
+        hp: { ...c.hp, current: next },
+        deathSaves: c.hp.current === 0 && next > 0 ? { ok: 0, fail: 0, stable: false, dead: false } : c.deathSaves,
+        dead: c.hp.current === 0 && next > 0 ? false : c.dead,
+      }));
+      addCombatLog(`${hero.name} recuperó ${amount} PG (${next}/${effectiveMaxHp(hero)} PG)`);
       return;
     }
     if (shouldRecord) recordUndo(amount < 0 ? 'daño al enemigo' : 'curación del enemigo');
@@ -1133,24 +1226,67 @@ export default function CombatPage() {
       : form.kind === 'save'
         ? saveTotal(hero, form.ability)
         : selectedAttack?.bonus ?? mod(hero.stats[form.ability]);
+    const requestedMode = form.mode === 'advantage' ? 'adv' : form.mode === 'disadvantage' ? 'dis' : 'normal';
+    const checkKind = attack ? 'attack' : form.kind === 'skill' ? 'ability' : 'save';
+    const { mode: actorMode, autoFail, cannotAct } = effectiveRollMode(
+      hero,
+      checkKind,
+      requestedMode,
+      form.kind === 'save' ? form.ability : form.kind === 'skill' ? skill.attr : null,
+      form.kind === 'skill' ? skill.key : null,
+    );
+    if (attack && cannotAct) {
+      toast(`${hero.name} no puede atacar mientras esté incapacitado`, 'danger');
+      return;
+    }
+    let hasAdvantage = actorMode === 'adv';
+    let hasDisadvantage = actorMode === 'dis';
+    const targetHero = target?.kind === 'hero' ? heroById[target.charId] : null;
+    const targetConditions = attack && target
+      ? [
+        ...(target.conditions || []),
+        ...(targetHero?.conditions || []),
+      ]
+      : [];
+    if (attack && target) {
+      if (['Cegado', 'Paralizado', 'Petrificado', 'Restringido', 'Aturdido', 'Inconsciente']
+        .some((condition) => targetConditions.includes(condition))) {
+        hasAdvantage = true;
+      }
+      if (targetConditions.includes('Invisible')) hasDisadvantage = true;
+      if (targetConditions.includes('Derribado')) {
+        if (target.distance === DISTANCES[0]) hasAdvantage = true;
+        else hasDisadvantage = true;
+      }
+    }
+    const mode = hasAdvantage === hasDisadvantage ? 'normal' : hasAdvantage ? 'adv' : 'dis';
     const first = rand(20);
-    const second = form.mode === 'normal' ? null : rand(20);
+    const second = mode === 'normal' ? null : rand(20);
     const natural = second === null
       ? first
-      : form.mode === 'advantage'
+      : mode === 'adv'
         ? Math.max(first, second)
         : Math.min(first, second);
-    const total = natural + bonus;
-    const targetHero = target?.kind === 'hero' ? heroById[target.charId] : null;
-    const dc = attack
-      ? targetHero?.ac || target?.ac || 10
+    const targetArmorClass = attack
+      ? Number(targetHero?.ac ?? target?.ac ?? 10)
       : Math.max(1, Number(form.dc) || 10);
+    const cover = attack ? Number(target?.cover) || 0 : 0;
+    const dc = targetArmorClass + cover;
+    const attackResult = attack
+      ? resolveAttackRoll(natural, bonus, targetArmorClass, cover)
+      : null;
+    const total = attackResult?.total ?? natural + bonus;
     const success = attack
-      ? natural === 20 || (natural !== 1 && total >= dc)
-      : total >= dc;
-    const damageFormula = form.damage.trim() || selectedAttack?.dmg || '1d8';
+      ? attackResult.hit
+      : !autoFail && total >= dc;
+    const critical = attack && success && isCriticalHit(
+      natural,
+      targetConditions,
+      (target?.distance || DISTANCES[0]) === DISTANCES[0],
+    );
+    const damageFormula = String(form.damage || '').trim() || selectedAttack?.dmg || '1d8';
     const damage = attack && success
-      ? rollDamageFormula(damageFormula, natural === 20) || parseAndRollFormula(damageFormula)
+      ? rollDamageFormula(damageFormula, critical) || parseAndRollFormula(damageFormula, critical)
       : null;
 
     if (attack && success && !damage) {
@@ -1162,19 +1298,21 @@ export default function CombatPage() {
       label: attack ? selectedAttack?.name || 'Ataque' : form.kind === 'skill' ? skill.name : `Salvación ${form.ability.toUpperCase()}`,
       dice: second === null ? [first] : [first, second],
       natural,
+      mode,
       bonus,
       total,
       dc,
       success,
+      critical,
       targetName: target ? nameOf(target) : '',
       damage: damage?.total ?? null,
     };
     setQuickCheckResult(result);
     recordUndo(attack ? 'ataque rápido' : 'prueba rápida');
-    addCombatLog(`${hero.name}: ${result.label} ${total} vs CD ${dc} (${success ? 'éxito' : 'fallo'})${attack ? ` contra ${result.targetName}` : ''}`);
-    if (attack && success && damage) changeHp(target, -damage.total, false);
+    addCombatLog(`${hero.name}: ${result.label} ${total} vs CD ${dc} (${success ? 'éxito' : 'fallo'})${critical ? ' · ¡crítico!' : ''}${mode !== 'normal' ? ` · ${mode === 'adv' ? 'ventaja' : 'desventaja'}` : ''}${autoFail ? ' · fallo automático' : ''}${attack ? ` contra ${result.targetName}` : ''}`);
+    if (attack && success && damage) changeHp(target, -damage.total, false, critical);
     toast(
-      `${hero.name}: ${result.label} ${total} vs ${dc} · ${success ? 'Éxito' : 'Fallo'}${attack && damage ? ` · ${damage.total} daño` : ''}`,
+      `${hero.name}: ${result.label} ${total} vs ${dc} · ${success ? 'Éxito' : 'Fallo'}${mode !== 'normal' ? ` · ${mode === 'adv' ? 'Ventaja' : 'Desventaja'}` : ''}${attack && damage ? ` · ${damage.total} daño` : ''}`,
       success ? 'heal' : 'danger',
     );
   };
@@ -1221,16 +1359,28 @@ export default function CombatPage() {
     const bonus = request.kind === 'skill'
       ? skillTotal(hero, skill || SKILLS[0])
       : saveTotal(hero, request.ability);
-    const natural = rand(20);
+    const checkKind = request.kind === 'skill' ? 'ability' : 'save';
+    const { mode, autoFail } = effectiveRollMode(
+      hero,
+      checkKind,
+      'normal',
+      request.kind === 'save' ? request.ability : skill?.attr,
+      request.kind === 'skill' ? skill?.key : null,
+    );
+    const first = rand(20);
+    const second = mode === 'normal' ? null : rand(20);
+    const natural = second === null
+      ? first
+      : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
     const total = natural + bonus;
     submitPartyCheckResult(request.id, {
       characterId: hero.id,
       characterName: hero.name,
       natural,
       total,
-      success: total >= request.dc,
+      success: !autoFail && total >= request.dc,
     });
-    toast(`${hero.name}: ${total} vs CD ${request.dc}`, total >= request.dc ? 'heal' : 'gold');
+    toast(`${hero.name}: ${total} vs CD ${request.dc}${autoFail ? ' · fallo automático' : ''}`, !autoFail && total >= request.dc ? 'heal' : 'danger');
   };
 
   const addNpc = (event) => {
@@ -1899,8 +2049,8 @@ export default function CombatPage() {
                   ).length
                   : 0;
                 const active = entry.id === encounter.activeId;
-                const current = hero ? hero.hp.current : entry.hp;
-                const max = hero ? hero.hp.max : entry.maxHp;
+                const current = hero ? effectiveCurrentHp(hero) : entry.hp;
+                const max = hero ? effectiveMaxHp(hero) : entry.maxHp;
                 const pct = max ? Math.max(0, Math.min(100, Math.round((current / max) * 100))) : 0;
 
                 return (
@@ -2330,6 +2480,19 @@ export default function CombatPage() {
                               />
                             ))}
                           </div>
+                          {hero.dead ? (
+                            <span className="font-semibold text-semantic-danger">Muerto</span>
+                          ) : hero.deathSaves?.stable ? (
+                            <span className="font-semibold text-semantic-hp">Estable</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => rollDeathSave(hero)}
+                              className="min-h-8 rounded bg-surface-2 px-sm text-text-primary hover:bg-surface-hover"
+                            >
+                              Tirar d20
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -2607,7 +2770,7 @@ export default function CombatPage() {
                       </label>
                       <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
                         Fórmula de daño
-                        <input value={quickCheckForm.damage} onChange={(e) => setQuickCheckForm((form) => ({ ...form, damage: e.target.value }))} placeholder="Ej. 1d8+3" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" />
+                        <input value={quickCheckForm.damage} onChange={(e) => setQuickCheckForm((form) => ({ ...form, damage: e.target.value }))} placeholder={heroById[quickActorId]?.attacks?.[Number(quickCheckForm.attackIndex)]?.dmg || 'Ej. 1d8+3'} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" />
                       </label>
                     </>
                   )}

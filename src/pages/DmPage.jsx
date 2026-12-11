@@ -21,10 +21,16 @@ import {
   hpPct,
   hpTextClass,
   hpBarClass,
+  signed,
   passivePerception,
   passiveInvestigation,
   passiveInsight,
   effectiveSpeedMeters,
+  effectiveCurrentHp,
+  effectiveMaxHp,
+  applyCharacterDamage,
+  effectiveRollMode,
+  saveTotal,
 } from '../utils/character';
 
 const DEFAULT_TOPICS = {
@@ -120,6 +126,18 @@ const loadTopics = (key) => {
   }
 };
 
+const loadDeferredTopics = (key) => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(`${key}-pending-sync`) || 'null');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? normalizeTopics(parsed)
+      : null;
+  } catch (error) {
+    console.error('No se pudieron recuperar los cambios de campaña pendientes.', error);
+    return null;
+  }
+};
+
 export default function DmPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -150,31 +168,61 @@ export default function DmPage() {
     [topicsKey]: loadTopics(topicsKey),
   }));
   const localTopics = topicsByCampaign[topicsKey] || loadTopics(topicsKey);
+  const [deferredTopicsByCampaign, setDeferredTopicsByCampaign] = useState(() => {
+    const pending = loadDeferredTopics(topicsKey);
+    return pending ? { [topicsKey]: { value: pending, status: 'pending' } } : {};
+  });
+  const deferredEntry = deferredTopicsByCampaign[topicsKey];
+  const deferredTopics = deferredEntry?.status === 'pending' ? deferredEntry.value : null;
   const savedPrivateTopics = privateCampaignState.dmTopics;
-  const privateTopics = savedPrivateTopics && Object.keys(savedPrivateTopics).length > 0
-    ? savedPrivateTopics
-    : localTopics;
+  const privateTopics = deferredTopics ||
+    (savedPrivateTopics && Object.keys(savedPrivateTopics).length > 0
+      ? savedPrivateTopics
+      : localTopics);
   const topics = normalizeTopics({
     ...privateTopics,
     ...campaignState.playerInfo,
   });
   const setTopics = useCallback((updater) => {
     const storedPrivateTopics = privateCampaignState.dmTopics;
-    const storedTopics = storedPrivateTopics && Object.keys(storedPrivateTopics).length > 0
-      ? storedPrivateTopics
-      : topicsByCampaign[topicsKey] || loadTopics(topicsKey);
+    const storedTopics = deferredTopics ||
+      (storedPrivateTopics && Object.keys(storedPrivateTopics).length > 0
+        ? storedPrivateTopics
+        : topicsByCampaign[topicsKey] || loadTopics(topicsKey));
     const previous = normalizeTopics({ ...storedTopics, ...campaignState.playerInfo });
     const next = normalizeTopics(typeof updater === 'function' ? updater(previous) : updater);
     setTopicsByCampaign((current) => ({ ...current, [topicsKey]: next }));
-    if (!isCloudSync || syncStatus !== 'syncing') {
-      const { privateTopics, publicTopics } = splitDmTopics(next);
-      updatePrivateCampaignState({ dmTopics: privateTopics });
+    if (isCloudSync && syncStatus === 'syncing') {
+      try {
+        localStorage.setItem(`${topicsKey}-pending-sync`, JSON.stringify(next));
+      } catch (error) {
+        console.error('No se pudieron guardar localmente los cambios pendientes del DM.', error);
+      }
+      setDeferredTopicsByCampaign((current) => ({
+        ...current,
+        [topicsKey]: { value: next, status: 'pending' },
+      }));
+    } else {
+      const { privateTopics: nextPrivateTopics, publicTopics } = splitDmTopics(next);
+      updatePrivateCampaignState({ dmTopics: nextPrivateTopics });
       updateCampaignState((current) => ({
         playerInfo: { ...(current.playerInfo || {}), ...publicTopics },
       }));
+      setDeferredTopicsByCampaign((current) => {
+        if (!Object.prototype.hasOwnProperty.call(current, topicsKey)) return current;
+        const nextState = { ...current };
+        delete nextState[topicsKey];
+        return nextState;
+      });
+      try {
+        localStorage.removeItem(`${topicsKey}-pending-sync`);
+      } catch (error) {
+        console.error('No se pudo limpiar la copia local de cambios pendientes del DM.', error);
+      }
     }
   }, [
     campaignState.playerInfo,
+    deferredTopics,
     isCloudSync,
     privateCampaignState.dmTopics,
     syncStatus,
@@ -338,6 +386,58 @@ export default function DmPage() {
   }, [topics, topicsKey]);
 
   useEffect(() => {
+    if (
+      !deferredTopics ||
+      deferredEntry?.status !== 'pending' ||
+      (isCloudSync && syncStatus === 'syncing')
+    ) return;
+    const timeoutId = window.setTimeout(() => {
+      const { privateTopics: nextPrivateTopics, publicTopics } = splitDmTopics(deferredTopics);
+      updatePrivateCampaignState({ dmTopics: nextPrivateTopics });
+      updateCampaignState((current) => ({
+        playerInfo: { ...(current.playerInfo || {}), ...publicTopics },
+      }));
+      setDeferredTopicsByCampaign((current) => {
+        if (current[topicsKey] !== deferredEntry) return current;
+        return { ...current, [topicsKey]: { ...deferredEntry, status: 'done' } };
+      });
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
+  }, [
+    deferredTopics,
+    deferredEntry,
+    isCloudSync,
+    syncStatus,
+    topicsKey,
+    updateCampaignState,
+    updatePrivateCampaignState,
+  ]);
+
+  useEffect(() => {
+    if (deferredTopicsByCampaign[topicsKey]) return;
+    const pending = loadDeferredTopics(topicsKey);
+    if (!pending) return;
+    const timeoutId = window.setTimeout(() => {
+      setDeferredTopicsByCampaign((current) =>
+        current[topicsKey]
+          ? current
+          : { ...current, [topicsKey]: { value: pending, status: 'pending' } },
+      );
+    }, 0);
+    return () => window.clearTimeout(timeoutId);
+  }, [deferredTopicsByCampaign, topicsKey]);
+
+  useEffect(() => {
+    if (deferredEntry?.status !== 'done' || !['synced', 'local'].includes(syncStatus)) return;
+    try {
+      localStorage.removeItem(`${topicsKey}-pending-sync`);
+    } catch (error) {
+      console.error('No se pudo limpiar la copia local de cambios pendientes del DM.', error);
+    }
+  }, [deferredEntry, syncStatus, topicsKey]);
+
+  useEffect(() => {
+    if (deferredEntry?.status === 'pending') return;
     if (isCloudSync && syncStatus === 'syncing') return;
     if (!privateCampaignState.dmTopics || Object.keys(privateCampaignState.dmTopics).length === 0) {
       const { privateTopics, publicTopics } = splitDmTopics(topics);
@@ -348,6 +448,7 @@ export default function DmPage() {
     }
   }, [
     isCloudSync,
+    deferredEntry,
     privateCampaignState.dmTopics,
     syncStatus,
     topics,
@@ -356,8 +457,53 @@ export default function DmPage() {
   ]);
 
   const adjustHeroHp = (hero, amount) => {
-    const next = Math.max(0, Math.min(hero.hp.max, hero.hp.current + amount));
-    updateCharacter(hero.id, (c) => ({ ...c, hp: { ...c.hp, current: next } }));
+    if (amount < 0) {
+      const damage = Math.abs(amount);
+      const result = applyCharacterDamage(hero, damage);
+      updateCharacter(hero.id, () => result.character);
+      if (hero.concentration) {
+        if (result.current === 0) {
+          toast(`Concentración perdida: ${hero.concentration} · 0 PG`, 'danger');
+        } else {
+          const dc = Math.max(10, Math.floor(damage / 2));
+          const bonus = saveTotal(hero, 'con');
+          toast(`${hero.name}: salvación de concentración CD ${dc}`, 'danger', {
+            label: `Tirar CON (${signed(bonus)})`,
+            onClick: () => {
+              const hasWarCaster = (hero.traits || []).some((trait) =>
+                trait.name.includes('Conjurador de Guerra'),
+              );
+              const { mode } = effectiveRollMode(hero, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
+              const first = Math.floor(Math.random() * 20) + 1;
+              const second = mode === 'normal' ? null : Math.floor(Math.random() * 20) + 1;
+              const die = second === null
+                ? first
+                : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
+              const total = die + bonus;
+              if (total < dc) updateCharacter(hero.id, (c) => ({ ...c, concentration: '' }));
+              toast(
+                total >= dc
+                  ? `${hero.name} mantiene ${hero.concentration} (${total} vs CD ${dc})`
+                  : `${hero.name} pierde ${hero.concentration} (${total} vs CD ${dc})`,
+                total >= dc ? 'heal' : 'danger',
+              );
+            },
+          });
+        }
+      }
+      return;
+    }
+    if (hero.dead) {
+      toast('Un personaje muerto no recupera PG sin un efecto de resurrección', 'danger');
+      return;
+    }
+    const next = Math.max(0, Math.min(effectiveMaxHp(hero), hero.hp.current + amount));
+    updateCharacter(hero.id, (c) => ({
+      ...c,
+      hp: { ...c.hp, current: next },
+      deathSaves: c.hp.current === 0 && next > 0 ? { ok: 0, fail: 0, stable: false, dead: false } : c.deathSaves,
+      dead: c.hp.current === 0 && next > 0 ? false : c.dead,
+    }));
   };
 
   const addQuest = (e) => {
@@ -1618,7 +1764,7 @@ export default function DmPage() {
                         <div className="flex items-center justify-between text-label-sm mb-1 tabular-data">
                           <span className="text-text-secondary">PG</span>
                           <span className={`font-bold ${hpTextClass(hero)}`}>
-                            {hero.hp.current}/{hero.hp.max}
+                            {effectiveCurrentHp(hero)}/{effectiveMaxHp(hero)}
                             {(hero.hp.temp || 0) > 0 && (
                               <span className="text-semantic-hp ml-1">+{hero.hp.temp}</span>
                             )}

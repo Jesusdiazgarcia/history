@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveAttackRoll } from './combatRules';
+import { isCriticalHit, resolveAttackRoll } from './combatRules';
 
 describe('resolveAttackRoll', () => {
   it('hits when the attack total meets the target armor class', () => {
@@ -7,6 +7,19 @@ describe('resolveAttackRoll', () => {
       total: 16,
       hit: true,
       critical: false,
+    });
+  });
+
+  describe('isCriticalHit', () => {
+    it('treats a hit against a paralyzed or unconscious target within five feet as critical', () => {
+      expect(isCriticalHit(12, ['Paralizado'], true)).toBe(true);
+      expect(isCriticalHit(12, ['Inconsciente'], true)).toBe(true);
+      expect(isCriticalHit(12, ['Paralizado'], false)).toBe(false);
+      expect(isCriticalHit(12, ['Aturdido'], true)).toBe(false);
+    });
+
+    it('keeps a natural twenty critical regardless of target conditions', () => {
+      expect(isCriticalHit(20)).toBe(true);
     });
   });
 
@@ -23,6 +36,14 @@ describe('resolveAttackRoll', () => {
       total: 21,
       hit: true,
       critical: true,
+    });
+  });
+
+  it('adds target cover to armor class', () => {
+    expect(resolveAttackRoll(12, 4, 15, 2)).toEqual({
+      total: 16,
+      hit: false,
+      critical: false,
     });
   });
 });

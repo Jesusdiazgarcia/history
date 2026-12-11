@@ -1,16 +1,17 @@
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect, useMemo, useRef, useState } from 'react';
 import { GameProvider, useGame } from './context/GameContext';
 import Icon from './components/Icon';
-import RosterPage from './pages/RosterPage';
-import SheetPage from './pages/SheetPage';
-import BuilderPage from './pages/BuilderPage';
-import GrimorioPage from './pages/GrimorioPage';
-import CombatPage from './pages/CombatPage';
-import DmPage from './pages/DmPage';
-import TablePage from './pages/TablePage';
-import PracticePage from './pages/PracticePage';
 import { searchCampaign } from './utils/campaignSearch';
+
+const RosterPage = lazy(() => import('./pages/RosterPage'));
+const SheetPage = lazy(() => import('./pages/SheetPage'));
+const BuilderPage = lazy(() => import('./pages/BuilderPage'));
+const GrimorioPage = lazy(() => import('./pages/GrimorioPage'));
+const CombatPage = lazy(() => import('./pages/CombatPage'));
+const DmPage = lazy(() => import('./pages/DmPage'));
+const TablePage = lazy(() => import('./pages/TablePage'));
+const PracticePage = lazy(() => import('./pages/PracticePage'));
 
 const TOAST_BORDER = {
   gold: 'border-accent-gold',
@@ -439,17 +440,19 @@ export default function App() {
             <AccessibilityControls />
           </div>
         )}
-        <Routes>
-          <Route path="/" element={<RosterPage />} />
-          <Route path="/hoja/:id" element={<SheetPage />} />
-          <Route path="/forja" element={<BuilderPage />} />
-          <Route path="/grimorio/:id" element={<GrimorioPage />} />
-          <Route path="/combate" element={<CombatPage />} />
-          <Route path="/dm" element={<DmPage />} />
-          <Route path="/mesa" element={<TablePage />} />
-          <Route path="/aprender" element={<PracticePage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <Suspense fallback={<div className="p-lg text-body-md text-text-secondary" role="status">Cargando pantalla…</div>}>
+          <Routes>
+            <Route path="/" element={<RosterPage />} />
+            <Route path="/hoja/:id" element={<SheetPage />} />
+            <Route path="/forja" element={<BuilderPage />} />
+            <Route path="/grimorio/:id" element={<GrimorioPage />} />
+            <Route path="/combate" element={<CombatPage />} />
+            <Route path="/dm" element={<DmPage />} />
+            <Route path="/mesa" element={<TablePage />} />
+            <Route path="/aprender" element={<PracticePage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </div>
     </GameProvider>
   );

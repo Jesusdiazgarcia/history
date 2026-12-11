@@ -23,8 +23,10 @@ import {
   skillTotal,
   saveTotal,
   getCharExp,
+  effectiveCurrentHp,
+  effectiveMaxHp,
 } from '../utils/character';
-import { SKILLS } from '../data/dndData';
+import { SKILLS } from '../data/skills';
 import { normalizeCharacter, decodeCharacterCode } from '../utils/importCharacter';
 import { separateCampaignData } from '../utils/campaignState';
 import { createCampaignBackup, normalizeCampaignBackup } from '../utils/campaignBackup';
@@ -545,7 +547,7 @@ export default function RosterPage() {
     : null;
   const recentCharacter = characters.find((character) => character.id === recentCharacterId);
   const lowHealthCount = characters.filter(
-    (character) => character.hp?.max > 0 && character.hp.current / character.hp.max <= 0.25,
+    (character) => effectiveCurrentHp(character) / effectiveMaxHp(character) <= 0.25,
   ).length;
   const playerRecap = campaignState.playerInfo?.playerRecap || {};
 
@@ -1352,7 +1354,7 @@ export default function RosterPage() {
                           <span className="inline-block rounded-full border border-accent-gold/30 bg-accent-gold/15 px-sm py-0.5 text-label-sm font-bold text-accent-gold backdrop-blur tabular-data">
                             Nivel {hero.level}
                           </span>
-                          {hero.hp?.max > 0 && hero.hp.current / hero.hp.max <= 0.25 && (
+                          {effectiveCurrentHp(hero) / effectiveMaxHp(hero) <= 0.25 && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-semantic-warning/50 bg-canvas/85 px-sm py-0.5 text-label-sm font-semibold text-semantic-warning backdrop-blur">
                               <Icon name="warning" size={13} />
                               Poca vida
@@ -1376,7 +1378,7 @@ export default function RosterPage() {
                       <div className="bg-surface-2 border-subtle rounded p-sm">
                         <span className="text-label-sm text-text-secondary block">PG</span>
                         <span className={`font-stat text-stat-lg tabular-data ${hpTextClass(hero)}`}>
-                          {hero.hp.current}/{hero.hp.max}
+                          {effectiveCurrentHp(hero)}/{effectiveMaxHp(hero)}
                         </span>
                       </div>
                       <div className="bg-surface-2 border-subtle rounded p-sm">
@@ -1609,7 +1611,7 @@ export default function RosterPage() {
                       <td className="py-xs pr-sm font-semibold text-text-primary">{c.name}</td>
                       <td className="py-xs px-sm text-center text-accent-gold font-bold">{c.ac}</td>
                       <td className={`py-xs px-sm text-center font-semibold ${hpTextClass(c)}`}>
-                        {c.hp.current}/{c.hp.max}
+                        {effectiveCurrentHp(c)}/{effectiveMaxHp(c)}
                       </td>
                       <td className="py-xs px-sm text-center text-text-primary">{passivePerception(c)}</td>
                       <td className="py-xs px-sm text-center text-text-primary">{passiveInvestigation(c)}</td>
