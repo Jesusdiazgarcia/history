@@ -4,10 +4,101 @@ import { parsePhysicalDiceResults } from '../utils/diceRoll';
 
 const delay = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
 
+const DIE_SHAPES = {
+  4: {
+    className: 'dice-d4',
+    outline: 'M50 5 95 91 5 91Z',
+    faces: [
+      'M50 5 50 91 5 91Z',
+      'M50 5 95 91 50 91Z',
+      'M5 91 50 91 95 91Z',
+    ],
+    seams: 'M50 5 50 91M5 91H95',
+    value: [50, 66],
+  },
+  6: {
+    className: 'dice-d6',
+    outline: 'M50 4 91 27 91 76 50 100 9 76 9 27Z',
+    faces: [
+      'M50 4 91 27 50 51 9 27Z',
+      'M9 27 50 51 50 100 9 76Z',
+      'M91 27 91 76 50 100 50 51Z',
+    ],
+    seams: 'M50 4V51M9 27 50 51 91 27M50 51V100',
+    value: [67, 74],
+  },
+  8: {
+    className: 'dice-d8',
+    outline: 'M50 4 94 52 50 100 6 52Z',
+    faces: [
+      'M50 4 50 52 6 52Z',
+      'M50 4 94 52 50 52Z',
+      'M6 52 50 52 50 100Z',
+      'M50 52 94 52 50 100Z',
+    ],
+    seams: 'M50 4V100M6 52H94M6 52 50 52 94 52',
+    value: [50, 61],
+  },
+  10: {
+    className: 'dice-d10',
+    outline: 'M50 4 82 20 62 43 94 61 50 100 6 61 38 43 18 20Z',
+    faces: [
+      'M50 4 82 20 62 43 50 52Z',
+      'M50 4 50 52 38 43 18 20Z',
+      'M82 20 94 61 62 43Z',
+      'M18 20 38 43 6 61Z',
+      'M62 43 94 61 50 100 50 52Z',
+      'M38 43 50 52 50 100 6 61Z',
+    ],
+    seams: 'M50 4 50 52 50 100M18 20 62 43 94 61M82 20 38 43 6 61M38 43H62',
+    value: [50, 63],
+  },
+  12: {
+    className: 'dice-d12',
+    outline: 'M50 4 89 31 74 82 26 82 11 31Z',
+    faces: [
+      'M50 4 69 31 50 49 31 31Z',
+      'M50 4 89 31 69 31Z',
+      'M89 31 74 82 62 59 69 31Z',
+      'M74 82 26 82 38 59 62 59Z',
+      'M26 82 11 31 31 31 38 59Z',
+      'M11 31 50 4 31 31Z',
+      'M31 31 50 49 38 59Z',
+      'M69 31 62 59 50 49Z',
+    ],
+    seams: 'M50 4 50 49 50 82M11 31 31 31 50 49 69 31 89 31M26 82 38 59 50 49 62 59 74 82M31 31 38 59M69 31 62 59',
+    value: [50, 61],
+  },
+  20: {
+    className: 'dice-d20',
+    outline: 'M50 4 81 15 96 41 86 73 63 96 37 96 14 73 4 41 19 15Z',
+    faces: [
+      'M50 4 35 39 19 15Z',
+      'M50 4 65 39 35 39Z',
+      'M50 4 81 15 65 39Z',
+      'M19 15 35 39 4 41Z',
+      'M81 15 96 41 65 39Z',
+      'M4 41 35 39 50 66 14 73Z',
+      'M35 39 65 39 50 66Z',
+      'M65 39 96 41 86 73 50 66Z',
+      'M14 73 50 66 37 96Z',
+      'M50 66 86 73 63 96 37 96Z',
+    ],
+    seams: 'M50 4 50 66 63 96M19 15 35 39 4 41M81 15 65 39 96 41M4 41 50 66 96 41M14 73 50 66 86 73M37 96 50 66 63 96',
+    value: [50, 59],
+  },
+};
+
+const GENERIC_DIE_SHAPE = {
+  ...DIE_SHAPES[10],
+  className: 'dice-d100',
+};
+
 export default function DiceRollDialog({ request, onComplete }) {
   const [mode, setMode] = useState('choose');
   const [physicalValues, setPhysicalValues] = useState('');
   const [faces, setFaces] = useState([]);
+  const [rollingFaces, setRollingFaces] = useState([]);
   const [error, setError] = useState('');
   const physicalInputRef = useRef(null);
 
@@ -30,9 +121,24 @@ export default function DiceRollDialog({ request, onComplete }) {
 
   const rollVirtually = async () => {
     const results = request.dice.map((sides) => Math.floor(Math.random() * sides) + 1);
-    setFaces(results);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setFaces(results);
+      setMode('reveal');
+      await delay(120);
+      onComplete({ rolls: results, manual: false });
+      return;
+    }
+    setFaces([]);
+    setRollingFaces(request.dice.map(() => '?'));
     setMode('rolling');
-    await delay(1100);
+    const timer = window.setInterval(() => {
+      setRollingFaces(request.dice.map((sides) => Math.floor(Math.random() * sides) + 1));
+    }, 75);
+    await delay(1320);
+    window.clearInterval(timer);
+    setFaces(results);
+    setMode('reveal');
+    await delay(320);
     onComplete({ rolls: results, manual: false });
   };
 
@@ -44,6 +150,7 @@ export default function DiceRollDialog({ request, onComplete }) {
       return;
     }
     setFaces(values);
+    setRollingFaces([]);
     setError('');
     setMode('confirm');
   };
@@ -75,19 +182,49 @@ export default function DiceRollDialog({ request, onComplete }) {
         </div>
 
         <div
-          className="my-lg flex max-h-40 flex-wrap items-center justify-center gap-sm overflow-y-auto"
+          className="dice-table my-lg flex max-h-44 min-h-32 flex-wrap items-center justify-center gap-md overflow-y-auto rounded-lg px-sm py-md"
           aria-live="polite"
-          aria-label={faces.length ? `Resultados: ${faces.join(', ')}` : 'Dados listos para tirar'}
+          aria-label={mode === 'rolling' ? 'Dados rodando' : faces.length ? `Resultados: ${faces.join(', ')}` : 'Dados listos para tirar'}
         >
-          {(faces.length ? faces : request.dice.map(() => null)).map((face, index) => (
-            <div
-              key={`${request.id}-${index}`}
-              className={`dice-facet flex h-24 w-24 flex-col items-center justify-center text-accent-gold ${mode === 'rolling' ? 'dice-roll' : ''}`}
-            >
-              <span className="text-stat-xl font-black tabular-nums">{face ?? '?'}</span>
-              <span className="text-label-sm font-bold">d{request.dice[index]}</span>
-            </div>
-          ))}
+          {request.dice.map((sides, index) => {
+            const face = mode === 'rolling'
+              ? rollingFaces[index] ?? '?'
+              : faces[index] ?? '?';
+            const shape = DIE_SHAPES[sides] || GENERIC_DIE_SHAPE;
+            const animationClass = mode === 'rolling'
+              ? 'dice-roll'
+              : mode === 'reveal' || mode === 'confirm'
+                ? 'dice-reveal'
+                : '';
+            return (
+              <div
+                key={`${request.id}-${index}`}
+                className={`dice-stage ${shape.className} ${animationClass}`}
+                style={{ animationDelay: mode === 'rolling' ? `${index * 70}ms` : undefined }}
+              >
+                <svg
+                  className="dice-art"
+                  viewBox="0 0 100 108"
+                  role="img"
+                  aria-label={`dado de ${sides} caras: ${face}`}
+                >
+                  <path className="dice-outline" d={shape.outline} />
+                  {shape.faces.map((path, faceIndex) => (
+                    <path
+                      key={path}
+                      className={`dice-facet dice-facet-${faceIndex % 3}`}
+                      d={path}
+                    />
+                  ))}
+                  <path className="dice-seams" d={shape.seams} />
+                  <text className="dice-value" x={shape.value[0]} y={shape.value[1]}>{face}</text>
+                  <path className="dice-shine" d={shape.shine || 'M18 26 47 9M15 31l-.5 10'} />
+                </svg>
+                <span className="dice-side-label">d{sides}</span>
+                <span className="dice-shadow" aria-hidden="true" />
+              </div>
+            );
+          })}
         </div>
 
         {mode === 'choose' && (

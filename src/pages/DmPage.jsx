@@ -1075,7 +1075,7 @@ export default function DmPage() {
   if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
     return (
       <main className="min-h-screen bg-canvas text-text-primary flex items-center justify-center p-md">
-        <section className="max-w-md rounded-lg border-ornate bg-surface-1 p-lg text-center">
+        <section className="w-full max-w-md rounded-lg border-ornate bg-surface-1 p-lg text-center">
           <h1 className="epic-heading text-title-lg text-accent-gold">Zona privada del DM</h1>
           <p className="mt-sm text-body-sm text-text-secondary">
             En esta campaña, solo el DM puede abrir notas y herramientas privadas.
@@ -1083,7 +1083,7 @@ export default function DmPage() {
           <button
             type="button"
             onClick={() => navigate('/mesa')}
-            className="mt-md px-md py-sm rounded bg-accent-gold text-on-accent-gold font-semibold"
+            className="mt-md min-h-11 px-md py-sm rounded bg-accent-gold text-on-accent-gold font-semibold"
           >
             Volver a la mesa
           </button>

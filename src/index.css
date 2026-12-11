@@ -253,22 +253,189 @@ summary {
 }
 
 @keyframes diceTumble {
-  0% { transform: translateY(0) rotate(0) scale(0.8); }
-  35% { transform: translateY(-18px) rotate(150deg) scale(1.12); }
-  70% { transform: translateY(4px) rotate(300deg) scale(0.96); }
-  100% { transform: translateY(0) rotate(360deg) scale(1); }
+  0% { transform: translate3d(0, 0, 0) rotateX(0) rotateY(0) rotateZ(0) scale(0.86); }
+  14% { transform: translate3d(-9px, -18px, 30px) rotateX(145deg) rotateY(90deg) rotateZ(48deg) scale(1.08); }
+  31% { transform: translate3d(10px, -28px, 44px) rotateX(300deg) rotateY(225deg) rotateZ(150deg) scale(1.12); }
+  49% { transform: translate3d(-5px, -10px, 20px) rotateX(465deg) rotateY(400deg) rotateZ(235deg) scale(0.98); }
+  67% { transform: translate3d(7px, -20px, 34px) rotateX(600deg) rotateY(525deg) rotateZ(318deg) scale(1.06); }
+  82% { transform: translate3d(-2px, 2px, 0) rotateX(690deg) rotateY(615deg) rotateZ(354deg) scale(0.94); }
+  91% { transform: translate3d(1px, -5px, 8px) rotateX(720deg) rotateY(660deg) rotateZ(366deg) scale(1.02); }
+  100% { transform: translate3d(0, 0, 0) rotateX(720deg) rotateY(720deg) rotateZ(360deg) scale(1); }
 }
 
-.dice-facet {
-  clip-path: polygon(50% 0, 84% 12%, 100% 44%, 82% 86%, 50% 100%, 18% 86%, 0 44%, 16% 12%);
-  background: linear-gradient(145deg, #f8d58c 0%, #ba8036 45%, #6f431d 100%);
-  box-shadow: inset 0 0 0 3px rgba(255, 247, 220, 0.78), 0 8px 24px rgba(0, 0, 0, 0.35);
-  color: #20170d;
+@keyframes diceLand {
+  0% { transform: translateY(-9px) scale(1.12); filter: brightness(1.5) drop-shadow(0 0 18px var(--accent-gold-glow)); }
+  58% { transform: translateY(2px) scale(0.94); filter: brightness(1.16) drop-shadow(0 0 12px var(--accent-gold-glow)); }
+  80% { transform: translateY(-2px) scale(1.025); }
+  100% { transform: translateY(0) scale(1); filter: brightness(1) drop-shadow(0 10px 12px rgba(0, 0, 0, 0.34)); }
 }
 
-.dice-roll {
-  animation: diceTumble 1s cubic-bezier(0.18, 0.72, 0.32, 1);
+@keyframes diceShadow {
+  0%, 100% { opacity: 0.42; transform: scale(0.78); }
+  30%, 64% { opacity: 0.18; transform: scale(1.16); }
+  84% { opacity: 0.5; transform: scale(0.72); }
 }
+
+.dice-table {
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(229, 181, 103, 0.09), transparent 68%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.13), rgba(0, 0, 0, 0.03));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+}
+
+.dice-stage {
+  position: relative;
+  display: grid;
+  width: 104px;
+  height: 126px;
+  flex: 0 0 104px;
+  place-items: center;
+  perspective: 700px;
+  transform-style: preserve-3d;
+}
+
+.dice-art {
+  z-index: 1;
+  width: 96px;
+  height: 104px;
+  overflow: visible;
+  filter: drop-shadow(0 10px 12px rgba(0, 0, 0, 0.34));
+}
+
+.dice-d4 {
+  --die-dark: #991b1b;
+  --die-mid: #dc2626;
+  --die-light: #f87171;
+  --die-stroke: #fecaca;
+  --die-ink: #450a0a;
+  --die-seam: rgba(69, 10, 10, 0.52);
+  --die-shine: rgba(255, 228, 228, 0.84);
+}
+
+.dice-d6 {
+  --die-dark: #1e3a8a;
+  --die-mid: #2563eb;
+  --die-light: #60a5fa;
+  --die-stroke: #bfdbfe;
+  --die-ink: #0c1e49;
+  --die-seam: rgba(12, 30, 73, 0.52);
+  --die-shine: rgba(226, 242, 255, 0.84);
+}
+
+.dice-d8 {
+  --die-dark: #166534;
+  --die-mid: #16a34a;
+  --die-light: #4ade80;
+  --die-stroke: #bbf7d0;
+  --die-ink: #052e16;
+  --die-seam: rgba(5, 46, 22, 0.52);
+  --die-shine: rgba(220, 255, 231, 0.84);
+}
+
+.dice-d10 {
+  --die-dark: #92400e;
+  --die-mid: #d97706;
+  --die-light: #fbbf24;
+  --die-stroke: #fef3c7;
+  --die-ink: #451a03;
+  --die-seam: rgba(69, 26, 3, 0.52);
+  --die-shine: rgba(255, 249, 226, 0.84);
+}
+
+.dice-d12 {
+  --die-dark: #115e59;
+  --die-mid: #0f9f92;
+  --die-light: #5eead4;
+  --die-stroke: #ccfbf1;
+  --die-ink: #042f2e;
+  --die-seam: rgba(4, 47, 46, 0.52);
+  --die-shine: rgba(223, 255, 248, 0.84);
+}
+
+.dice-d20 {
+  --die-dark: #854d0e;
+  --die-mid: #ca8a04;
+  --die-light: #facc15;
+  --die-stroke: #fef08a;
+  --die-ink: #422006;
+  --die-seam: rgba(66, 32, 6, 0.54);
+  --die-shine: rgba(255, 252, 220, 0.86);
+}
+
+.dice-d100 {
+  --die-dark: #334155;
+  --die-mid: #94a3b8;
+  --die-light: #e2e8f0;
+  --die-stroke: #f8fafc;
+  --die-ink: #172033;
+  --die-seam: rgba(23, 32, 51, 0.55);
+  --die-shine: rgba(255, 255, 255, 0.86);
+}
+
+.dice-outline {
+  fill: var(--die-dark);
+  stroke: var(--die-stroke);
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+}
+
+.dice-facet-0 { fill: var(--die-light); }
+.dice-facet-1 { fill: var(--die-mid); }
+.dice-facet-2 { fill: var(--die-dark); }
+
+.dice-seams {
+  fill: none;
+  stroke: var(--die-seam);
+  stroke-width: 1.15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dice-value {
+  fill: var(--die-ink);
+  stroke: var(--die-shine);
+  stroke-width: 0.55px;
+  paint-order: stroke;
+  font-family: "Plus Jakarta Sans", sans-serif;
+  font-size: 24px;
+  font-weight: 900;
+  text-anchor: middle;
+  dominant-baseline: middle;
+}
+
+.dice-shine {
+  fill: none;
+  stroke: var(--die-shine);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+
+.dice-shadow {
+  position: absolute;
+  bottom: 17px;
+  left: 50%;
+  width: 58px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.58);
+  filter: blur(5px);
+  transform: translateX(-50%);
+}
+
+.dice-side-label {
+  position: absolute;
+  bottom: 0;
+  z-index: 2;
+  color: var(--text-muted);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.dice-roll { animation: diceTumble 1.32s cubic-bezier(0.22, 0.72, 0.2, 1) both; }
+.dice-roll .dice-shadow { animation: diceShadow 1.32s ease-in-out both; }
+.dice-reveal .dice-art { animation: diceLand 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 @keyframes dieRoll {
   0% { transform: translateY(0) rotate(0) scale(1); }
