@@ -21,6 +21,7 @@ import {
 } from '../utils/character';
 import { decrementActorEffects } from '../utils/dmTools';
 import { createLiveTableSnapshot } from '../utils/sessionBoard';
+import { resolveAttackRoll } from '../utils/combatRules';
 
 const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
 const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
@@ -260,6 +261,7 @@ export default function CombatPage() {
     });
   };
   const [selectedTargets, setSelectedTargets] = useState([]);
+  const [npcTargetId, setNpcTargetId] = useState('');
   const [massAmount, setMassAmount] = useState(5);
   const [massCondition, setMassCondition] = useState('Derribado');
   const [encounterLibrary, setEncounterLibrary] = useState(() => {
@@ -379,6 +381,12 @@ export default function CombatPage() {
   const responseCharacterId = requestedCharacters.some((character) => character.id === groupRollCharacterId)
     ? groupRollCharacterId
     : requestedCharacters[0]?.id || '';
+  const rawPlayerCombatTargets = campaignState.combatTargets;
+  const playerCombatTargets = rawPlayerCombatTargets &&
+    typeof rawPlayerCombatTargets === 'object' &&
+    !Array.isArray(rawPlayerCombatTargets)
+    ? rawPlayerCombatTargets
+    : {};
 
   const nameOf = (entry) =>
     entry.kind === 'hero' ? heroById[entry.charId]?.name || 'Héroe' : entry.name;
@@ -423,15 +431,22 @@ export default function CombatPage() {
   ]);
 
   useEffect(() => {
-    if (!sharingForActiveCampaign || !liveTableSnapshot) return;
+    if (!sharingForActiveCampaign) return;
     const currentSnapshot = campaignState.liveTable;
     if (JSON.stringify(currentSnapshot) === JSON.stringify(liveTableSnapshot)) return;
-    updateCampaignState({ liveTable: liveTableSnapshot });
+    updateCampaignState({
+      liveTable: liveTableSnapshot,
+      ...(!liveTableSnapshot ? { combatTargets: {} } : {}),
+    });
   }, [campaignState.liveTable, liveTableSnapshot, sharingForActiveCampaign, updateCampaignState]);
 
   const activeIndex = sorted.findIndex((entry) => entry.id === encounter.activeId);
   const activeEntry = activeIndex >= 0 ? sorted[activeIndex] : null;
   const activeHero = activeEntry?.kind === 'hero' ? heroById[activeEntry.charId] : null;
+  const npcTarget = presentCharacters.find((character) => character.id === npcTargetId) || null;
+  useEffect(() => {
+    setNpcTargetId('');
+  }, [activeEntry?.id, campaignId, encounter.round]);
   const nextEntry = sorted.length
     ? sorted[(activeIndex >= 0 ? activeIndex + 1 : 0) % sorted.length]
     : null;
@@ -766,7 +781,37 @@ export default function CombatPage() {
     toast(`Área: ${failed}/${targets.length} fallaron salvación`, failed > 0 ? 'danger' : 'heal');
   };
 
-  const rollCombatAttack = (attackerName, atkName, atkBonus, atkDmg) => {
+  const rollCombatAttack = (attackerName, atkName, atkBonus, atkDmg, targetHero = null) => {
+    if (targetHero) {
+      const targetEntry = encounter.entries.find(
+        (entry) => entry.kind === 'hero' && entry.charId === targetHero.id,
+      ) || {
+        kind: 'hero',
+        charId: targetHero.id,
+        conditions: [],
+        cover: 0,
+      };
+      const d20 = rand(20);
+      const targetArmorClass = (Number(targetHero.ac) || 0) + (targetEntry.cover || 0);
+      const { total, hit, critical } = resolveAttackRoll(d20, atkBonus, targetArmorClass);
+      const dmgRes = hit
+        ? rollDamageFormula(atkDmg, critical) || parseAndRollFormula(atkDmg)
+        : null;
+      const dmgText = dmgRes ? ` · Daño ${dmgRes.total}` : '';
+      const tag = critical ? ' ¡CRÍTICO!' : d20 === 1 ? ' ¡PIFIA!' : '';
+
+      recordUndo('ataque de enemigo');
+      if (hit && dmgRes) changeHp(targetEntry, -dmgRes.total, false);
+      toast(
+        `${attackerName} (${atkName}) → ${targetHero.name}: ${total} vs CA ${targetArmorClass}, ${hit ? 'impacto' : 'fallo'}${tag}${dmgText}`,
+        hit ? 'danger' : 'gold',
+      );
+      addCombatLog(
+        `${attackerName} atacó a ${targetHero.name} con ${atkName}: ${total} vs CA ${targetArmorClass} (${hit ? 'impacto' : 'fallo'})${tag}${dmgText}`,
+      );
+      return;
+    }
+
     recordUndo('tirada de ataque');
     const d20 = rand(20);
     const total = d20 + (Number(atkBonus) || 0);
@@ -1241,7 +1286,7 @@ export default function CombatPage() {
 
   const resetEncounter = () => {
     recordUndo('reiniciar combate');
-    if (sharingForActiveCampaign) updateCampaignState({ liveTable: null });
+    updateCampaignState({ combatTargets: {} });
     setEncounter((prev) => ({
       entries: prev.entries.map((entry) =>
         entry.kind === 'npc'
@@ -1264,7 +1309,7 @@ export default function CombatPage() {
     } catch {
       toast('No se pudo guardar la preferencia de mesa compartida', 'danger');
     }
-    if (!next) updateCampaignState({ liveTable: null });
+    if (!next) updateCampaignState({ liveTable: null, combatTargets: {} });
   };
 
   const toggleTarget = (id) =>
@@ -1839,6 +1884,11 @@ export default function CombatPage() {
               sorted.map((entry, index) => {
                 const hero = entry.kind === 'hero' ? heroById[entry.charId] : null;
                 if (entry.kind === 'hero' && !hero) return null;
+                const playerTargetNames = entry.kind === 'npc'
+                  ? Object.entries(playerCombatTargets)
+                    .filter(([characterId, targetId]) => targetId === entry.id && heroById[characterId])
+                    .map(([characterId]) => heroById[characterId].name)
+                  : [];
                 const squadKey = entry.kind === 'npc'
                   ? entry.squadKey || entry.name.replace(/\s+\(\d+\)$/, '')
                   : null;
@@ -1912,6 +1962,11 @@ export default function CombatPage() {
                           {hero?.concentration && (!playerView || playerDisplaySettings.showConditions) && (
                             <span className="px-sm py-0.5 rounded-full bg-semantic-magic/20 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold">
                               Conc: {hero.concentration}
+                            </span>
+                          )}
+                          {!playerView && playerTargetNames.length > 0 && (
+                            <span className="px-sm py-0.5 rounded-full bg-accent-gold/15 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold">
+                              Objetivo de {playerTargetNames.join(', ')}
                             </span>
                           )}
                         </span>
@@ -2172,21 +2227,44 @@ export default function CombatPage() {
                         </div>
                       )}
 
-                      {entry.kind === 'npc' && entry.atkDmg && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            rollCombatAttack(
-                              entry.name,
-                              entry.atkName || 'Ataque',
-                              entry.atkBonus ?? 0,
-                              entry.atkDmg,
-                            )
-                          }
-                          className="px-2 py-0.5 rounded bg-surface-2 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold hover:bg-semantic-danger/15"
-                        >
-                          {entry.atkName || 'Ataque'} ({signed(entry.atkBonus ?? 0)} · {entry.atkDmg})
-                        </button>
+                      {!playerView && entry.kind === 'npc' && entry.atkDmg && (
+                        <div className="flex flex-wrap items-end gap-sm">
+                          {active && (
+                            <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                              <span>Objetivo del turno</span>
+                              <select
+                                value={npcTarget?.id || ''}
+                                onChange={(event) => setNpcTargetId(event.target.value)}
+                                aria-label={`Objetivo del ataque de ${entry.name}`}
+                                className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                              >
+                                <option value="">Selecciona un personaje</option>
+                                {presentCharacters.map((character) => (
+                                  <option key={character.id} value={character.id}>
+                                    {character.name} · CA {character.ac}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          )}
+                          <button
+                            type="button"
+                            disabled={active && !npcTarget}
+                            onClick={() =>
+                              rollCombatAttack(
+                                entry.name,
+                                entry.atkName || 'Ataque',
+                                entry.atkBonus ?? 0,
+                                entry.atkDmg,
+                                active ? npcTarget : null,
+                              )
+                            }
+                            className="px-2 py-0.5 rounded bg-surface-2 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold hover:bg-semantic-danger/15 disabled:opacity-50 disabled:cursor-not-allowed"
+                          >
+                            {entry.atkName || 'Ataque'} ({signed(entry.atkBonus ?? 0)} · {entry.atkDmg})
+                            {active && ` → ${npcTarget?.name || 'elige objetivo'}`}
+                          </button>
+                        </div>
                       )}
 
                       {hero && hero.companion?.name && (

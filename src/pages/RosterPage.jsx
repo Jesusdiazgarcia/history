@@ -7,6 +7,7 @@ import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import WelcomeTutorial from '../components/WelcomeTutorial';
 import CampaignInviteDialog from '../components/CampaignInviteDialog';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
+import CampaignSharingStatus from '../components/CampaignSharingStatus';
 import CampaignHistoryPanel from '../components/CampaignHistoryPanel';
 import InstallAppButton from '../components/InstallAppButton';
 import { useGame } from '../context/GameContext';
@@ -650,19 +651,14 @@ export default function RosterPage() {
                 <Icon name="expand_more" size={18} className="shrink-0" />
               </summary>
               <div className="absolute left-0 top-full z-50 mt-xs flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-xs rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
-                <span
-                  className={`text-body-sm ${
-                    syncStatus === 'error'
-                      ? 'text-semantic-danger'
-                      : syncStatus === 'synced'
-                        ? 'text-semantic-hp'
-                        : 'text-text-secondary'
-                  }`}
-                  role="status"
-                  title={syncTitle}
-                >
-                  {isCloudSync && activeCampaign?.isRemote ? syncLabel : 'Guardada en este dispositivo'}
-                </span>
+                <CampaignSharingStatus
+                  campaign={activeCampaign}
+                  isCloudSync={isCloudSync}
+                  syncStatus={syncStatus}
+                  syncLabel={syncLabel}
+                  syncTitle={syncTitle}
+                  compact
+                />
                 {isCloudSync && !campaigns.some((campaign) => campaign.isRemote) && (
                   <EmptyState
                     compact

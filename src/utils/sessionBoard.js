@@ -1,3 +1,17 @@
+const getEnemyHealthStatus = (entry, showHealth) => {
+  if (entry.kind === 'hero' || !showHealth) return null;
+  const current = Number(entry.hp);
+  const max = Number(entry.maxHp);
+  if (!Number.isFinite(current) || !Number.isFinite(max) || max <= 0) return null;
+
+  const pct = Math.max(0, Math.min(100, Math.round((current / max) * 100)));
+  if (pct === 0) return 'Caído';
+  if (pct < 25) return 'Crítico';
+  if (pct < 50) return 'Malherido';
+  if (pct < 100) return 'Herido';
+  return 'Ileso';
+};
+
 export function createLiveTableSnapshot({
   entries,
   activeId,
@@ -8,9 +22,8 @@ export function createLiveTableSnapshot({
   showConditions = true,
   showHeroEffects = false,
 }) {
-  if (!Array.isArray(entries) || !activeId) return null;
+  if (!Array.isArray(entries) || entries.length === 0) return null;
   const activeIndex = entries.findIndex((entry) => entry.id === activeId);
-  if (activeIndex < 0 || entries.length === 0) return null;
 
   const enemyLabels = new Map();
   let enemyCount = 0;
@@ -35,18 +48,23 @@ export function createLiveTableSnapshot({
             : null,
         }))
       : [],
+    healthStatus: getEnemyHealthStatus(entry, showHealth),
   });
-  const turns = Array.from({ length: Math.min(entries.length, 3) }, (_, offset) =>
-    publicEntry(entries[(activeIndex + offset) % entries.length]),
-  );
-  const active = turns[0];
+  const combatants = entries.map(publicEntry);
+  const turns = activeIndex < 0
+    ? []
+    : Array.from({ length: Math.min(entries.length, 3) }, (_, offset) =>
+      publicEntry(entries[(activeIndex + offset) % entries.length]),
+    );
+  const active = turns[0] || null;
 
   return {
     round: Math.max(1, Number(round) || 1),
-    activeCharacterId: active.characterId,
-    activeName: active.name,
-    activeKind: active.kind,
+    activeCharacterId: active?.characterId || null,
+    activeName: active?.name || null,
+    activeKind: active?.kind || null,
     turns,
+    combatants,
     showInitiative,
     showHealth,
     showConditions,

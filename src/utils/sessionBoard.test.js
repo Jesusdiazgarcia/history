@@ -21,10 +21,11 @@ describe('createLiveTableSnapshot', () => {
 
     expect(snapshot.activeName).toBe('Enemigo 1');
     expect(snapshot.turns[1].name).toBe('Aventurero');
+    expect(snapshot.combatants.map((entry) => entry.name)).toEqual(['Aventurero', 'Enemigo 1']);
     expect(JSON.stringify(snapshot)).not.toContain('Asesino oculto');
   });
 
-  it('omits initiative when the DM hides it and rejects inactive encounters', () => {
+  it('omits initiative when hidden and publishes a roster before the first turn', () => {
     const hidden = createLiveTableSnapshot({
       entries: [{ id: 'hero-1', kind: 'hero', charId: '1', init: 18 }],
       activeId: 'hero-1',
@@ -34,7 +35,43 @@ describe('createLiveTableSnapshot', () => {
     });
 
     expect(hidden.turns[0].initiative).toBeNull();
+    const prepared = createLiveTableSnapshot({
+      entries: [
+        { id: 'hero-1', kind: 'hero', charId: '1', init: 18 },
+        { id: 'enemy-1', kind: 'npc', name: 'Goblin', init: 12, hp: 7, maxHp: 7 },
+      ],
+      activeId: null,
+      round: 1,
+      nameOf: () => 'Aventurero',
+    });
+
+    expect(prepared.turns).toEqual([]);
+    expect(prepared.combatants.map((entry) => entry.name)).toEqual(['Aventurero', 'Enemigo 1']);
     expect(createLiveTableSnapshot({ entries: [], activeId: null })).toBeNull();
+  });
+
+  it('shares only coarse enemy health status when health is visible', () => {
+    const visible = createLiveTableSnapshot({
+      entries: [
+        { id: 'enemy-1', kind: 'npc', name: 'Goblin', init: 12, hp: 4, maxHp: 10 },
+      ],
+      activeId: 'enemy-1',
+      round: 1,
+      nameOf: () => 'Aventurero',
+    });
+    const hidden = createLiveTableSnapshot({
+      entries: [
+        { id: 'enemy-1', kind: 'npc', name: 'Goblin', init: 12, hp: 4, maxHp: 10 },
+      ],
+      activeId: 'enemy-1',
+      round: 1,
+      nameOf: () => 'Aventurero',
+      showHealth: false,
+    });
+
+    expect(visible.combatants[0].healthStatus).toBe('Malherido');
+    expect(JSON.stringify(visible)).not.toContain('"hp"');
+    expect(hidden.combatants[0].healthStatus).toBeNull();
   });
 
   it('shares hero effects only when enabled and never publishes enemy effects', () => {

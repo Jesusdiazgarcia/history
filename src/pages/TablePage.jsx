@@ -35,6 +35,32 @@ const readLocalJson = (key, fallback) => {
     return fallback;
   }
 };
+const PUBLIC_ENEMY_HEALTH_STATUSES = new Set(['Caído', 'Crítico', 'Malherido', 'Herido', 'Ileso']);
+
+const normalizeLiveCombatant = (turn, index, liveTable) => {
+  const kind = turn.kind === 'hero' ? 'hero' : 'enemy';
+  const initiative = liveTable.showInitiative === false || turn.initiative === null
+    ? null
+    : Number.isFinite(Number(turn.initiative)) ? Number(turn.initiative) : null;
+  const enemyName = typeof turn.name === 'string' && /^Enemigo \d+$/.test(turn.name)
+    ? turn.name
+    : `Enemigo ${index + 1}`;
+
+  return {
+    id: turn.id,
+    kind,
+    characterId: kind === 'hero' && typeof turn.characterId === 'string' ? turn.characterId : null,
+    name: kind === 'hero' && typeof turn.name === 'string' ? turn.name : enemyName,
+    initiative,
+    active: Boolean(turn.active),
+    healthStatus: liveTable.showHealth !== false && PUBLIC_ENEMY_HEALTH_STATUSES.has(turn.healthStatus)
+      ? turn.healthStatus
+      : null,
+    effects: kind === 'hero' && liveTable.showHeroEffects !== false && Array.isArray(turn.effects)
+      ? turn.effects.filter((effect) => effect && typeof effect.name === 'string')
+      : [],
+  };
+};
 
 export default function TablePage() {
   const navigate = useNavigate();
@@ -87,29 +113,28 @@ export default function TablePage() {
   const recap = campaignState.playerInfo?.playerRecap || {};
   const board = campaignState.playerInfo?.playerBoard || {};
   const liveTable = campaignState.liveTable;
-  const liveTurns = Array.isArray(liveTable?.turns)
-    ? liveTable.turns
-      .filter((turn) => turn && typeof turn.id === 'string')
-      .map((turn, index) => {
-        const kind = turn.kind === 'hero' ? 'hero' : 'enemy';
-        const initiative = liveTable.showInitiative === false || turn.initiative === null
-          ? null
-          : Number.isFinite(Number(turn.initiative)) ? Number(turn.initiative) : null;
-        return {
-          id: turn.id,
-          kind,
-          characterId: kind === 'hero' && typeof turn.characterId === 'string' ? turn.characterId : null,
-          name: kind === 'hero' && typeof turn.name === 'string' ? turn.name : `Enemigo ${index + 1}`,
-          initiative,
-          active: Boolean(turn.active),
-          effects: kind === 'hero' && liveTable.showHeroEffects !== false && Array.isArray(turn.effects)
-            ? turn.effects.filter((effect) => effect && typeof effect.name === 'string')
-            : [],
-        };
-      })
+  const liveTurnEntries = Array.isArray(liveTable?.turns)
+    ? liveTable.turns.filter((turn) => turn && typeof turn.id === 'string')
     : [];
+  const liveTurns = liveTurnEntries.map((turn, index) => normalizeLiveCombatant(turn, index, liveTable));
+  const liveCombatantEntries = Array.isArray(liveTable?.combatants)
+    ? liveTable.combatants.filter((entry) => entry && typeof entry.id === 'string')
+    : liveTurnEntries;
+  const liveCombatants = liveCombatantEntries.map((entry, index) =>
+    normalizeLiveCombatant(entry, index, liveTable),
+  );
   const activeLiveTurn = liveTurns.find((turn) => turn.active) || liveTurns[0];
   const activeName = activeLiveTurn?.kind === 'enemy' ? 'Enemigo' : activeLiveTurn?.name || 'Héroe';
+  const rawCombatTargets = campaignState.combatTargets;
+  const combatTargets = rawCombatTargets && typeof rawCombatTargets === 'object' && !Array.isArray(rawCombatTargets)
+    ? rawCombatTargets
+    : {};
+  const selectedTargetId = selectedCharacter && typeof combatTargets[selectedCharacter.id] === 'string'
+    ? combatTargets[selectedCharacter.id]
+    : '';
+  const selectedCombatTarget = liveCombatants.find(
+    (combatant) => combatant.kind === 'enemy' && combatant.id === selectedTargetId,
+  ) || null;
   const poll = normalizePlayerPoll(campaignState.playerPoll);
   const pollCounts = countPlayerPollVotes(poll);
   const rawPartyLoot = campaignState.sharedPartyLoot;
@@ -222,6 +247,19 @@ export default function TablePage() {
     } catch {
       /* storage unavailable */
     }
+  };
+
+  const toggleCombatTarget = (enemyId) => {
+    if (previewMode || !selectedCharacter) return;
+    updateCampaignState((current) => {
+      const currentTargets = current.combatTargets;
+      const nextTargets = currentTargets && typeof currentTargets === 'object' && !Array.isArray(currentTargets)
+        ? { ...currentTargets }
+        : {};
+      if (nextTargets[selectedCharacter.id] === enemyId) delete nextTargets[selectedCharacter.id];
+      else nextTargets[selectedCharacter.id] = enemyId;
+      return { combatTargets: nextTargets };
+    });
   };
 
   const saveJournalEntry = (event) => {
@@ -643,7 +681,7 @@ export default function TablePage() {
           </section>
         )}
 
-        {activeLiveTurn ? (
+        {liveCombatants.length > 0 ? (
           <section
             aria-live="polite"
             aria-labelledby="live-table-title"
@@ -656,49 +694,132 @@ export default function TablePage() {
             <div className="flex items-start justify-between gap-sm">
               <div>
                 <p className="text-label-sm font-semibold uppercase tracking-wide text-semantic-magic">
-                  Combate en curso · Ronda {liveTable.round}
+                  {activeLiveTurn
+                    ? `Combate en curso · Ronda ${liveTable.round}`
+                    : `Encuentro preparado · Ronda ${liveTable.round}`}
                 </p>
                 <h2 id="live-table-title" className="mt-xs epic-heading text-title-lg text-text-primary">
                   {activeCharacterTurn
                     ? '¡Es tu turno!'
-                    : activeLiveTurn.kind === 'enemy'
+                    : activeLiveTurn?.kind === 'enemy'
                       ? 'Turno del enemigo'
-                      : `Actúa ${activeName}`}
+                      : activeLiveTurn
+                        ? `Actúa ${activeName}`
+                        : 'Enemigos en escena'}
                 </h2>
                 <p className="mt-xs text-body-sm text-text-secondary">
                   {activeCharacterTurn
                     ? 'Cuenta qué quieres intentar. La ficha de tu personaje está a un toque.'
-                    : `Ahora: ${activeName}`}
+                    : activeLiveTurn
+                      ? `Ahora: ${activeName}`
+                      : 'Marca un objetivo y tira tu ataque desde la ficha; el DM verá a quién elegiste.'}
                 </p>
               </div>
               <Icon name="swords" size={22} className="text-accent-gold" />
             </div>
-            <div className="mt-md grid grid-cols-1 gap-xs sm:grid-cols-3">
-              {liveTurns.map((turn, index) => (
-                <div
-                  key={turn.id}
-                  className={`rounded p-sm ${
-                    index === 0 ? 'bg-accent-gold/15 border border-accent-gold/30' : 'bg-surface-2'
-                  }`}
-                >
-                  <p className="text-label-sm text-text-muted">
-                    {index === 0 ? 'Ahora' : index === 1 ? 'Siguiente' : 'Después'}
-                  </p>
-                  <p className="truncate text-body-sm font-semibold text-text-primary">{turn.name}</p>
-                  {turn.initiative !== null && (
-                    <p className="text-label-sm text-text-secondary">Iniciativa {turn.initiative}</p>
-                  )}
-                  {turn.kind === 'hero' && turn.effects?.length > 0 && (
-                    <ul className="mt-xs flex flex-col gap-1">
-                      {turn.effects.map((effect) => (
-                        <li key={effect.id} className="text-label-sm text-semantic-magic">
-                          {effect.name}{Number.isFinite(effect.remainingTurns) ? ` · ${effect.remainingTurns} turnos` : ''}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              ))}
+            {liveTurns.length > 0 && (
+              <div className="mt-md grid grid-cols-1 gap-xs sm:grid-cols-3">
+                {liveTurns.map((turn, index) => (
+                  <div
+                    key={turn.id}
+                    className={`rounded p-sm ${
+                      index === 0 ? 'bg-accent-gold/15 border border-accent-gold/30' : 'bg-surface-2'
+                    }`}
+                  >
+                    <p className="text-label-sm text-text-muted">
+                      {index === 0 ? 'Ahora' : index === 1 ? 'Siguiente' : 'Después'}
+                    </p>
+                    <p className="truncate text-body-sm font-semibold text-text-primary">{turn.name}</p>
+                    {turn.initiative !== null && (
+                      <p className="text-label-sm text-text-secondary">Iniciativa {turn.initiative}</p>
+                    )}
+                    {turn.kind === 'hero' && turn.effects?.length > 0 && (
+                      <ul className="mt-xs flex flex-col gap-1">
+                        {turn.effects.map((effect) => (
+                          <li key={effect.id} className="text-label-sm text-semantic-magic">
+                            {effect.name}{Number.isFinite(effect.remainingTurns) ? ` · ${effect.remainingTurns} turnos` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="mt-md">
+              <div className="flex flex-wrap items-center justify-between gap-xs">
+                <h3 className="text-label-lg font-semibold text-text-primary">Todos los combatientes</h3>
+                <span className="text-label-sm text-text-muted">{liveCombatants.length} en escena</span>
+              </div>
+              <div className="mt-sm grid grid-cols-1 gap-xs sm:grid-cols-2 lg:grid-cols-3">
+                {liveCombatants.map((combatant) => {
+                  const isSelectedTarget = selectedCombatTarget?.id === combatant.id;
+                  const canSelectTarget = Boolean(selectedCharacter) &&
+                    !previewMode &&
+                    combatant.healthStatus !== 'Caído';
+                  return (
+                    <article
+                      key={combatant.id}
+                      className={`rounded-lg border p-sm ${
+                        combatant.active
+                          ? 'border-accent-gold/50 bg-accent-gold/10'
+                          : 'border-outline/30 bg-surface-2'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-sm">
+                        <div className="min-w-0">
+                          <p className="truncate text-body-sm font-semibold text-text-primary">
+                            {combatant.name}
+                          </p>
+                          <p className="text-label-sm text-text-secondary">
+                            {combatant.kind === 'enemy' ? 'Enemigo' : 'Aventurero'}
+                            {combatant.initiative !== null ? ` · Iniciativa ${combatant.initiative}` : ''}
+                          </p>
+                        </div>
+                        {combatant.active && (
+                          <span className="shrink-0 rounded-full bg-accent-gold/20 px-xs py-0.5 text-label-sm text-accent-gold">
+                            Actuando
+                          </span>
+                        )}
+                      </div>
+                      {combatant.kind === 'enemy' && (
+                        <div className="mt-sm flex items-center justify-between gap-xs">
+                          {combatant.healthStatus && (
+                            <span className="text-label-sm text-text-secondary">
+                              {combatant.healthStatus}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => toggleCombatTarget(combatant.id)}
+                            disabled={!canSelectTarget}
+                            aria-pressed={isSelectedTarget}
+                            aria-label={`${isSelectedTarget ? 'Quitar' : 'Elegir'} ${combatant.name} como objetivo`}
+                            className={`min-h-11 rounded px-sm text-label-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+                              isSelectedTarget
+                                ? 'bg-accent-gold text-on-accent-gold'
+                                : 'bg-surface-1 text-accent-gold'
+                            }`}
+                          >
+                            {combatant.healthStatus === 'Caído'
+                              ? 'Fuera de combate'
+                              : isSelectedTarget
+                                ? 'Objetivo elegido'
+                                : 'Elegir objetivo'}
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+              <p className="mt-sm text-label-sm text-text-secondary" aria-live="polite">
+                {selectedCombatTarget
+                  ? `Tu objetivo: ${selectedCombatTarget.name}. Tira desde tu ficha; el DM verá esta selección.`
+                  : selectedCharacter
+                    ? 'Elige un enemigo para marcarlo como objetivo.'
+                    : 'Selecciona tu personaje para poder marcar un objetivo.'}
+              </p>
             </div>
             {activeCharacterTurn && !previewMode && (
               <button

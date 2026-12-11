@@ -6,6 +6,7 @@ import DmToolsPanel from '../components/DmToolsPanel';
 import EmptyState from '../components/EmptyState';
 import CampaignModuleLoadDialog from '../components/CampaignModuleLoadDialog';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
+import CampaignSharingStatus from '../components/CampaignSharingStatus';
 import { useGame } from '../context/GameContext';
 import { CAMPAIGN_MODULES } from '../data/dndData';
 import { countPlayerPollVotes, normalizePlayerPoll, revealPendingClue } from '../utils/sessionBoard';
@@ -184,6 +185,7 @@ export default function DmPage() {
   ]);
   const [tab, setTab] = useState('quests');
   const [dmArea, setDmArea] = useState('resumen');
+  const [sessionFocus, setSessionFocus] = useState(false);
   const [prepStep, setPrepStep] = useState(0);
   const [sessionText, setSessionText] = useState({ objective: '', clue: '', npc: '' });
   const [pollForm, setPollForm] = useState({ question: '', options: '' });
@@ -222,6 +224,8 @@ export default function DmPage() {
       ? CAMPAIGN_MODULES.filter((m) => avgPartyLevel >= m.minLevel && avgPartyLevel <= m.maxLevel)
       : CAMPAIGN_MODULES;
   const sessionPrep = { ...DEFAULT_TOPICS.sessionPrep, ...(topics.sessionPrep || {}) };
+  const hasSessionFoundation = [sessionPrep.hook, sessionPrep.startingPlace]
+    .some((value) => typeof value === 'string' && value.trim());
   const activeSession = topics.session?.status === 'active';
   const campaignGuide = sessionPrep.campaignGuide &&
     typeof sessionPrep.campaignGuide === 'object' &&
@@ -264,6 +268,19 @@ export default function DmPage() {
     (character) => readinessByCharacter[character.id]?.needsHelp,
   );
   const continuityNotices = buildSessionContinuityNotices(topics);
+  const liveTable = campaignState.liveTable && typeof campaignState.liveTable === 'object'
+    ? campaignState.liveTable
+    : null;
+  const liveTurns = Array.isArray(liveTable?.turns)
+    ? liveTable.turns.filter((turn) => turn && typeof turn.name === 'string')
+    : [];
+  const activeLiveTurn = liveTurns.find((turn) => turn.active) || liveTurns[0] || null;
+  const activeQuests = (Array.isArray(topics.quests) ? topics.quests : [])
+    .filter((quest) => quest && typeof quest === 'object' && quest.status === 'Activa')
+    .slice(0, 4);
+  const recentDecisions = (Array.isArray(topics.campaignDecisions) ? topics.campaignDecisions : [])
+    .filter((decision) => decision && typeof decision.text === 'string')
+    .slice(0, 3);
 
   const loadCampaignModule = (mod, mode) => {
     setTopics((current) => ({
@@ -740,9 +757,25 @@ export default function DmPage() {
     }, 0);
   };
 
+  const openPartyWorkspace = () => {
+    setDmArea('mesa');
+    setSessionFocus(false);
+    window.setTimeout(() => {
+      document.getElementById('dm-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
+  };
+
+  const openSessionFocus = () => {
+    setDmArea('mesa');
+    setSessionFocus(true);
+    window.setTimeout(() => {
+      document.getElementById('session-focus')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 0);
+  };
+
   const startSession = () => {
     if (activeSession) {
-      openWorkspaceTab('session');
+      openSessionFocus();
       return;
     }
     const startedAt = new Date().toISOString();
@@ -764,7 +797,7 @@ export default function DmPage() {
       openingScene: campaignGuide?.openingScene || sessionPrep.startingPlace || '',
       objective: sessionPrep.hook || campaignGuide?.hook || '',
     });
-    openWorkspaceTab('session');
+    openSessionFocus();
     toast('Sesión iniciada. Quedaron guardados la asistencia y el punto de partida.', 'heal');
   };
 
@@ -800,6 +833,92 @@ export default function DmPage() {
     setPlaceForm({ name: '', secret: '', image: null });
     toast(`Lugar añadido: ${name}`, 'gold');
   };
+
+  const getNextStep = () => {
+    if (isCampaignLoading) {
+      return {
+        title: 'Cargando la campaña',
+        description: 'Espera un momento mientras se prepara la información de la party.',
+        actionLabel: 'Cargando…',
+        onAction: undefined,
+        disabled: true,
+      };
+    }
+    if (activeSession) {
+      return {
+        title: topics.session.title || 'La sesión está en curso',
+        description: 'Vuelve al turno, la escena y las decisiones activas.',
+        actionLabel: 'Ir a la sesión',
+        onAction: openSessionFocus,
+      };
+    }
+    if (characters.length === 0) {
+      return {
+        title: 'Crea el primer personaje',
+        description: 'Añade una ficha para preparar la party y organizar la sesión.',
+        actionLabel: 'Crear personaje',
+        onAction: () => navigate('/forja'),
+      };
+    }
+    if (activeLiveTurn) {
+      return {
+        title: `Turno de ${activeLiveTurn.name}`,
+        description: `Combate en curso · Ronda ${liveTable.round || 1}.`,
+        actionLabel: 'Abrir turno',
+        onAction: openSessionFocus,
+      };
+    }
+    if (activePoll) {
+      return {
+        title: 'La party tiene una decisión abierta',
+        description: activePoll.question,
+        actionLabel: 'Ver decisión',
+        onAction: openSessionFocus,
+      };
+    }
+    if (helpRequestedCharacters.length > 0) {
+      return {
+        title: `${helpRequestedCharacters[0].name} necesita ayuda`,
+        description: 'Revisa la preparación de la party antes de empezar.',
+        actionLabel: 'Revisar party',
+        onAction: openPartyWorkspace,
+      };
+    }
+    if (needsAttention.length > 0) {
+      return {
+        title: 'Revisa el estado de la party',
+        description: `${needsAttention[0].character.name} tiene recursos o PG que requieren atención.`,
+        actionLabel: 'Revisar personajes',
+        onAction: openPartyWorkspace,
+      };
+    }
+    if (continuityNotices.length > 0) {
+      return {
+        title: 'Hay un cabo suelto por revisar',
+        description: continuityNotices[0].text,
+        actionLabel: 'Abrir pendiente',
+        onAction: () => openWorkspaceTab(continuityNotices[0].tab),
+      };
+    }
+    if (!hasSessionFoundation && !campaignGuide) {
+      return {
+        title: 'Prepara el punto de partida',
+        description: 'Define un gancho o un lugar inicial; con eso basta para comenzar.',
+        actionLabel: 'Preparar sesión',
+        onAction: () => {
+          setPrepStep(0);
+          setDmArea('preparar');
+        },
+      };
+    }
+    return {
+      title: 'La party está lista para jugar',
+      description: 'Inicia la sesión para abrir una vista enfocada en el turno, la escena y las misiones.',
+      actionLabel: 'Iniciar sesión',
+      onAction: startSession,
+    };
+  };
+  const nextStep = getNextStep();
 
   if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
     return (
@@ -940,11 +1059,155 @@ export default function DmPage() {
           ))}
         </nav>
 
+        {dmArea === 'mesa' && (
+          <section
+            id="session-focus"
+            className="scroll-mt-24 rounded-lg border border-accent-gold/35 bg-surface-1 p-md lg:p-lg"
+          >
+            <div className="flex flex-col gap-sm sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">
+                  {activeSession ? 'Sesión en curso' : 'Vista de mesa'}
+                </p>
+                <h2 className="mt-xs epic-heading text-title-md text-text-primary">
+                  {activeSession ? topics.session.title || 'Seguimiento de sesión' : 'En mesa'}
+                </h2>
+                <p className="mt-xs text-body-sm text-text-secondary">
+                  {sessionFocus
+                    ? 'Turno, escena, decisiones y misiones activas.'
+                    : 'Activa el modo enfocado para dejar a la vista solo lo necesario durante la partida.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSessionFocus((focused) => !focused)}
+                aria-pressed={sessionFocus}
+                className={`inline-flex min-h-11 items-center justify-center gap-xs rounded px-md text-label-sm font-semibold ${
+                  sessionFocus
+                    ? 'bg-accent-gold text-on-accent-gold'
+                    : 'bg-surface-2 text-accent-gold'
+                }`}
+              >
+                <Icon name={sessionFocus ? 'tune' : 'center_focus_strong'} size={18} />
+                {sessionFocus ? 'Mostrar herramientas' : 'Enfocar sesión'}
+              </button>
+            </div>
+            {sessionFocus && (
+              <div className="mt-md grid grid-cols-1 gap-sm lg:grid-cols-2">
+                <article className="rounded-lg border-subtle bg-surface-2 p-sm lg:col-span-2">
+                  <h3 className="text-label-lg font-semibold text-accent-gold">Escena actual</h3>
+                  <p className="mt-xs text-body-sm font-semibold text-text-primary">
+                    {topics.playerBoard.sceneTitle || topics.session.sceneTitle || 'Sin escena publicada'}
+                  </p>
+                  <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-secondary">
+                    {topics.playerBoard.sceneText || topics.session.openingScene || 'Publica una escena desde las herramientas del DM para mostrarla aquí.'}
+                  </p>
+                  {topics.session.objective && (
+                    <p className="mt-sm text-label-sm text-semantic-magic">
+                      Objetivo: {topics.session.objective}
+                    </p>
+                  )}
+                </article>
+                <article className="rounded-lg border-subtle bg-surface-2 p-sm">
+                  <h3 className="text-label-lg font-semibold text-text-primary">Turno actual</h3>
+                  {activeLiveTurn ? (
+                    <p className="mt-xs text-body-sm text-text-primary">
+                      Ronda {liveTable.round || 1} · {activeLiveTurn.name}
+                    </p>
+                  ) : (
+                    <p className="mt-xs text-body-sm text-text-secondary">No hay un turno compartido activo.</p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/combate')}
+                    className="mt-sm min-h-11 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold"
+                  >
+                    {activeLiveTurn ? 'Abrir combate' : 'Preparar combate'}
+                  </button>
+                </article>
+                <article className="rounded-lg border-subtle bg-surface-2 p-sm">
+                  <h3 className="text-label-lg font-semibold text-text-primary">Decisión del grupo</h3>
+                  {activePoll ? (
+                    <>
+                      <p className="mt-xs text-body-sm text-text-primary">{activePoll.question}</p>
+                      <ul className="mt-xs flex flex-col gap-xs">
+                        {activePoll.options.slice(0, 4).map((option) => (
+                          <li key={option.id} className="flex justify-between gap-sm rounded bg-surface-1 px-sm py-xs text-label-sm text-text-secondary">
+                            <span>{option.label}</span>
+                            <span>{pollCounts[option.id] || 0}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <p className="mt-xs text-body-sm text-text-secondary">No hay una votación abierta.</p>
+                  )}
+                </article>
+                <article className="rounded-lg border-subtle bg-surface-2 p-sm">
+                  <h3 className="text-label-lg font-semibold text-text-primary">Misiones activas</h3>
+                  {activeQuests.length ? (
+                    <ul className="mt-xs flex flex-col gap-xs">
+                      {activeQuests.map((quest) => (
+                        <li key={quest.id} className="rounded bg-surface-1 px-sm py-xs text-body-sm text-text-secondary">
+                          {quest.title}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-xs text-body-sm text-text-secondary">No hay misiones activas.</p>
+                  )}
+                </article>
+                <article className="rounded-lg border-subtle bg-surface-2 p-sm">
+                  <h3 className="text-label-lg font-semibold text-text-primary">Decisiones recientes</h3>
+                  {recentDecisions.length ? (
+                    <ul className="mt-xs flex flex-col gap-xs">
+                      {recentDecisions.map((decision) => (
+                        <li key={decision.id} className="rounded bg-surface-1 px-sm py-xs text-body-sm text-text-secondary">
+                          {decision.text}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-xs text-body-sm text-text-secondary">Las decisiones de la party aparecerán aquí.</p>
+                  )}
+                </article>
+              </div>
+            )}
+          </section>
+        )}
+
         <section
           hidden={dmArea !== 'resumen'}
           className={dmArea === 'resumen' ? 'grid grid-cols-1 gap-md lg:grid-cols-2' : 'hidden'}
           aria-label="Resumen de atención"
         >
+          <div className="lg:col-span-2 rounded-lg border border-accent-gold/40 bg-accent-gold/5 p-md">
+            <div className="flex flex-col gap-sm sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="epic-heading text-title-md text-accent-gold">Qué hago ahora</h2>
+                <h3 className="mt-xs text-body-md font-semibold text-text-primary">{nextStep.title}</h3>
+                <p className="mt-xs text-body-sm text-text-secondary">{nextStep.description}</p>
+              </div>
+              <button
+                type="button"
+                onClick={nextStep.onAction}
+                disabled={nextStep.disabled}
+                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-xs rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {nextStep.actionLabel}
+                {!nextStep.disabled && <Icon name="arrow_forward" size={16} />}
+              </button>
+            </div>
+          </div>
+          <div className="lg:col-span-2">
+            <CampaignSharingStatus
+              campaign={activeCampaign}
+              isCloudSync={isCloudSync}
+              syncStatus={syncStatus}
+              syncLabel={syncLabel}
+              syncTitle={syncTitle}
+            />
+          </div>
           <div className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
             <div className="flex items-center justify-between gap-sm">
               <h2 className="epic-heading text-title-md text-accent-gold">Qué necesita atención</h2>
@@ -2363,7 +2626,7 @@ export default function DmPage() {
             )}
           </aside>
         </div>
-        <div hidden={dmArea !== 'mesa'} className={dmArea === 'mesa' ? 'block' : 'hidden'}>
+        <div hidden={dmArea !== 'mesa' || sessionFocus} className={dmArea === 'mesa' && !sessionFocus ? 'block' : 'hidden'}>
           <DmToolsPanel
             activeCampaign={activeCampaign}
             npcs={topics.npcs}
