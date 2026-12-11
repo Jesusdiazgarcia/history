@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
 import EmptyState from '../components/EmptyState';
@@ -134,6 +134,7 @@ export default function RosterPage() {
     () => !readIncomingInviteCode() && shouldShowWelcomeTutorial(),
   );
   const [creatingCampaign, setCreatingCampaign] = useState(false);
+  const [autoOpenInviteCampaignId, setAutoOpenInviteCampaignId] = useState('');
   const [savingCampaign, setSavingCampaign] = useState(false);
   const [campaignCreateError, setCampaignCreateError] = useState('');
   const [newCampaignName, setNewCampaignName] = useState('');
@@ -191,6 +192,9 @@ export default function RosterPage() {
   const campaignMenuRef = useRef(null);
   const moreMenuRef = useRef(null);
   const inviteOpenedFromLinkRef = useRef(Boolean(readIncomingInviteCode()));
+  const handleAutoCloseInvite = useCallback(() => {
+    setAutoOpenInviteCampaignId('');
+  }, []);
 
   const handleCampaignCoverChange = async (event) => {
     const file = event.currentTarget.files?.[0];
@@ -716,9 +720,13 @@ export default function RosterPage() {
                         }
                         setNewCampaignName('');
                         setCreatingCampaign(false);
+                        setAutoOpenInviteCampaignId(created.isRemote ? created.id : '');
+                        if (created.isRemote && campaignMenuRef.current) {
+                          campaignMenuRef.current.open = false;
+                        }
                         toast(
                           created.isRemote
-                            ? 'Campaña compartida creada. Copia la invitación para tu party.'
+                            ? 'Campaña compartida creada. Prepara la invitación para tu party.'
                             : `Campaña local creada: ${created.name}`,
                           'heal',
                         );
@@ -756,7 +764,11 @@ export default function RosterPage() {
                         disabled={savingCampaign || !newCampaignName.trim()}
                         className="min-h-11 flex-1 rounded bg-accent-gold px-sm text-body-sm font-semibold text-on-accent-gold disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {savingCampaign ? 'Creando…' : 'Crear campaña'}
+                        {savingCampaign
+                          ? 'Creando…'
+                          : isCloudSync
+                            ? 'Crear campaña compartida'
+                            : 'Crear campaña local'}
                       </button>
                       <button
                         type="button"
@@ -781,7 +793,7 @@ export default function RosterPage() {
                     className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
                   >
                     <Icon name="add" size={18} />
-                    Crear campaña
+                    Nueva campaña…
                   </button>
                 )}
                 {activeCampaign?.role === 'owner' && (
@@ -790,6 +802,8 @@ export default function RosterPage() {
                       <CampaignInviteShareButton
                         campaign={activeCampaign}
                         toast={toast}
+                        autoOpen={autoOpenInviteCampaignId === activeCampaign.id}
+                        onAutoClose={handleAutoCloseInvite}
                         onShareStart={() => {
                           if (campaignMenuRef.current) campaignMenuRef.current.open = false;
                         }}

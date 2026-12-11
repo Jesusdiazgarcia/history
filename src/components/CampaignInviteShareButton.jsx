@@ -8,15 +8,26 @@ export default function CampaignInviteShareButton({
   toast,
   className,
   onShareStart,
+  autoOpen = false,
+  onAutoClose,
+  label = 'Invitar jugadores',
 }) {
   const [inviteUrl, setInviteUrl] = useState('');
   const [copyFailed, setCopyFailed] = useState(false);
+  const autoInviteUrl = autoOpen
+    ? createInviteLink(
+      new URL(import.meta.env.BASE_URL, window.location.origin).toString(),
+      campaign.inviteCode,
+    )
+    : '';
+  const activeInviteUrl = inviteUrl || autoInviteUrl;
 
   const copyInviteLink = async () => {
     try {
-      await navigator.clipboard.writeText(inviteUrl);
+      await navigator.clipboard.writeText(activeInviteUrl);
       setInviteUrl('');
       setCopyFailed(false);
+      if (autoOpen) onAutoClose?.();
       toast('Enlace de invitación copiado.', 'gold');
     } catch (error) {
       console.error('No se pudo copiar el enlace de invitación.', error);
@@ -58,18 +69,19 @@ export default function CampaignInviteShareButton({
     <>
       <button type="button" onClick={shareInvite} className={className}>
         <Icon name="share" size={18} />
-        Compartir enlace
+        {label}
       </button>
       <CampaignInviteDialog
-        open={Boolean(inviteUrl)}
+        open={Boolean(activeInviteUrl)}
         mode="share"
         campaignName={campaign.name}
-        inviteUrl={inviteUrl}
+        inviteUrl={activeInviteUrl}
         copyFailed={copyFailed}
         onCopyLink={copyInviteLink}
         onClose={() => {
           setInviteUrl('');
           setCopyFailed(false);
+          if (autoOpen) onAutoClose?.();
         }}
       />
     </>
