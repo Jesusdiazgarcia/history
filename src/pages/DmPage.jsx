@@ -14,6 +14,7 @@ import { buildSessionContinuityNotices } from '../utils/sessionContinuity';
 import { appendCampaignActivity, assignLootOffer } from '../utils/campaignInteractions';
 import { buildCampaignModuleLoadPatch, buildChapterSessionPrepPatch } from '../utils/campaignModuleLoad';
 import { splitDmTopics } from '../utils/dmTopicState';
+import { readImageFile } from '../utils/imageFile';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import {
   hpPct,
@@ -77,6 +78,12 @@ const DEFAULT_TOPICS = {
     clock: 0,
   },
 };
+
+const DM_AREAS = [
+  { key: 'resumen', label: 'Resumen', description: 'Alertas y continuidad', icon: 'dashboard' },
+  { key: 'preparar', label: 'Preparar', description: 'Sesión y aventuras', icon: 'edit_note' },
+  { key: 'mesa', label: 'En mesa', description: 'Party y herramientas', icon: 'groups' },
+];
 
 const normalizeLines = (value) =>
   Array.isArray(value) ? value.filter((line) => typeof line === 'string') : [];
@@ -176,6 +183,7 @@ export default function DmPage() {
     updatePrivateCampaignState,
   ]);
   const [tab, setTab] = useState('quests');
+  const [dmArea, setDmArea] = useState('resumen');
   const [prepStep, setPrepStep] = useState(0);
   const [sessionText, setSessionText] = useState({ objective: '', clue: '', npc: '' });
   const [pollForm, setPollForm] = useState({ question: '', options: '' });
@@ -197,7 +205,10 @@ export default function DmPage() {
   useEffect(() => {
     if (!requestedTool) return;
     const timer = window.setTimeout(() => {
-      document.getElementById('dm-tools')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setDmArea('mesa');
+      window.requestAnimationFrame(() => {
+        document.getElementById('dm-tools')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
     }, 0);
     return () => window.clearTimeout(timer);
   }, [requestedTool]);
@@ -281,11 +292,25 @@ export default function DmPage() {
     voice: '',
     motivation: '',
     publicDescription: '',
+    portrait: null,
   });
-  const [placeForm, setPlaceForm] = useState({ name: '', secret: '' });
+  const [placeForm, setPlaceForm] = useState({ name: '', secret: '', image: null });
   const [lootOfferDraft, setLootOfferDraft] = useState('');
   const [decisionDraft, setDecisionDraft] = useState('');
   const [worldConsequenceDraft, setWorldConsequenceDraft] = useState('');
+
+  const handleTopicImageChange = async (event, field, setForm) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    try {
+      const image = await readImageFile(file);
+      setForm((current) => ({ ...current, [field]: image }));
+    } catch (error) {
+      console.error(`No se pudo cargar la imagen de ${field === 'portrait' ? 'PNJ' : 'lugar'}.`, error);
+      toast(error.message, 'danger');
+    }
+  };
 
   useEffect(() => {
     try {
@@ -375,6 +400,7 @@ export default function DmPage() {
           voice: npcForm.voice.trim(),
           motivation: npcForm.motivation.trim(),
           publicDescription: npcForm.publicDescription.trim(),
+          portrait: npcForm.portrait,
         },
         ...t.npcs,
       ],
@@ -386,6 +412,7 @@ export default function DmPage() {
       voice: '',
       motivation: '',
       publicDescription: '',
+      portrait: null,
     });
     toast(`PNJ añadido: ${name}`, 'gold');
   };
@@ -395,6 +422,7 @@ export default function DmPage() {
       id: npc.id,
       name: npc.name,
       description: npc.publicDescription || '',
+      portrait: npc.portrait || null,
       updatedAt: new Date().toISOString(),
     };
     setTopics((current) => ({
@@ -706,6 +734,7 @@ export default function DmPage() {
 
   const openWorkspaceTab = (nextTab) => {
     setTab(nextTab);
+    setDmArea('preparar');
     window.setTimeout(() => {
       document.getElementById('dm-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 0);
@@ -764,11 +793,11 @@ export default function DmPage() {
     setTopics((t) => ({
       ...t,
       places: [
-        { id: crypto.randomUUID(), name, secret: placeForm.secret.trim() },
+        { id: crypto.randomUUID(), name, secret: placeForm.secret.trim(), image: placeForm.image },
         ...t.places,
       ],
     }));
-    setPlaceForm({ name: '', secret: '' });
+    setPlaceForm({ name: '', secret: '', image: null });
     toast(`Lugar añadido: ${name}`, 'gold');
   };
 
@@ -882,7 +911,40 @@ export default function DmPage() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter flex flex-col gap-lg">
-        <section className="grid grid-cols-1 lg:grid-cols-2 gap-md" aria-label="Resumen de atención">
+        <nav
+          aria-label="Secciones de la mesa del DM"
+          className="grid grid-cols-3 gap-xs rounded-lg border-subtle bg-surface-1 p-xs sm:gap-sm sm:p-sm"
+        >
+          {DM_AREAS.map((area) => (
+            <button
+              key={area.key}
+              type="button"
+              aria-pressed={dmArea === area.key}
+              onClick={() => setDmArea(area.key)}
+              className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded px-1 text-center transition-colors sm:min-h-16 sm:gap-1 sm:px-sm ${
+                dmArea === area.key
+                  ? 'bg-accent-gold text-on-accent-gold'
+                  : 'bg-surface-2 text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <span className="inline-flex items-center gap-xs text-label-lg font-semibold">
+                <Icon name={area.icon} size={16} />
+                {area.label}
+              </span>
+              <span className={`hidden text-label-sm sm:block ${
+                dmArea === area.key ? 'text-on-accent-gold/80' : 'text-text-muted'
+              }`}>
+                {area.description}
+              </span>
+            </button>
+          ))}
+        </nav>
+
+        <section
+          hidden={dmArea !== 'resumen'}
+          className={dmArea === 'resumen' ? 'grid grid-cols-1 gap-md lg:grid-cols-2' : 'hidden'}
+          aria-label="Resumen de atención"
+        >
           <div className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
             <div className="flex items-center justify-between gap-sm">
               <h2 className="epic-heading text-title-md text-accent-gold">Qué necesita atención</h2>
@@ -937,10 +999,7 @@ export default function DmPage() {
                     <li key={notice.id}>
                       <button
                         type="button"
-                        onClick={() => {
-                          setTab(notice.tab);
-                          document.getElementById('dm-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                        }}
+                        onClick={() => openWorkspaceTab(notice.tab)}
                         className="min-h-11 w-full rounded bg-surface-1 px-sm text-left text-label-sm text-accent-gold"
                       >
                         {notice.text}
@@ -954,10 +1013,7 @@ export default function DmPage() {
             </div>
             <button
               type="button"
-              onClick={() => {
-                setTab('session');
-                document.getElementById('dm-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }}
+              onClick={() => openWorkspaceTab('session')}
               className="self-start px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:bg-surface-hover"
             >
               Continuar preparando sesión
@@ -965,7 +1021,11 @@ export default function DmPage() {
           </div>
         </section>
 
-        <section id="session-prep" className="scroll-mt-24 rounded-lg border border-accent-gold/35 bg-surface-1 p-md lg:p-lg">
+        <section
+          id="session-prep"
+          hidden={dmArea !== 'preparar'}
+          className={dmArea === 'preparar' ? 'scroll-mt-24 rounded-lg border border-accent-gold/35 bg-surface-1 p-md lg:p-lg' : 'hidden'}
+        >
           <div className="flex flex-col gap-sm sm:flex-row sm:items-start sm:justify-between">
             <div>
               <span className="text-label-sm font-semibold uppercase tracking-wider text-accent-gold">Preparación guiada</span>
@@ -1103,7 +1163,10 @@ export default function DmPage() {
           </div>
         </section>
 
-        <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+        <section
+          hidden={dmArea !== 'preparar'}
+          className={dmArea === 'preparar' ? 'flex flex-col gap-sm rounded-lg border-subtle bg-surface-1 p-md' : 'hidden'}
+        >
           <div className="flex flex-wrap items-center justify-between gap-sm">
             <div>
               <h2 className="epic-heading text-title-md text-accent-gold">
@@ -1217,9 +1280,15 @@ export default function DmPage() {
           </div>
         </section>
 
-        <div id="dm-workspace" className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start scroll-mt-24">
+        <div
+          id="dm-workspace"
+          hidden={dmArea !== 'mesa' && dmArea !== 'preparar'}
+          className={dmArea === 'mesa' || dmArea === 'preparar'
+            ? 'grid grid-cols-1 items-start gap-lg scroll-mt-24'
+            : 'hidden'}
+        >
           {/* Party en vivo */}
-          <section className="lg:col-span-7 flex flex-col gap-md">
+          <section hidden={dmArea !== 'mesa'} className={dmArea === 'mesa' ? 'flex flex-col gap-md' : 'hidden'}>
             <h2 className="epic-heading text-title-md text-accent-gold">
               Party en Vivo ({characters.filter((hero) => topics.attendance[hero.id] !== false).length}/{characters.length})
             </h2>
@@ -1367,7 +1436,10 @@ export default function DmPage() {
           </section>
 
           {/* Temas de campaña */}
-          <aside className="lg:col-span-5 bg-surface-1 border-ornate rounded-lg p-md flex flex-col gap-md">
+          <aside
+            hidden={dmArea !== 'preparar'}
+            className={dmArea === 'preparar' ? 'flex flex-col gap-md rounded-lg border-ornate bg-surface-1 p-md' : 'hidden'}
+          >
             <h2 className="epic-heading text-title-md text-accent-gold">Temas de Campaña</h2>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-0.5 rounded bg-surface-2 border-subtle">
@@ -1565,6 +1637,35 @@ export default function DmPage() {
                       className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
                     />
                   </label>
+                  <div className="flex flex-wrap items-center gap-xs">
+                    {npcForm.portrait && (
+                      <img
+                        src={npcForm.portrait}
+                        alt="Vista previa del retrato del PNJ"
+                        className="h-14 w-14 rounded object-cover"
+                      />
+                    )}
+                    <label className="inline-flex min-h-11 cursor-pointer items-center gap-xs rounded bg-surface-2 px-sm text-label-sm text-text-secondary">
+                      <Icon name="image" size={16} />
+                      {npcForm.portrait ? 'Cambiar retrato' : 'Añadir retrato'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        aria-label="Añadir retrato del PNJ"
+                        className="sr-only"
+                        onChange={(event) => handleTopicImageChange(event, 'portrait', setNpcForm)}
+                      />
+                    </label>
+                    {npcForm.portrait && (
+                      <button
+                        type="button"
+                        onClick={() => setNpcForm((current) => ({ ...current, portrait: null }))}
+                        className="min-h-11 px-sm text-label-sm text-semantic-danger"
+                      >
+                        Quitar retrato
+                      </button>
+                    )}
+                  </div>
                   <p className="text-label-sm text-text-muted">
                     La voz, motivación y notas del DM permanecen privadas.
                   </p>
@@ -1582,11 +1683,24 @@ export default function DmPage() {
                       className="flex flex-col gap-sm p-sm rounded bg-surface-2 border-subtle text-body-sm"
                     >
                       <div className="flex items-start justify-between gap-sm">
-                        <div className="min-w-0">
+                        <div className="flex min-w-0 items-start gap-sm">
+                          {n.portrait ? (
+                            <img
+                              src={n.portrait}
+                              alt={`Retrato de ${n.name}`}
+                              className="h-16 w-14 shrink-0 rounded object-cover"
+                            />
+                          ) : (
+                            <span className="flex h-16 w-14 shrink-0 items-center justify-center rounded bg-surface-1 text-text-muted">
+                              <Icon name="person" size={20} />
+                            </span>
+                          )}
+                          <div className="min-w-0">
                           <p className="font-semibold text-text-primary break-words">{n.name}</p>
                           {n.role && <p className="text-label-sm text-text-secondary">{n.role}</p>}
                           {n.voice && <p className="text-label-sm text-text-secondary">Voz: {n.voice}</p>}
                           {n.motivation && <p className="text-label-sm text-text-secondary">Busca: {n.motivation}</p>}
+                          </div>
                         </div>
                         <span
                           className={`shrink-0 rounded-full px-2 py-0.5 text-label-sm font-semibold ${
@@ -2160,8 +2274,37 @@ export default function DmPage() {
                     value={placeForm.name}
                     onChange={(e) => setPlaceForm((f) => ({ ...f, name: e.target.value }))}
                     placeholder="Nombre del lugar o facción"
-                    className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                    className="min-h-11 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
                   />
+                  <div className="flex flex-wrap items-center gap-xs">
+                    {placeForm.image && (
+                      <img
+                        src={placeForm.image}
+                        alt="Vista previa de la imagen del lugar"
+                        className="h-14 w-14 rounded object-cover"
+                      />
+                    )}
+                    <label className="inline-flex min-h-11 cursor-pointer items-center gap-xs rounded bg-surface-2 px-sm text-label-sm text-text-secondary">
+                      <Icon name="image" size={16} />
+                      {placeForm.image ? 'Cambiar imagen' : 'Añadir imagen'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        aria-label="Añadir imagen del lugar"
+                        className="sr-only"
+                        onChange={(event) => handleTopicImageChange(event, 'image', setPlaceForm)}
+                      />
+                    </label>
+                    {placeForm.image && (
+                      <button
+                        type="button"
+                        onClick={() => setPlaceForm((current) => ({ ...current, image: null }))}
+                        className="min-h-11 px-sm text-label-sm text-semantic-danger"
+                      >
+                        Quitar imagen
+                      </button>
+                    )}
+                  </div>
                   <div className="flex items-center gap-xs">
                     <input
                       type="text"
@@ -2184,9 +2327,22 @@ export default function DmPage() {
                       key={p.id}
                       className="flex items-start justify-between gap-sm p-sm rounded bg-surface-2 border-subtle text-body-sm"
                     >
-                      <div className="min-w-0">
+                      <div className="flex min-w-0 items-start gap-sm">
+                        {p.image ? (
+                          <img
+                            src={p.image}
+                            alt={`Imagen de ${p.name}`}
+                            className="h-16 w-16 shrink-0 rounded object-cover"
+                          />
+                        ) : (
+                          <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded bg-surface-1 text-text-muted">
+                            <Icon name="landscape" size={20} />
+                          </span>
+                        )}
+                        <div className="min-w-0">
                         <p className="font-semibold text-text-primary">{p.name}</p>
                         {p.secret && <p className="text-label-sm text-text-secondary mt-0.5">{p.secret}</p>}
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -2207,23 +2363,25 @@ export default function DmPage() {
             )}
           </aside>
         </div>
-        <DmToolsPanel
-          activeCampaign={activeCampaign}
-          npcs={topics.npcs}
-          characters={sessionParticipants}
-          toast={toast}
-          onOpenCombat={() => navigate('/combate')}
-          privateCampaignState={privateCampaignState}
-          updatePrivateCampaignState={updatePrivateCampaignState}
-          isCloudSync={isCloudSync}
-          syncStatus={syncStatus}
-          initialTab={requestedTool}
-          publicSceneTitle={topics.playerBoard.sceneTitle}
-          publicSceneId={topics.playerBoard.sceneId}
-          onPublishScene={publishScene}
-          onClearPublishedScene={clearPublishedScene}
-          onOpenProjector={() => window.open('/mesa?projector=1', 'dm-projector', 'popup=yes,width=1280,height=800')}
-        />
+        <div hidden={dmArea !== 'mesa'} className={dmArea === 'mesa' ? 'block' : 'hidden'}>
+          <DmToolsPanel
+            activeCampaign={activeCampaign}
+            npcs={topics.npcs}
+            characters={sessionParticipants}
+            toast={toast}
+            onOpenCombat={() => navigate('/combate')}
+            privateCampaignState={privateCampaignState}
+            updatePrivateCampaignState={updatePrivateCampaignState}
+            isCloudSync={isCloudSync}
+            syncStatus={syncStatus}
+            initialTab={requestedTool}
+            publicSceneTitle={topics.playerBoard.sceneTitle}
+            publicSceneId={topics.playerBoard.sceneId}
+            onPublishScene={publishScene}
+            onClearPublishedScene={clearPublishedScene}
+            onOpenProjector={() => window.open('/mesa?projector=1', 'dm-projector', 'popup=yes,width=1280,height=800')}
+          />
+        </div>
       </main>
 
       <CampaignModuleLoadDialog

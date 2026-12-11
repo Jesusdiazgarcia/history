@@ -11,6 +11,7 @@ import LevelUpModal from '../components/sheet/LevelUpModal';
 import InventoryPanel from '../components/sheet/InventoryPanel';
 import { useGame } from '../context/GameContext';
 import { ATTRS, CLASS_RESOURCE_PRESETS, FEATS, SKILLS } from '../data/dndData';
+import { portraitFocusStyle } from '../utils/portraitFocus';
 import { suggestActionChecks } from '../utils/actionGuidance';
 import { consumeInventoryItem, undoInventoryItemUse } from '../utils/inventoryUsage';
 import {
@@ -1003,7 +1004,7 @@ export default function SheetPage() {
     }
   };
   const sheetSectionVisibility = (section) =>
-    `${tab === section ? 'flex' : 'hidden'} ${readingMode ? '' : 'lg:flex'}`;
+    tab === section ? 'flex' : 'hidden';
   const slotLevels = Object.keys(char.slots || {});
   const castingMod = mod(char.stats[char.casting || 'car']);
   const pactLevel = char.pactLevel;
@@ -1058,14 +1059,15 @@ export default function SheetPage() {
       {/* Header */}
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
-          <button onClick={() => navigate('/')} className="flex items-center gap-md min-w-0 text-left">
-            <div className="relative w-12 h-12 rounded-lg overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold">
+          <button onClick={() => navigate('/')} className="group flex items-center gap-md min-w-0 text-left">
+            <div className="relative w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold">
               <Icon name={char.icon || 'shield_person'} size={24} className="absolute" />
               {char.portrait && (
                 <img
                   src={char.portrait}
                   alt={`Retrato de ${char.name}`}
-                  className="relative w-full h-full object-cover"
+                  className="portrait-image relative w-full h-full object-cover"
+                  style={portraitFocusStyle(char.portraitFocus)}
                   onError={(e) => {
                     e.currentTarget.style.display = 'none';
                   }}
@@ -1190,9 +1192,8 @@ export default function SheetPage() {
           </div>
         </div>
 
-        {/* Mobile tabs */}
-        <nav aria-label="Secciones de hoja" className="lg:hidden border-t border-outline/30 bg-surface-1/95">
-          <div className="grid grid-cols-4 gap-xs px-sm py-xs">
+        <nav aria-label="Secciones de hoja" className="border-t border-outline/30 bg-surface-1/95">
+          <div className="mx-auto grid max-w-5xl grid-cols-4 gap-xs px-sm py-xs lg:px-lg">
             {[
               ['atributos', 'Atributos'],
               ['combate', 'Combate'],
@@ -1201,8 +1202,10 @@ export default function SheetPage() {
             ].map(([key, label]) => (
               <button
                 key={key}
+                type="button"
                 onClick={() => setTab(key)}
-                className={`py-sm rounded text-label-sm font-semibold transition-colors ${
+                aria-pressed={tab === key}
+                className={`min-h-11 rounded py-sm text-label-sm font-semibold transition-colors ${
                   tab === key
                     ? 'bg-surface-2 text-accent-gold border border-accent-gold/40'
                     : 'text-text-secondary hover:text-text-primary'
@@ -1215,7 +1218,7 @@ export default function SheetPage() {
         </nav>
       </header>
 
-      <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter">
+      <main className="max-w-5xl mx-auto px-lg py-lg pb-24 page-enter">
         {explainedRoll && (
           <aside
             role="status"
@@ -1647,7 +1650,7 @@ export default function SheetPage() {
             )}
           </details>
         )}
-        <div className="grid grid-cols-1 gap-lg lg:grid-cols-[320px_minmax(0,1fr)_340px] items-start">
+        <div className="grid grid-cols-1 gap-lg items-start">
           {/* ============ LEFT: ATRIBUTOS / SALVACIONES / HABILIDADES ============ */}
           <aside
             className={`${sheetSectionVisibility('atributos')} flex-col gap-md`}

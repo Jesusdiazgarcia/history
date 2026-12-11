@@ -15,6 +15,12 @@ import {
   SUBCLASSES,
 } from '../data/dndData';
 import { mod, signed, xpForLevel, buildClassSlots } from '../utils/character';
+import { readImageFile } from '../utils/imageFile';
+import {
+  DEFAULT_PORTRAIT_FOCUS,
+  normalizePortraitFocus,
+  portraitFocusStyle,
+} from '../utils/portraitFocus';
 
 const INITIAL_BASES = { fue: 15, des: 12, con: 14, int: 8, sab: 10, car: 13 };
 const RECOMMENDED_ATTRS = {
@@ -46,16 +52,16 @@ const RANDOM_NAMES = [
 
 function ArtBand({ src, alt, title, selected, badge }) {
   return (
-    <div className="relative h-24 w-full overflow-hidden rounded-t-[7px] bg-surface-hover">
+    <div className="relative h-40 w-full overflow-hidden rounded-t-[7px] bg-surface-hover sm:h-44 lg:h-48">
       {src && (
         <img
           src={src}
           alt={alt}
           loading="lazy"
-          className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-110"
+          className="h-full w-full object-cover object-[center_35%] transition-transform duration-500 group-hover:scale-[1.04]"
         />
       )}
-      <div className="absolute inset-0 bg-gradient-to-t from-surface-2 via-surface-2/25 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-t from-surface-2/85 via-surface-2/15 to-transparent" />
       {badge}
       <span
         className={`absolute bottom-xs left-md epic-heading text-title-md drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)] ${
@@ -196,6 +202,7 @@ export default function BuilderPage() {
   const [pickedSkills, setPickedSkills] = useState(['atletismo', 'intimidación']);
   const [bases, setBases] = useState(INITIAL_BASES);
   const [portrait, setPortrait] = useState(null);
+  const [portraitFocus, setPortraitFocus] = useState(DEFAULT_PORTRAIT_FOCUS);
 
   const inspireCharacter = () => {
     const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -213,21 +220,17 @@ export default function BuilderPage() {
     toast(`Inspiración: ${nextName} (${nextLineage.name} · ${nextCls.name})`, 'gold');
   };
 
-  const handlePortrait = (event) => {
+  const handlePortrait = async (event) => {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      toast('El archivo debe ser una imagen', 'danger');
-      return;
+    try {
+      setPortrait(await readImageFile(file));
+      setPortraitFocus(DEFAULT_PORTRAIT_FOCUS);
+    } catch (error) {
+      console.error('No se pudo cargar el retrato del personaje.', error);
+      toast(error.message, 'danger');
     }
-    if (file.size > 600 * 1024) {
-      toast('La imagen debe pesar menos de 600 KB', 'danger');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => setPortrait(reader.result);
-    reader.readAsDataURL(file);
   };
 
   const spent = useMemo(
@@ -332,6 +335,7 @@ export default function BuilderPage() {
       shortClass: `${lineage.name} · ${cls.name} ${level}`,
       level,
       portrait,
+      portraitFocus: normalizePortraitFocus(portraitFocus),
       icon: 'shield_person',
       alignment,
       stats: totals,
@@ -774,21 +778,26 @@ export default function BuilderPage() {
             )}
             </div>
             {step < 5 && (
-              <div className="hidden lg:flex items-center justify-between gap-md">
+              <div className="hidden lg:flex items-center justify-between gap-md border-t border-outline/30 pt-md">
                 <button
                   type="button"
                   onClick={() => go(step - 1)}
                   disabled={step === 1}
-                  className="px-lg py-sm rounded bg-surface-2 border-subtle text-text-secondary font-semibold text-label-lg disabled:opacity-40"
+                  className="inline-flex min-h-11 items-center gap-xs rounded-md px-sm text-label-sm font-medium text-text-secondary transition-colors hover:bg-surface-2 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
                 >
+                  <Icon name="arrow_back" size={16} />
                   Anterior
                 </button>
                 <button
                   type="button"
                   onClick={() => go(step + 1)}
-                  className="px-lg py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg hover:brightness-110"
+                  className="inline-flex min-h-14 min-w-[14rem] items-center justify-between gap-lg rounded-md bg-accent-gold px-lg py-sm text-left font-semibold text-on-accent-gold shadow-md shadow-accent-gold/15 transition-[transform,filter,box-shadow] duration-150 hover:-translate-y-0.5 hover:brightness-110 hover:shadow-lg active:translate-y-0"
                 >
-                  Siguiente: {STEPS[step]}
+                  <span>
+                    <span className="block text-label-sm font-medium opacity-80">Siguiente paso</span>
+                    <span className="block text-label-lg">{STEPS[step]}</span>
+                  </span>
+                  <Icon name="arrow_forward" size={18} />
                 </button>
               </div>
             )}
@@ -817,13 +826,14 @@ export default function BuilderPage() {
               </div>
             </div>
             <div className="flex items-center gap-md border-b border-outline/40 pb-md">
-              <div className="relative w-16 h-16 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0 overflow-hidden">
-                <Icon name="shield_person" size={30} />
+              <div className="group relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0 overflow-hidden">
+                <Icon name="shield_person" size={34} />
                 {portrait && (
                   <img
                     src={portrait}
                     alt="Retrato del nuevo personaje"
-                    className="absolute inset-0 w-full h-full object-cover"
+                    className="portrait-image absolute inset-0 w-full h-full object-cover"
+                    style={portraitFocusStyle(portraitFocus)}
                   />
                 )}
               </div>
@@ -857,6 +867,62 @@ export default function BuilderPage() {
                 </label>
               </div>
             </div>
+            {portrait && (
+              <details className="rounded-lg border-subtle bg-surface-2">
+                <summary className="min-h-11 cursor-pointer px-sm py-xs text-label-sm font-semibold text-accent-gold">
+                  Ajustar encuadre del retrato
+                </summary>
+                <div className="flex flex-col gap-sm border-t border-outline/30 p-sm">
+                  <div className="relative h-40 overflow-hidden rounded-md border-subtle bg-canvas">
+                    <img
+                      src={portrait}
+                      alt="Vista previa del encuadre del retrato"
+                      className="portrait-image h-full w-full object-cover"
+                      style={portraitFocusStyle(portraitFocus)}
+                    />
+                  </div>
+                  {[
+                    ['x', 'Horizontal', 0, 100, 1, '%'],
+                    ['y', 'Vertical', 0, 100, 1, '%'],
+                    ['zoom', 'Zoom', 100, 180, 5, '%'],
+                  ].map(([key, label, min, max, stepSize, suffix]) => {
+                    const value = key === 'zoom'
+                      ? Math.round(portraitFocus.zoom * 100)
+                      : portraitFocus[key];
+                    return (
+                      <label key={key} className="flex min-h-11 flex-col justify-center gap-xs text-label-sm text-text-secondary">
+                        <span className="flex justify-between">
+                          <span>{label}</span>
+                          <span className="tabular-data">{value}{suffix}</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={min}
+                          max={max}
+                          step={stepSize}
+                          value={value}
+                          onChange={(event) => {
+                            const nextValue = Number(event.target.value);
+                            setPortraitFocus((current) => normalizePortraitFocus({
+                              ...current,
+                              [key]: key === 'zoom' ? nextValue / 100 : nextValue,
+                            }));
+                          }}
+                          className="w-full accent-accent-gold"
+                        />
+                      </label>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setPortraitFocus(DEFAULT_PORTRAIT_FOCUS)}
+                    className="min-h-11 self-start rounded bg-surface-1 px-sm text-label-sm text-text-secondary"
+                  >
+                    Restablecer encuadre
+                  </button>
+                </div>
+              </details>
+            )}
 
             <div className="grid grid-cols-3 gap-sm text-center">
               <div className="bg-surface-2 border-subtle rounded p-sm">
@@ -943,18 +1009,25 @@ export default function BuilderPage() {
       {/* Mobile step footer */}
       <footer className="lg:hidden fixed bottom-0 inset-x-0 z-30 glass-panel border-t border-outline/40 p-md pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-sm">
         <button
+          type="button"
           onClick={() => go(Math.max(1, step - 1))}
           disabled={step === 1}
-          className="flex-1 py-sm rounded bg-surface-2 border-subtle text-text-secondary font-semibold text-label-lg disabled:opacity-40"
+          className="inline-flex min-h-11 w-28 shrink-0 items-center justify-center gap-xs rounded-md border border-outline/30 bg-surface-1/80 px-sm text-label-sm font-medium text-text-secondary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
         >
+          <Icon name="arrow_back" size={16} />
           Anterior
         </button>
         {step < 5 ? (
           <button
+            type="button"
             onClick={() => go(step + 1)}
-            className="flex-1 py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg"
+            className="inline-flex min-h-12 flex-1 items-center justify-center gap-sm rounded-md bg-accent-gold px-sm py-xs text-left font-bold text-on-accent-gold shadow-md shadow-accent-gold/15"
           >
-            Siguiente
+            <span className="flex flex-col leading-tight">
+              <span className="text-label-sm font-medium opacity-80">Siguiente</span>
+              <span className="text-label-lg">{STEPS[step]}</span>
+            </span>
+            <Icon name="arrow_forward" size={18} />
           </button>
         ) : (
           <button

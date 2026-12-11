@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import DmRehearsalModal from './DmRehearsalModal';
 import { SRD_MONSTERS } from '../data/dndData';
@@ -31,15 +32,39 @@ const DEFAULT_PREP_CHECKLIST = [
   'Dejar pistas listas para revelar',
   'Comprobar encuentro y recompensas',
 ];
-const DM_TOOL_TABS = [
-  ['notas', 'Notas'], ['mapa', 'Mapa'], ['secretos', 'Cartas'], ['generador', 'Generador'],
-  ['timeline', 'Cronología'], ['escenas', 'Escenas'], ['pantalla', 'DM Screen'], ['preparacion', 'Preparación'],
-  ['timer', 'Temporizador'], ['plantillas', 'Plantillas'], ['relaciones', 'Relaciones'],
-  ['encuentros', 'Encuentros'], ['segunda', '2ª pantalla'],
-  ['trampas', 'Trampas'], ['pistas', 'Pistas'], ['tesoro', 'Tesoro'],
-  ['viaje', 'Viaje'], ['desafios', 'Desafíos'], ['tiradas', 'Tiradas ocultas'],
+const DM_TOOL_GROUPS = [
+  {
+    label: 'En mesa',
+    tabs: [
+      ['notas', 'Notas'], ['mapa', 'Mapa'], ['pantalla', 'DM Screen'],
+      ['segunda', '2ª pantalla'], ['timer', 'Temporizador'],
+    ],
+  },
+  {
+    label: 'Preparación',
+    tabs: [
+      ['preparacion', 'Preparación'], ['encuentros', 'Encuentros'], ['escenas', 'Escenas'],
+      ['plantillas', 'Plantillas'], ['timeline', 'Cronología'], ['relaciones', 'Relaciones'],
+    ],
+  },
+  {
+    label: 'Recursos',
+    tabs: [
+      ['secretos', 'Cartas'], ['generador', 'Generador'], ['trampas', 'Trampas'],
+      ['pistas', 'Pistas'], ['tesoro', 'Tesoro'], ['viaje', 'Viaje'],
+      ['desafios', 'Desafíos'], ['tiradas', 'Tiradas ocultas'],
+    ],
+  },
 ];
-const SIMPLE_TOOL_TABS = new Set(['notas', 'preparacion', 'timer', 'encuentros', 'segunda']);
+const SIMPLE_TOOL_TABS = [
+  ['notas', 'Notas'],
+  ['preparacion', 'Preparación'],
+  ['timer', 'Temporizador'],
+  ['encuentros', 'Encuentros'],
+  ['segunda', '2ª pantalla'],
+];
+const DM_TOOL_TABS = DM_TOOL_GROUPS.flatMap(({ tabs }) => tabs);
+const SIMPLE_TOOL_TAB_KEYS = new Set(SIMPLE_TOOL_TABS.map(([key]) => key));
 
 const randomFrom = (items) => items[Math.floor(Math.random() * items.length)];
 const EMPTY_DATA = {
@@ -139,6 +164,12 @@ export default function DmToolsPanel({
     privateCampaignState?.dmTools || dataByCampaign[storageKey] || loadData(storageKey),
   );
   const [tab, setTab] = useState('notas');
+  const [mapViewerOpen, setMapViewerOpen] = useState(false);
+  const [mapZoom, setMapZoom] = useState(1);
+  const [mapAspectRatio, setMapAspectRatio] = useState(16 / 9);
+  const mapExpandButtonRef = useRef(null);
+  const mapCloseButtonRef = useRef(null);
+  const mapViewerWasOpen = useRef(false);
   const [newMarker, setNewMarker] = useState('');
   const [secretForm, setSecretForm] = useState({ title: '', text: '' });
   const [timelineForm, setTimelineForm] = useState({ title: '', detail: '' });
@@ -187,6 +218,26 @@ export default function DmToolsPanel({
   const lastInitialTab = useRef(null);
 
   useEffect(() => {
+    if (!mapViewerOpen) {
+      if (mapViewerWasOpen.current) mapExpandButtonRef.current?.focus();
+      mapViewerWasOpen.current = false;
+      return undefined;
+    }
+    mapViewerWasOpen.current = true;
+    mapCloseButtonRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setMapViewerOpen(false);
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mapViewerOpen]);
+
+  useEffect(() => {
     try { localStorage.setItem(storageKey, JSON.stringify(data)); } catch { /* storage unavailable */ }
   }, [data, storageKey]);
 
@@ -231,7 +282,7 @@ export default function DmToolsPanel({
     }
     if (lastInitialTab.current === initialTab || !DM_TOOL_TABS.some(([key]) => key === initialTab)) return;
     lastInitialTab.current = initialTab;
-    if (!SIMPLE_TOOL_TABS.has(initialTab) && data.workspaceMode !== 'advanced') {
+    if (!SIMPLE_TOOL_TAB_KEYS.has(initialTab) && data.workspaceMode !== 'advanced') {
       update({ workspaceMode: 'advanced' });
     }
     setTab(initialTab);
@@ -239,7 +290,7 @@ export default function DmToolsPanel({
 
   const setWorkspaceMode = (mode) => {
     update({ workspaceMode: mode });
-    if (mode === 'simple' && !SIMPLE_TOOL_TABS.has(tab)) setTab('notas');
+    if (mode === 'simple' && !SIMPLE_TOOL_TAB_KEYS.has(tab)) setTab('notas');
   };
 
   const addScene = (event) => {
@@ -535,9 +586,9 @@ export default function DmToolsPanel({
   };
 
   const advancedMode = data.workspaceMode === 'advanced';
-  const tabs = advancedMode
-    ? DM_TOOL_TABS
-    : DM_TOOL_TABS.filter(([key]) => SIMPLE_TOOL_TABS.has(key));
+  const toolGroups = advancedMode
+    ? DM_TOOL_GROUPS
+    : [{ label: 'Esenciales', tabs: SIMPLE_TOOL_TABS }];
   const encounterEvaluation = evaluateEncounter(characters, encounterDraft.monsters);
   const encounterDifficultyStyle = {
     Trivial: 'text-text-secondary',
@@ -580,11 +631,30 @@ export default function DmToolsPanel({
           </div>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-xs sm:grid-cols-3 lg:grid-cols-5">
-        {tabs.map(([key, label]) => (
-          <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key} className={`min-h-11 px-xs rounded text-label-sm font-semibold ${tab === key ? 'bg-accent-gold text-on-accent-gold' : 'bg-surface-2 text-text-secondary hover:text-text-primary'}`}>
-            {label}
-          </button>
+      <div className="flex flex-col gap-md">
+        {toolGroups.map((group) => (
+          <div key={group.label} className="flex flex-col gap-xs">
+            <h3 className="text-label-sm font-semibold uppercase tracking-wide text-text-muted">
+              {group.label}
+            </h3>
+            <div className="grid grid-cols-2 gap-xs sm:grid-cols-3 lg:grid-cols-5">
+              {group.tabs.map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setTab(key)}
+                  aria-pressed={tab === key}
+                  className={`min-h-11 rounded px-xs text-label-sm font-semibold ${
+                    tab === key
+                      ? 'bg-accent-gold text-on-accent-gold'
+                      : 'bg-surface-2 text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
       </div>
       <p className="text-label-sm text-text-muted">
@@ -610,10 +680,33 @@ export default function DmToolsPanel({
           </div>
           {data.mapUrl ? (
             <div
-              className="relative h-72 rounded-lg overflow-hidden border-subtle bg-canvas cursor-crosshair"
+              className="relative mx-auto max-h-72 max-w-full cursor-crosshair overflow-hidden rounded-lg border-subtle bg-canvas"
+              style={{ aspectRatio: mapAspectRatio, width: `min(100%, ${18 * mapAspectRatio}rem)` }}
               onClick={(event) => { if (newMarker.trim()) addMarker(event); }}
             >
-              <img src={data.mapUrl} alt="Mapa de campaña" className="w-full h-full object-contain" />
+              <img
+                src={data.mapUrl}
+                alt="Mapa de campaña"
+                className="absolute inset-0 h-full w-full object-cover"
+                onLoad={(event) => {
+                  const { naturalWidth, naturalHeight } = event.currentTarget;
+                  if (naturalWidth > 0 && naturalHeight > 0) setMapAspectRatio(naturalWidth / naturalHeight);
+                }}
+              />
+              <button
+                ref={mapExpandButtonRef}
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setMapZoom(1);
+                  setMapViewerOpen(true);
+                }}
+                aria-label="Ampliar mapa de campaña"
+                className="absolute right-sm top-sm z-10 inline-flex min-h-11 items-center gap-xs rounded bg-canvas/90 px-sm text-label-sm font-semibold text-text-primary backdrop-blur"
+              >
+                <Icon name="open_in_full" size={16} />
+                Ampliar
+              </button>
               {data.mapMarkers.map((marker) => (
                 <button key={marker.id} type="button" onClick={(event) => { event.stopPropagation(); update({ mapMarkers: data.mapMarkers.filter((item) => item.id !== marker.id) }); }} title="Quitar marcador" className="absolute -translate-x-1/2 -translate-y-1/2 px-xs py-0.5 rounded-full bg-semantic-danger text-white text-label-sm font-bold shadow-lg" style={{ left: `${marker.x}%`, top: `${marker.y}%` }}>
                   {marker.name}
@@ -1433,6 +1526,89 @@ export default function DmToolsPanel({
           characters={characters}
           onClose={() => setRehearsalScenario(null)}
         />
+      )}
+      {mapViewerOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-sm sm:p-lg"
+          onClick={() => setMapViewerOpen(false)}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="campaign-map-viewer-title"
+            className="flex max-h-full w-full max-w-[90rem] flex-col overflow-hidden rounded-xl border border-accent-gold/40 bg-surface-1 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="flex flex-wrap items-center justify-between gap-sm border-b border-outline/30 p-sm sm:px-md">
+              <h2 id="campaign-map-viewer-title" className="epic-heading text-title-md text-text-primary">
+                Mapa de campaña
+              </h2>
+              <div className="flex items-center gap-xs">
+                <button
+                  type="button"
+                  onClick={() => setMapZoom((zoom) => Math.max(1, Math.round((zoom - 0.25) * 100) / 100))}
+                  disabled={mapZoom <= 1}
+                  aria-label="Alejar mapa"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 text-text-primary disabled:opacity-40"
+                >
+                  <Icon name="remove" size={18} />
+                </button>
+                <span className="min-w-12 text-center text-label-sm text-text-secondary" aria-live="polite">
+                  {Math.round(mapZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMapZoom((zoom) => Math.min(3, Math.round((zoom + 0.25) * 100) / 100))}
+                  disabled={mapZoom >= 3}
+                  aria-label="Ampliar mapa"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 text-text-primary disabled:opacity-40"
+                >
+                  <Icon name="add" size={18} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMapZoom(1)}
+                  disabled={mapZoom === 1}
+                  className="min-h-11 rounded bg-surface-2 px-sm text-label-sm text-text-primary disabled:opacity-40"
+                >
+                  Restablecer
+                </button>
+                <button
+                  type="button"
+                  ref={mapCloseButtonRef}
+                  onClick={() => setMapViewerOpen(false)}
+                  aria-label="Cerrar mapa ampliado"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 text-text-primary"
+                >
+                  <Icon name="close" size={18} />
+                </button>
+              </div>
+            </header>
+            <div
+              className="max-h-[calc(100vh-10rem)] overflow-auto p-sm sm:max-h-[calc(100vh-11rem)] sm:p-md"
+              tabIndex={0}
+              aria-label="Área desplazable del mapa"
+            >
+              <div className="relative mx-auto" style={{ width: `${mapZoom * 100}%`, minWidth: '100%' }}>
+                <img src={data.mapUrl} alt="Mapa de campaña ampliado" className="block h-auto w-full" />
+                {data.mapMarkers.map((marker) => (
+                  <button
+                    key={marker.id}
+                    type="button"
+                    onClick={() => update({ mapMarkers: data.mapMarkers.filter((item) => item.id !== marker.id) })}
+                    aria-label={`Quitar marcador ${marker.name}`}
+                    title="Quitar marcador"
+                    className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full bg-semantic-danger px-xs py-0.5 text-label-sm font-bold text-white shadow-lg"
+                    style={{ left: `${marker.x}%`, top: `${marker.y}%` }}
+                  >
+                    {marker.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+        </div>,
+        document.body,
       )}
     </section>
   );

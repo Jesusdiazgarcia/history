@@ -6,6 +6,7 @@ import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
+import { portraitFocusStyle } from '../utils/portraitFocus';
 import {
   spellStats,
   signed,
@@ -384,14 +385,15 @@ export default function GrimorioPage() {
       />
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
-          <button onClick={() => navigate(`/hoja/${char.id}`)} className="flex items-center gap-md text-left min-w-0">
-            <div className="relative w-11 h-11 rounded-lg overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold">
+          <button onClick={() => navigate(`/hoja/${char.id}`)} className="group flex items-center gap-md text-left min-w-0">
+            <div className="relative w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold">
               <Icon name={char.icon || 'shield_person'} size={22} className="absolute" />
               {char.portrait && (
                 <img
                   src={char.portrait}
                   alt={`Retrato de ${char.name}`}
-                  className="relative w-full h-full object-cover"
+                  className="portrait-image relative w-full h-full object-cover"
+                  style={portraitFocusStyle(char.portraitFocus)}
                   onError={(e) => {
                     e.currentTarget.style.display = 'none';
                   }}

@@ -1,4 +1,5 @@
 import { toMetricCharacter } from './character';
+import { normalizePortraitFocus } from './portraitFocus';
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
@@ -106,6 +107,7 @@ export function normalizeCharacter(raw, index = 0) {
       ? raw.traits.filter((trait) => trait && typeof trait.name === 'string')
       : [],
     portrait: typeof raw.portrait === 'string' ? raw.portrait : null,
+    portraitFocus: normalizePortraitFocus(raw.portraitFocus),
     icon: typeof raw.icon === 'string' ? raw.icon : 'shield_person',
     notes: typeof raw.notes === 'string' ? raw.notes : '',
     goals: Array.isArray(raw.goals)

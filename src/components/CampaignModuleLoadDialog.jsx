@@ -67,7 +67,7 @@ export default function CampaignModuleLoadDialog({
     >
       <section
         onClick={(event) => event.stopPropagation()}
-        className="modal-enter flex max-h-[90vh] w-full max-w-2xl flex-col gap-md overflow-y-auto rounded-lg border-ornate bg-surface-1 p-md shadow-2xl sm:p-lg"
+        className="modal-enter flex max-h-[90vh] w-full max-w-[42rem] flex-col gap-md overflow-y-auto rounded-lg border-ornate bg-surface-1 p-md shadow-2xl sm:p-lg"
       >
         <div className="flex items-start gap-sm">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent-gold/10 text-accent-gold">

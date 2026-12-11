@@ -34,6 +34,8 @@ import {
 } from '../utils/roster';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
+import { readImageFile } from '../utils/imageFile';
+import { portraitFocusStyle } from '../utils/portraitFocus';
 
 const NOTES_KEY = 'dd5e-campaign-notes-v1';
 const WELCOME_TUTORIAL_KEY = 'dd5e-welcome-tutorial-v2';
@@ -140,6 +142,11 @@ export default function RosterPage() {
   const [journalFilter, setJournalFilter] = useState('Todos');
   const [journalForm, setJournalForm] = useState({ session: '#15', tag: 'Misión', text: '' });
   const campaignId = activeCampaign?.id || 'baldur';
+  const campaignCover = typeof campaignState.sharedCampaignCover === 'string' &&
+    campaignState.sharedCampaignCover.startsWith('data:image/')
+    ? campaignState.sharedCampaignCover
+    : campaignBanner;
+  const canEditCampaignCover = !activeCampaign?.isRemote || activeCampaign.role === 'owner';
   const lootKey = `dd5e-party-loot-${campaignId}`;
   const journalKey = `dd5e-journal-${campaignId}`;
   const notesKey = `${NOTES_KEY}-${campaignId}`;
@@ -184,6 +191,29 @@ export default function RosterPage() {
   const campaignMenuRef = useRef(null);
   const moreMenuRef = useRef(null);
   const inviteOpenedFromLinkRef = useRef(Boolean(readIncomingInviteCode()));
+
+  const handleCampaignCoverChange = async (event) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
+      toast('Solo el DM propietario puede cambiar la portada de esta campaña.', 'danger');
+      return;
+    }
+    try {
+      const cover = await readImageFile(file);
+      updateCampaignState({ sharedCampaignCover: cover });
+      toast('Portada de campaña actualizada.', 'heal');
+    } catch (error) {
+      console.error('No se pudo actualizar la portada de campaña.', error);
+      toast(error.message, 'danger');
+    }
+  };
+
+  const resetCampaignCover = () => {
+    updateCampaignState({ sharedCampaignCover: null });
+    toast('Se restauró la portada original.', 'gold');
+  };
 
   useEffect(() => {
     try {
@@ -930,13 +960,38 @@ export default function RosterPage() {
       <main className="max-w-[1440px] mx-auto px-lg py-xl flex flex-col gap-xl page-enter">
         <section aria-labelledby="campaign-title" className="relative overflow-hidden rounded-lg border border-outline/60">
           <img
-            src={campaignBanner}
-            alt="Ilustración de una ciudad portuaria fantástica"
+            src={campaignCover}
+            alt={`Portada de ${activeCampaign?.name || 'la campaña'}`}
             className="absolute inset-0 w-full h-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-canvas via-canvas/55 to-canvas/5" />
           <div className="absolute inset-0 bg-gradient-to-r from-canvas/70 via-transparent to-transparent" />
           <div className="relative flex flex-col justify-end gap-sm p-lg md:p-xl min-h-[230px] md:min-h-[300px]">
+            {canEditCampaignCover && (
+              <div className="flex flex-wrap justify-end gap-xs">
+                <label className="inline-flex min-h-11 cursor-pointer items-center gap-xs rounded-md border border-outline/50 bg-canvas/80 px-sm text-label-sm font-semibold text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold">
+                  <Icon name="image" size={16} />
+                  <span>{campaignCover === campaignBanner ? 'Elegir portada' : 'Cambiar portada'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    aria-label="Elegir portada de campaña"
+                    className="sr-only"
+                    onChange={handleCampaignCoverChange}
+                  />
+                </label>
+                {campaignCover !== campaignBanner && (
+                  <button
+                    type="button"
+                    onClick={resetCampaignCover}
+                    aria-label="Restaurar portada original"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-outline/50 bg-canvas/80 text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold"
+                  >
+                    <Icon name="restart_alt" size={16} />
+                  </button>
+                )}
+              </div>
+            )}
             <span className="inline-flex items-center gap-xs text-label-sm text-accent-gold">
               <Icon name="auto_awesome" size={14} />
               Campaña activa
@@ -952,31 +1007,33 @@ export default function RosterPage() {
                 ? 'Abre una ficha para continuar o consulta los datos de tu grupo.'
                 : 'Crea tu primer personaje para empezar a preparar la partida.'}
             </p>
-            <div className="flex flex-wrap gap-sm pt-xs">
-              {[
-                ['groups', `${characters.length} ${characters.length === 1 ? 'personaje' : 'personajes'}`],
-                ...(characters.length ? [['trending_up', `Nivel medio ${avgLevel}`]] : []),
-                ...(lowHealthCount
-                  ? [['warning', `${lowHealthCount} con poca vida`]]
-                  : []),
-              ].map(([icon, label]) => (
-                <span
-                  key={label}
-                  className={`inline-flex items-center gap-xs rounded-full border px-md py-xs text-label-sm backdrop-blur ${
-                    label.includes('poca vida')
-                      ? 'border-semantic-warning/40 bg-semantic-warning/10 text-semantic-warning'
-                      : 'border-accent-gold/30 bg-canvas/70 text-text-primary'
-                  }`}
-                >
-                  <Icon
-                    name={icon}
-                    size={14}
-                    className={label.includes('poca vida') ? '' : 'text-accent-gold'}
-                  />
-                  {label}
-                </span>
-              ))}
-            </div>
+            {characters.length > 0 && (
+              <div className="flex flex-wrap gap-sm pt-xs">
+                {[
+                  ['groups', `${characters.length} ${characters.length === 1 ? 'personaje' : 'personajes'}`],
+                  ['trending_up', `Nivel medio ${avgLevel}`],
+                  ...(lowHealthCount
+                    ? [['warning', `${lowHealthCount} con poca vida`]]
+                    : []),
+                ].map(([icon, label]) => (
+                  <span
+                    key={label}
+                    className={`inline-flex items-center gap-xs rounded-full border px-md py-xs text-label-sm backdrop-blur ${
+                      label.includes('poca vida')
+                        ? 'border-semantic-warning/40 bg-semantic-warning/10 text-semantic-warning'
+                        : 'border-accent-gold/30 bg-canvas/70 text-text-primary'
+                    }`}
+                  >
+                    <Icon
+                      name={icon}
+                      size={14}
+                      className={label.includes('poca vida') ? '' : 'text-accent-gold'}
+                    />
+                    {label}
+                  </span>
+                ))}
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-sm pt-xs">
               {characters.length ? (
                 recentCharacter ? (
@@ -1011,10 +1068,10 @@ export default function RosterPage() {
                 <button
                   type="button"
                   onClick={() => navigate('/aprender')}
-                  className="inline-flex min-h-11 items-center gap-xs rounded-md border border-outline/40 bg-canvas/70 px-md text-label-sm text-text-primary transition-[transform,border-color,background-color] duration-150 hover:border-accent-gold/40 hover:bg-surface-2 active:scale-[0.98]"
+                  className="inline-flex min-h-11 items-center gap-xs px-sm text-label-sm text-text-secondary transition-colors hover:text-accent-gold"
                 >
                   <Icon name="school" size={18} />
-                  Ver guía para principiantes
+                  ¿Primera vez? Ver guía
                 </button>
               )}
             </div>
@@ -1195,20 +1252,10 @@ export default function RosterPage() {
                   <p className="mt-xs text-body-sm text-text-secondary">
                     {isCampaignLoading
                       ? 'Estamos cargando los personajes compartidos.'
-                      : 'Aún no hay personajes en esta campaña. Crea uno para empezar a jugar.'}
+                      : 'Aún no hay personajes. Al crear uno, su ficha aparecerá aquí.'}
                   </p>
                 </div>
               </div>
-              {!isCampaignLoading && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/forja')}
-                  className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold shadow-sm shadow-accent-gold/10 transition-[transform,filter,box-shadow] duration-150 hover:brightness-110 hover:shadow-accent-gold/20 active:scale-[0.98] sm:w-auto"
-                >
-                  Crear personaje
-                  <Icon name="arrow_forward" size={18} />
-                </button>
-              )}
             </div>
           ) : heroes.length === 0 ? (
             <div className="flex flex-col gap-sm rounded-lg border border-dashed border-outline/60 bg-surface-1 p-lg sm:flex-row sm:items-center sm:justify-between">
@@ -1244,13 +1291,14 @@ export default function RosterPage() {
                 onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && navigate(`/hoja/${hero.id}`)}
                 className="group relative bg-surface-1 border-subtle rounded-lg flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:border-accent-gold/50 hover:shadow-[0_16px_40px_rgba(0,0,0,0.5)] focus-visible:border-accent-gold"
               >
-                <div className={`relative shrink-0 rounded-t-lg ${compactView ? 'h-32' : 'h-44 md:h-48'}`}>
+                <div className={`relative shrink-0 rounded-t-lg ${compactView ? 'h-36' : 'h-48 md:h-56'}`}>
                   <div className="absolute inset-0 overflow-hidden rounded-t-lg">
                     {hero.portrait ? (
                       <img
                         src={hero.portrait}
                         alt={`Retrato de ${hero.name}`}
-                        className="absolute inset-0 h-full w-full rounded-t-lg object-cover object-top transition-transform duration-500 group-hover:scale-105"
+                        className="portrait-image absolute inset-0 h-full w-full rounded-t-lg object-cover"
+                        style={portraitFocusStyle(hero.portraitFocus)}
                       />
                     ) : (
                       <div className="absolute inset-0 flex items-center justify-center rounded-t-lg bg-[radial-gradient(circle_at_30%_15%,#242c40,#0d1119_72%)]">
@@ -1261,7 +1309,7 @@ export default function RosterPage() {
                         />
                       </div>
                     )}
-                    <div className="absolute inset-0 rounded-t-lg bg-gradient-to-t from-surface-1 via-surface-1/35 to-transparent" />
+                    <div className="absolute inset-0 rounded-t-lg bg-gradient-to-t from-surface-1 via-surface-1/20 to-transparent" />
                     <button
                       type="button"
                       aria-label={hero.isFavorite

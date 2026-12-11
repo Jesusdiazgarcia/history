@@ -51,7 +51,7 @@ const hasPlayerMobileNav = (location) => {
 
 const getFixedBarBottom = (location) => {
   if (hasPlayerMobileNav(location)) return 'bottom-[calc(4rem_+_env(safe-area-inset-bottom))] md:bottom-md';
-  if (location.pathname === '/forja') return 'bottom-[calc(4rem_+_env(safe-area-inset-bottom))] lg:bottom-md';
+  if (location.pathname === '/forja') return 'bottom-[calc(5rem_+_env(safe-area-inset-bottom))]';
   return 'bottom-md';
 };
 
@@ -128,6 +128,10 @@ function AccessibilityControls() {
   const { activeCampaign } = useGame();
   const isProjector = location.pathname === '/mesa' &&
     new URLSearchParams(location.search).get('projector') === '1';
+  const fixedBarBottom = getFixedBarBottom(location);
+  const positionClass = isProjector
+    ? 'hidden'
+    : `relative md:fixed ${fixedBarBottom} md:right-md`;
   const [settings, setSettings] = useState(readAccessibilitySettings);
   const [isOpen, setIsOpen] = useState(false);
   const themeKey = `dd5e-theme-v1-${activeCampaign?.id || 'default'}`;
@@ -142,7 +146,7 @@ function AccessibilityControls() {
   }, [settings]);
 
   return (
-    <div className={`${isProjector ? 'hidden' : 'relative md:fixed md:bottom-md md:right-md'} z-40`}>
+    <div className={`${positionClass} z-40`}>
       <section
         id="accessibility-settings"
         aria-label="Preferencias de apariencia y accesibilidad"
@@ -207,6 +211,7 @@ function GlobalSearch() {
   const location = useLocation();
   const isProjector = location.pathname === '/mesa' &&
     new URLSearchParams(location.search).get('projector') === '1';
+  const fixedBarBottom = getFixedBarBottom(location);
   const navigate = useNavigate();
   const inputRef = useRef(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -252,7 +257,7 @@ function GlobalSearch() {
         aria-label="Buscar en la campaña"
         aria-keyshortcuts="Control+K Meta+K"
         onClick={() => setIsOpen(true)}
-        className="inline-flex min-h-11 items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-label-sm text-text-primary hover:border-accent-gold/50 md:fixed md:bottom-md md:left-md md:z-40 md:rounded-full md:border-outline/50 md:bg-surface-1 md:shadow-lg"
+        className={`inline-flex min-h-11 items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-label-sm text-text-primary hover:border-accent-gold/50 md:fixed ${fixedBarBottom} md:left-md md:z-40 md:rounded-full md:border-outline/50 md:bg-surface-1 md:shadow-lg`}
       >
         <Icon name="search" size={18} />
         <span>Buscar</span>
@@ -268,7 +273,7 @@ function GlobalSearch() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="global-search-title"
-            className="w-full max-w-2xl rounded-xl border border-outline/50 bg-surface-1 p-sm shadow-2xl sm:p-md"
+            className="w-full max-w-[42rem] rounded-xl border border-outline/50 bg-surface-1 p-sm shadow-2xl sm:p-md"
           >
             <div className="flex items-center justify-between gap-sm">
               <h2 id="global-search-title" className="epic-heading text-title-md text-accent-gold">

@@ -424,7 +424,7 @@ export default function TablePage() {
               )}
             </div>
             {activeLiveTurn && (
-              <div className="mx-auto w-full max-w-2xl rounded-lg border border-semantic-magic/35 bg-surface-2 p-md">
+              <div className="mx-auto w-full max-w-[42rem] rounded-lg border border-semantic-magic/35 bg-surface-2 p-md">
                 <p className="text-label-sm uppercase tracking-wide text-semantic-magic">
                   Combate · Ronda {liveTable.round}
                 </p>
@@ -832,9 +832,18 @@ export default function TablePage() {
             <h2 className="epic-heading text-title-md text-semantic-magic">Personas conocidas</h2>
             <div className="mt-sm grid grid-cols-1 gap-xs sm:grid-cols-2">
               {playerNpcs.map((npc) => (
-                <article key={npc.id} className="rounded bg-surface-2 p-sm">
-                  <h3 className="text-body-sm font-semibold text-text-primary">{npc.name}</h3>
-                  {npc.description && <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-secondary">{npc.description}</p>}
+                <article key={npc.id} className="flex items-start gap-sm rounded bg-surface-2 p-sm">
+                  {npc.portrait && (
+                    <img
+                      src={npc.portrait}
+                      alt={`Retrato de ${npc.name}`}
+                      className="h-20 w-16 shrink-0 rounded object-cover"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <h3 className="text-body-sm font-semibold text-text-primary">{npc.name}</h3>
+                    {npc.description && <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-secondary">{npc.description}</p>}
+                  </div>
                 </article>
               ))}
             </div>

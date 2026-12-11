@@ -142,6 +142,22 @@ body {
   -webkit-backdrop-filter: blur(12px);
 }
 
+.portrait-image {
+  object-position: var(--portrait-position, 50% 28%);
+  transform: scale(var(--portrait-zoom, 1));
+  transition: transform 300ms ease;
+}
+
+.group:hover .portrait-image {
+  transform: scale(calc(var(--portrait-zoom, 1) * 1.03));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .group:hover .portrait-image {
+    transform: scale(var(--portrait-zoom, 1));
+  }
+}
+
 button:not(:disabled) {
   transition:
     transform 160ms cubic-bezier(0.2, 0, 0, 1),
