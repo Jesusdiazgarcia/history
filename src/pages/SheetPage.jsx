@@ -1202,6 +1202,13 @@ export default function SheetPage() {
   const quickSkillKeys = quickSkillsState.key === quickSkillsKey
     ? quickSkillsState.value
     : QUICK_SKILL_KEYS;
+  const characterConditions = Array.isArray(char.conditions) ? char.conditions : [];
+  const activeConditions = characterConditions.filter((condition) => condition !== 'Concentración');
+  const quickStatusCount = activeConditions.length
+    + Number(Boolean(char.concentration))
+    + Number(Number(char.exhaustion) > 0)
+    + Number(Boolean(armorEffects.nonProficient))
+    + Number(armorEffects.speedPenalty > 0);
   const toggleQuickSkill = (skillKey) => {
     setQuickSkillsState((current) => {
       const selected = current.key === quickSkillsKey ? current.value : QUICK_SKILL_KEYS;
@@ -1303,17 +1310,11 @@ export default function SheetPage() {
                 <span className="px-sm py-xs rounded-full bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm tabular-data">
                   Nivel {char.level}
                 </span>
-                {(char.conditions || []).map((cond) => (
-                  <button
-                    key={cond}
-                    type="button"
-                    onClick={() => openRulesFor(cond)}
-                    aria-label={`Ver qué significa ${cond}`}
-                    className="min-h-8 px-sm py-0.5 rounded-full bg-semantic-warning/20 border border-semantic-warning text-semantic-warning text-label-sm font-semibold"
-                  >
-                    {cond}
-                  </button>
-                ))}
+                {characterConditions.length > 0 && (
+                  <span className="px-sm py-xs rounded-full bg-semantic-warning/20 border border-semantic-warning text-semantic-warning text-label-sm font-semibold">
+                    Estados ({characterConditions.length})
+                  </span>
+                )}
               </div>
               <p className="text-body-sm text-text-secondary truncate">
                 {char.classLine}
@@ -1507,43 +1508,51 @@ export default function SheetPage() {
                 </div>
               ))}
             </div>
-            <div className="mt-sm flex flex-wrap items-center gap-xs" role="group" aria-label="Estados activos">
-              {(char.conditions || []).filter((condition) => condition !== 'Concentración').map((condition) => (
-                <button
-                  key={condition}
-                  type="button"
-                  onClick={() => openRulesFor(condition)}
-                  className="min-h-11 rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning"
-                >
-                  {condition}
-                </button>
-              ))}
-              {char.concentration && (
-                <span className="rounded-full border border-semantic-magic/40 bg-semantic-magic/10 px-sm py-xs text-label-sm font-semibold text-semantic-magic">
-                  Concentración: {char.concentration}
-                </span>
-              )}
-              {Number(char.exhaustion) > 0 && (
-                <span className="rounded-full border border-semantic-danger/40 bg-semantic-danger/10 px-sm py-xs text-label-sm font-semibold text-semantic-danger">
-                  Agotamiento {char.exhaustion}/6
-                </span>
-              )}
-              {armorEffects.nonProficient && (
-                <span className="rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm py-xs text-label-sm font-semibold text-semantic-warning">
-                  Armadura sin competencia: desventaja en FUE/DES y no puedes lanzar conjuros
-                </span>
-              )}
-              {armorEffects.speedPenalty > 0 && (
-                <span className="rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm py-xs text-label-sm font-semibold text-semantic-warning">
-                  Velocidad reducida por requisito de Fuerza
-                </span>
-              )}
-              {!(char.conditions || []).some((condition) => condition !== 'Concentración') &&
-                !char.concentration && !(Number(char.exhaustion) > 0) &&
-                !armorEffects.nonProficient && !armorEffects.speedPenalty && (
-                  <span className="text-label-sm text-semantic-hp">Sin estados que vigilar</span>
-                )}
-            </div>
+            {quickStatusCount > 0 ? (
+              <details className="group mt-sm rounded-lg border-subtle bg-surface-2 px-sm">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
+                  <span className="text-label-sm font-semibold text-text-primary">Estados activos</span>
+                  <span className="flex items-center gap-xs text-label-sm text-text-secondary">
+                    {quickStatusCount}
+                    <Icon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
+                  </span>
+                </summary>
+                <div className="flex flex-wrap items-center gap-xs pb-sm" role="group" aria-label="Estados activos">
+                  {activeConditions.map((condition) => (
+                    <button
+                      key={condition}
+                      type="button"
+                      onClick={() => openRulesFor(condition)}
+                      className="min-h-11 rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning"
+                    >
+                      {condition}
+                    </button>
+                  ))}
+                  {char.concentration && (
+                    <span className="rounded-full border border-semantic-magic/40 bg-semantic-magic/10 px-sm py-xs text-label-sm font-semibold text-semantic-magic">
+                      Concentración: {char.concentration}
+                    </span>
+                  )}
+                  {Number(char.exhaustion) > 0 && (
+                    <span className="rounded-full border border-semantic-danger/40 bg-semantic-danger/10 px-sm py-xs text-label-sm font-semibold text-semantic-danger">
+                      Agotamiento {char.exhaustion}/6
+                    </span>
+                  )}
+                  {armorEffects.nonProficient && (
+                    <span className="rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm py-xs text-label-sm font-semibold text-semantic-warning">
+                      Armadura sin competencia: desventaja en FUE/DES y no puedes lanzar conjuros
+                    </span>
+                  )}
+                  {armorEffects.speedPenalty > 0 && (
+                    <span className="rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm py-xs text-label-sm font-semibold text-semantic-warning">
+                      Velocidad reducida por requisito de Fuerza
+                    </span>
+                  )}
+                </div>
+              </details>
+            ) : (
+              <p className="mt-sm text-label-sm text-semantic-hp">Sin estados que vigilar</p>
+            )}
             <div className="mt-md grid grid-cols-1 gap-md lg:grid-cols-2">
               <div>
                 <h3 className="text-label-lg font-semibold text-text-primary">Tiradas habituales</h3>
@@ -2599,11 +2608,17 @@ export default function SheetPage() {
                   })}
                 </div>
               </div>
-              <div className="pt-xs border-t border-outline/30 flex flex-col gap-xs">
-                <span className="text-label-sm text-text-secondary">Estados activos</span>
-                <div className="flex flex-wrap gap-xs">
+              <details className="group border-t border-outline/30 pt-xs">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
+                  <span className="text-label-sm text-text-secondary">Estados activos</span>
+                  <span className="flex items-center gap-xs text-label-sm text-text-secondary">
+                    {characterConditions.length}
+                    <Icon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
+                  </span>
+                </summary>
+                <div className="flex flex-wrap gap-xs pb-xs">
                   {CHARACTER_CONDITIONS.map((condition) => {
-                    const active = (char.conditions || []).includes(condition);
+                    const active = characterConditions.includes(condition);
                     return (
                       <button
                         key={condition}
@@ -2621,7 +2636,7 @@ export default function SheetPage() {
                     );
                   })}
                 </div>
-              </div>
+              </details>
               <div className="flex flex-col gap-1 text-body-sm">
                 <span className="text-label-sm text-text-secondary">Resistencias / Inmunidades</span>
                 <input

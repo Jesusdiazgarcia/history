@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
+import MonsterPortrait from '../components/MonsterPortrait';
 import PlayerMobileNav from '../components/PlayerMobileNav';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
@@ -2215,6 +2216,10 @@ export default function CombatPage() {
                       >
                         {index + 1}
                       </span>}
+
+                      {!playerView && entry.kind !== 'hero' && (
+                        <MonsterPortrait name={nameOf(entry)} size="md" />
+                      )}
 
                       <button
                         onClick={() => { if (!playerView) setActive(entry.id); }}

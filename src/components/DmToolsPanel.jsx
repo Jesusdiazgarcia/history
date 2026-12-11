@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
+import MonsterPortrait from './MonsterPortrait';
 import DmRehearsalModal from './DmRehearsalModal';
 import { SRD_MONSTERS } from '../data/dndData';
 import { evaluateEncounter } from '../utils/character';
@@ -1277,6 +1278,13 @@ export default function DmToolsPanel({
               <button type="submit" className="min-h-11 self-end rounded bg-surface-2 px-md text-label-sm font-semibold text-accent-gold">
                 Añadir criaturas
               </button>
+              <div className="flex items-center gap-sm rounded bg-surface-2 px-sm py-xs sm:col-span-3">
+                <MonsterPortrait name={monsterForm.name} size="sm" />
+                <span className="text-body-sm font-semibold text-text-primary">{monsterForm.name}</span>
+                <span className="ml-auto text-label-sm text-text-secondary">
+                  {SRD_MONSTERS.find((monster) => monster.name === monsterForm.name)?.xp ?? 0} PX
+                </span>
+              </div>
             </form>
             <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
               Nombre del encuentro
@@ -1290,7 +1298,10 @@ export default function DmToolsPanel({
             <div className="flex flex-col gap-xs">
               {encounterDraft.monsters.map((monster) => (
                 <div key={monster.id} className="flex min-h-11 items-center justify-between gap-sm rounded bg-surface-2 px-sm">
-                  <span className="text-body-sm text-text-primary">{monster.name} · {monster.xp} PX</span>
+                  <span className="flex min-w-0 items-center gap-sm text-body-sm text-text-primary">
+                    <MonsterPortrait name={monster.name} size="sm" />
+                    <span className="truncate">{monster.name} · {monster.xp} PX</span>
+                  </span>
                   <button
                     type="button"
                     onClick={() => setEncounterDraft((current) => ({
@@ -1355,6 +1366,14 @@ export default function DmToolsPanel({
                 Vaciar borrador
               </button>
             </div>
+            <a
+              href="/assets/monsters/ATTRIBUTION.txt"
+              target="_blank"
+              rel="noreferrer"
+              className="min-h-11 self-start py-xs text-label-sm text-text-secondary underline decoration-accent-gold/50 underline-offset-4 hover:text-accent-gold"
+            >
+              Créditos de las ilustraciones
+            </a>
           </div>
       )}
 

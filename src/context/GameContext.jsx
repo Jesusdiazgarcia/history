@@ -1577,7 +1577,6 @@ export function GameProvider({ children }) {
     <GameContext.Provider value={value}>
       {children}
       <DiceRollDialog
-        key={activeDiceRequest?.id}
         request={activeDiceRequest}
         onComplete={completeDiceRoll}
       />

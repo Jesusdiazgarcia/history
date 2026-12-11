@@ -1,0 +1,36 @@
+Ilustraciones de monstruos
+
+Los iconos SVG se obtuvieron de https://game-icons.net/ y se distribuyen bajo
+Creative Commons Attribution 3.0 Unported (CC BY 3.0):
+https://creativecommons.org/licenses/by/3.0/
+
+Goblin — Goblin Head, Delapouite
+https://game-icons.net/1x1/delapouite/goblin-head.html
+
+Esqueleto — Skeleton Inside, Lorc
+https://game-icons.net/1x1/lorc/skeleton-inside.html
+
+Bandido — Bandit, Delapouite
+https://game-icons.net/1x1/delapouite/bandit.html
+
+Lobo — Wolf Head, Lorc
+https://game-icons.net/1x1/lorc/wolf-head.html
+
+Orco — Orc Head, Delapouite
+https://game-icons.net/1x1/delapouite/orc-head.html
+
+Zombi — Shambling Zombie, Delapouite
+https://game-icons.net/1x1/delapouite/shambling-zombie.html
+
+Cultista — Cultist, Lorc
+https://game-icons.net/1x1/lorc/cultist.html
+
+Araña gigante — Spider Face, Carl Olsen
+https://game-icons.net/1x1/carl-olsen/spider-face.html
+
+Ogro — Ogre, Delapouite
+https://game-icons.net/1x1/delapouite/ogre.html
+
+Oso lechuza — composición en la interfaz de Bear Head, Delapouite, y Owl, Lorc
+https://game-icons.net/1x1/delapouite/bear-head.html
+https://game-icons.net/1x1/lorc/owl.html
