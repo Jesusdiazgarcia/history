@@ -5,6 +5,7 @@ import PlayerMobileNav from '../components/PlayerMobileNav';
 import ConfirmDialog from '../components/ConfirmDialog';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
+import RuleHint from '../components/RuleHint';
 import RulesModal from '../components/RulesModal';
 import DiceTray from '../components/sheet/DiceTray';
 import LevelUpModal from '../components/sheet/LevelUpModal';
@@ -1868,13 +1869,7 @@ export default function SheetPage() {
                     className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
                   />
                 </label>
-                <button
-                  type="button"
-                  onClick={() => openRulesFor('CD')}
-                  className="min-h-11 px-xs text-accent-gold underline underline-offset-2"
-                >
-                  ¿Qué es CD?
-                </button>
+                <RuleHint term="CD" label="¿Qué es CD?" className="shrink-0" />
               </div>
               <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                 Ventaja o desventaja
@@ -2034,12 +2029,7 @@ export default function SheetPage() {
               className={`${sheetSectionVisibility('combate')} flex-col gap-md`}
             >
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-sm">
-                <button
-                  type="button"
-                  onClick={() => openRulesFor('CA')}
-                  aria-label={`Clase de Armadura ${char.ac}: el resultado que un ataque debe igualar o superar para impactarte`}
-                  className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col items-center justify-center"
-                >
+                <div className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col items-center justify-center">
                   <div className="heraldic-shield bg-surface-2 border border-accent-gold/60 w-14 h-16 flex flex-col items-center justify-center">
                     <span className="text-label-sm text-accent-gold uppercase tracking-wider leading-none">
                       CA
@@ -2049,7 +2039,8 @@ export default function SheetPage() {
                     </span>
                   </div>
                   <span className="text-label-sm text-text-secondary mt-xs">Armadura</span>
-                </button>
+                  <RuleHint term="CA" label="¿Qué es CA?" className="mt-1" />
+                </div>
 
                 <button
                   onClick={() => rollCheck('Iniciativa', desMod, 'ability', null, 'des')}

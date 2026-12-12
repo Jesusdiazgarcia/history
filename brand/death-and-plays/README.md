@@ -4,7 +4,8 @@
 
 **Espada, calavera y alas.** Una espada vertical con una calavera de pomo y un par de alas de dragón
 como guarda. La espada manda: se lee primero la silueta. La calavera pone el tono y las alas traen al dragón.
-Es un emblema de fantasía, no un dibujo: la forma funciona en oro, en negro y en blanco.
+Las alas tienen brazo, garra en la muñeca y dos huesos marcados en oro oscuro (`#a9742c`); la membrana
+es el área dorada. En las versiones de una tinta los huesos se funden con la membrana: el ala queda en silueta.
 
 ## Archivos
 

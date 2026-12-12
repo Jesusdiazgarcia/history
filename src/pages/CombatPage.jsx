@@ -60,6 +60,13 @@ const CONDITION_ICONS = {
   Concentración: 'psychology',
   Inconsciente: 'bedtime',
 };
+const CONDITION_GROUPS = [
+  { label: 'Percepción', conditions: ['Cegado', 'Ensordecido', 'Invisible'] },
+  { label: 'Mente', conditions: ['Asustado', 'Encantado'] },
+  { label: 'Movimiento', conditions: ['Agarrado', 'Derribado', 'Restringido'] },
+  { label: 'Incapacitantes', conditions: ['Aturdido', 'Incapacitado', 'Inconsciente', 'Paralizado', 'Petrificado'] },
+  { label: 'Otros', conditions: ['Concentración', 'Envenenado'] },
+];
 const DISTANCES = ['1,5 m (CaC)', '9 m', '18+ m', 'Volando'];
 const resetTurnActions = (entry) => ({
   ...entry,
@@ -1894,6 +1901,81 @@ export default function CombatPage() {
             </div>
           </div>
         )}
+        {playerView && (
+          <section
+            aria-labelledby="mobile-turn-mode-title"
+            className="mb-md rounded-xl border border-accent-gold/45 bg-surface-1 p-md lg:hidden"
+          >
+            <div className="flex items-start justify-between gap-sm">
+              <div className="flex min-w-0 items-start gap-sm">
+                <Icon
+                  name={activeHero ? 'bolt' : activeEntry ? 'visibility' : 'hourglass_top'}
+                  size={20}
+                  className="mt-0.5 shrink-0 text-accent-gold"
+                />
+                <div className="min-w-0">
+                  <p className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">
+                    Modo de turno · Ronda {encounter.round}
+                  </p>
+                  <h2 id="mobile-turn-mode-title" className="mt-0.5 text-title-md font-semibold text-text-primary">
+                    {activeHero
+                      ? `Turno de ${activeHero.name}`
+                      : activeEntry
+                        ? 'Turno del enemigo'
+                        : 'Esperando el primer turno'}
+                  </h2>
+                </div>
+              </div>
+              {activeEntry && playerDisplaySettings.showInitiative && (
+                <span className="shrink-0 rounded bg-surface-2 px-sm py-xs text-label-sm text-text-secondary">
+                  Inic. {activeEntry.init}
+                </span>
+              )}
+            </div>
+            {activeHero ? (
+              <>
+                <p className="mt-sm text-body-sm text-text-secondary">
+                  Elige una acción en tu ficha. El DM lleva el orden y confirma cuándo termina tu turno.
+                </p>
+                <div className="mt-sm grid grid-cols-2 gap-xs" aria-label="Estado de tus acciones">
+                  {[
+                    ['Acción', activeEntry.actionUsed],
+                    ['Acción adicional', activeEntry.bonusActionUsed],
+                    ['Movimiento', activeEntry.movementUsed],
+                    ['Reacción', activeEntry.reactionUsed],
+                  ].map(([label, used]) => (
+                    <span
+                      key={label}
+                      className={`flex min-h-11 items-center gap-xs rounded border px-sm text-label-sm ${
+                        used
+                          ? 'border-outline/30 bg-surface-2 text-text-muted'
+                          : 'border-semantic-hp/30 bg-semantic-hp/5 text-text-primary'
+                      }`}
+                    >
+                      <Icon name={used ? 'check_circle' : 'radio_button_unchecked'} size={15} />
+                      {label}: {used ? 'usada' : 'disponible'}
+                    </span>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/hoja/${activeHero.id}?turno=1`)}
+                  className="mt-md inline-flex min-h-12 w-full items-center justify-center gap-xs rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold"
+                  aria-label={`Abrir turno rápido de ${activeHero.name}`}
+                >
+                  <Icon name="play_arrow" size={18} />
+                  Resolver una acción
+                </button>
+              </>
+            ) : (
+              <p className="mt-sm text-body-sm text-text-secondary">
+                {activeEntry
+                  ? 'Observa el turno; el DM resolverá la acción del enemigo.'
+                  : 'Cuando el DM tire iniciativa, aparecerán aquí el personaje activo y sus opciones.'}
+              </p>
+            )}
+          </section>
+        )}
         {!playerView && beginnerMode && (
           <div className="mb-md">
             <BeginnerTip title="Flujo rápido para dirigir el encuentro">
@@ -2251,6 +2333,7 @@ export default function CombatPage() {
                   ).length
                   : 0;
                 const active = entry.id === activeEntry?.id;
+                const activeConditions = entry.conditions || [];
                 const current = hero ? effectiveCurrentHp(hero) : entry.hp;
                 const max = hero ? effectiveMaxHp(hero) : entry.maxHp;
                 const pct = max ? Math.max(0, Math.min(100, Math.round((current / max) * 100))) : 0;
@@ -2469,40 +2552,119 @@ export default function CombatPage() {
                     </div>
                     )}
 
-                    <div className="mt-sm pt-sm border-t border-outline/20 flex flex-wrap items-center justify-between gap-sm">
-                      <div className="flex flex-wrap items-center gap-1">
-                        {playerView ? (
-                          playerDisplaySettings.showConditions && (entry.conditions || []).map((condition) => (
-                            <button key={condition} type="button" onClick={() => { setRulesQuery(condition); setRulesOpen(true); }} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-semantic-warning/20 border border-semantic-warning text-semantic-warning text-label-sm font-semibold">
-                              <Icon name={CONDITION_ICONS[condition] || 'warning'} size={11} />
-                              {condition}
-                              <Icon name="info_outline" size={11} />
-                            </button>
-                          ))
-                        ) : (
-                          <>
-                            {CONDITIONS.map((condition) => {
-                              const has = (entry.conditions || []).includes(condition);
-                              return (
-                                <span key={condition} className="inline-flex items-center gap-0.5">
+                    <div className="mt-sm pt-sm border-t border-outline/20 flex flex-wrap items-start justify-between gap-sm">
+                      <div className="w-full min-w-0">
+                        {(!playerView || playerDisplaySettings.showConditions) && (
+                          <section
+                            aria-label={`Estados de ${playerView && entry.kind === 'npc' ? 'enemigo' : nameOf(entry)}`}
+                            className="rounded-lg border border-outline/30 bg-surface-2/30 p-sm"
+                          >
+                            <div className="flex items-center justify-between gap-sm">
+                              <div className="flex items-center gap-xs text-label-sm font-semibold text-text-primary">
+                                <Icon name="warning" size={15} className="text-semantic-warning" />
+                                <span>Estados activos</span>
+                              </div>
+                              <span className="rounded-full bg-surface-2 px-sm py-0.5 text-label-sm text-text-secondary">
+                                {activeConditions.length} activos
+                              </span>
+                            </div>
+                            <div className="mt-sm flex flex-wrap gap-xs">
+                              {activeConditions.length ? activeConditions.map((condition) => (
+                                playerView ? (
                                   <button
+                                    key={condition}
                                     type="button"
-                                    onClick={() => toggleCondition(entry.id, condition)}
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-label-sm transition-colors ${
-                                      has
-                                        ? 'bg-semantic-warning/20 border border-semantic-warning text-semantic-warning font-semibold'
-                                        : 'bg-surface-2/60 border border-outline/30 text-text-muted hover:text-text-primary'
-                                    }`}
+                                    onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
+                                    className="inline-flex min-h-11 items-center gap-xs rounded-full border border-semantic-warning/50 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning"
                                   >
-                                    <Icon name={CONDITION_ICONS[condition] || 'warning'} size={11} />
+                                    <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
                                     {condition}
+                                    <Icon name="info_outline" size={14} />
                                   </button>
-                                  {has && <button type="button" onClick={() => { setRulesQuery(condition); setRulesOpen(true); }} aria-label={`Ver regla de ${condition}`} className="text-text-muted hover:text-accent-gold"><Icon name="info_outline" size={13} /></button>}
-                                </span>
-                              );
-                            })}
-                            <span className="text-outline/50 mx-0.5">|</span>
-                            {[0, 2, 5].map((cov) => (
+                                ) : (
+                                  <span key={condition} className="inline-flex items-center gap-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleCondition(entry.id, condition)}
+                                      aria-pressed="true"
+                                      aria-label={`Quitar estado ${condition}`}
+                                      className="inline-flex min-h-11 items-center gap-xs rounded-full border border-semantic-warning/50 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning hover:bg-semantic-warning/20"
+                                    >
+                                      <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
+                                      {condition}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
+                                      aria-label={`Ver regla de ${condition}`}
+                                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-text-muted hover:text-accent-gold"
+                                    >
+                                      <Icon name="info_outline" size={14} />
+                                    </button>
+                                  </span>
+                                )
+                              )) : (
+                                <span className="text-label-sm text-text-muted">Sin estados activos</span>
+                              )}
+                            </div>
+                            {!playerView && (
+                              <details className="group mt-sm border-t border-outline/30 pt-xs">
+                                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm text-label-sm font-semibold text-accent-gold">
+                                  <span>Gestionar estados</span>
+                                  <span className="flex items-center gap-xs text-text-secondary">
+                                    {CONDITIONS.length} disponibles
+                                    <Icon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
+                                  </span>
+                                </summary>
+                                <div className="mt-sm grid gap-sm sm:grid-cols-2">
+                                  {CONDITION_GROUPS.map((group) => (
+                                    <div key={group.label} className="rounded-md border border-outline/20 bg-surface-1/60 p-sm">
+                                      <h4 className="mb-xs text-label-sm font-semibold text-text-secondary">{group.label}</h4>
+                                      <div className="flex flex-wrap gap-xs">
+                                        {group.conditions.map((condition) => {
+                                          const has = activeConditions.includes(condition);
+                                          return (
+                                            <span key={condition} className="inline-flex items-center gap-0.5">
+                                              <button
+                                                type="button"
+                                                onClick={() => toggleCondition(entry.id, condition)}
+                                                aria-pressed={has}
+                                                aria-label={`${has ? 'Quitar' : 'Aplicar'} estado ${condition}`}
+                                                className={`inline-flex min-h-11 items-center gap-xs rounded-full border px-sm text-label-sm transition-colors ${
+                                                  has
+                                                    ? 'border-semantic-warning/60 bg-semantic-warning/15 font-semibold text-semantic-warning'
+                                                    : 'border-outline/30 bg-surface-2/60 text-text-muted hover:border-accent-gold/50 hover:text-text-primary'
+                                                }`}
+                                              >
+                                                <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
+                                                {condition}
+                                              </button>
+                                              {has && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
+                                                  aria-label={`Ver regla de ${condition}`}
+                                                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-text-muted hover:text-accent-gold"
+                                                >
+                                                  <Icon name="info_outline" size={14} />
+                                                </button>
+                                              )}
+                                            </span>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </details>
+                            )}
+                          </section>
+                        )}
+                      </div>
+
+                      {!playerView && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {[0, 2, 5].map((cov) => (
                           <button
                             key={cov}
                             type="button"
@@ -2549,19 +2711,18 @@ export default function CombatPage() {
                         >
                           {entry.distance || DISTANCES[0]}
                         </button>
-                          </>
-                        )}
-                      </div>
+                        </div>
+                      )}
 
                       {(!playerView || playerDisplaySettings.showConditions) &&
-                        ((entry.conditions || []).includes('Paralizado') ||
-                          (entry.conditions || []).includes('Inconsciente')) && (
+                        (activeConditions.includes('Paralizado') ||
+                          activeConditions.includes('Inconsciente')) && (
                         <span className="px-2 py-0.5 rounded bg-semantic-danger/20 border border-semantic-danger/50 text-semantic-danger text-label-sm font-semibold">
                           Crítico ≤1,5 m · Falla FUE/DES
                         </span>
                       )}
                       {(!playerView || playerDisplaySettings.showConditions) &&
-                        (entry.conditions || []).includes('Derribado') && (
+                        activeConditions.includes('Derribado') && (
                         <span className="px-2 py-0.5 rounded bg-semantic-warning/15 border border-semantic-warning/40 text-semantic-warning text-label-sm">
                           Vent. CaC / Desv. Dist.
                         </span>

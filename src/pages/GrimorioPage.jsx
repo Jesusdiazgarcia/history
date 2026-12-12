@@ -4,6 +4,7 @@ import Icon from '../components/Icon';
 import PlayerMobileNav from '../components/PlayerMobileNav';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
+import RuleHint from '../components/RuleHint';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
 import { portraitFocusStyle } from '../utils/portraitFocus';
@@ -500,6 +501,7 @@ export default function GrimorioPage() {
             <BeginnerModeToggle />
             <div className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm">
               <span className="text-label-sm text-text-secondary uppercase">CD Salvación</span>
+              <RuleHint term="CD" label="?" />
               <span className="font-stat text-stat-lg text-text-primary tabular-data">{dc}</span>
             </div>
             <div className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm">
@@ -523,6 +525,7 @@ export default function GrimorioPage() {
                 Sin concentración
               </span>
             )}
+            <RuleHint term="Concentración" label="¿Concentración?" />
           </div>
         </div>
       </header>
@@ -536,7 +539,8 @@ export default function GrimorioPage() {
         )}
         <section className="grid grid-cols-1 md:grid-cols-3 gap-md">
           {slotSummary.length > 0 && (
-            <div className="md:col-span-3 flex justify-end">
+            <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-sm">
+              <RuleHint term="Ranuras" label="¿Qué es una ranura?" />
               <button
                 type="button"
                 onClick={restoreSlots}

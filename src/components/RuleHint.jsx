@@ -1,0 +1,28 @@
+import Icon from './Icon';
+
+const RULE_HINTS = {
+  CA: 'Clase de Armadura: un ataque impacta si su total iguala o supera este valor.',
+  CD: 'Clase de Dificultad: número que debes igualar o superar con una prueba o salvación.',
+  Concentración: 'Solo mantienes un conjuro de concentración a la vez. Al recibir daño, salva de Constitución contra CD 10 o la mitad del daño, lo que sea mayor.',
+  Ranuras: 'Los conjuros de nivel gastan una ranura; los trucos no. Su recuperación depende de tu clase y del tipo de descanso.',
+};
+
+export default function RuleHint({ term, label = term, className = '' }) {
+  const definition = RULE_HINTS[term];
+  if (!definition) throw new Error(`No hay una explicación rápida para «${term}».`);
+
+  return (
+    <details className={`min-w-0 ${className}`}>
+      <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1 rounded px-1 text-label-sm font-semibold text-accent-gold underline-offset-2 hover:underline">
+        <span>{label}</span>
+        <Icon name="info_outline" size={15} />
+      </summary>
+      <div
+        role="note"
+        className="mt-1 max-w-[18rem] rounded border border-outline/30 bg-surface-2 p-sm text-label-sm leading-relaxed text-text-secondary"
+      >
+        {definition}
+      </div>
+    </details>
+  );
+}
