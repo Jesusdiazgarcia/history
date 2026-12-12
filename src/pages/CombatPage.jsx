@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
-import MonsterPortrait from '../components/MonsterPortrait';
 import PlayerMobileNav from '../components/PlayerMobileNav';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
 import RulesModal from '../components/RulesModal';
+import PromptDialog from '../components/PromptDialog';
 import { useGame } from '../context/GameContext';
 import { ATTRS, SKILLS, SRD_MONSTERS } from '../data/dndData';
-import { getMonsterArtwork } from '../data/monsterArtwork';
 import {
   mod,
   hpPct,
@@ -36,152 +35,26 @@ import {
   resolveAttackRoll,
   resetEncounterEntries,
 } from '../utils/combatRules';
+import CombatantPortrait from './combat/CombatantPortrait';
+import CombatantStatusPill from './combat/CombatantStatusPill';
+import CardPanel from './combat/CardPanel';
+import {
+  CONDITIONS,
+  CONDITION_GROUPS,
+  CONDITION_ICONS,
+  DEFAULT_PLAYER_DISPLAY,
+  DEFAULT_SHORTCUTS,
+  DISTANCES,
+  EMPTY_ENCOUNTER,
+  SHORTCUT_OPTIONS,
+  STORAGE_KEY,
+  hpToneClass,
+  loadCombatFavorites,
+  loadEncounter,
+  loadPlayerDisplay,
+  resetTurnActions,
+} from './combat/combatData';
 import './CombatPage.css';
-
-const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
-const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
-const DEFAULT_SHORTCUTS = { startCombat: 's', rollInitiative: 'i', nextTurn: 'n' };
-const DEFAULT_PLAYER_DISPLAY = {
-  showInitiative: true,
-  showHealth: true,
-  showConditions: true,
-  showHeroEffects: false,
-};
-const SHORTCUT_OPTIONS = ['', 's', 'i', 'n', 'q', 'w', 'e', 'a', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'u', 'b', 'm'];
-const CONDITIONS = [
-  'Cegado', 'Encantado', 'Ensordecido', 'Asustado', 'Agarrado',
-  'Incapacitado', 'Invisible', 'Paralizado', 'Petrificado', 'Envenenado',
-  'Derribado', 'Restringido', 'Aturdido', 'Inconsciente', 'Concentración',
-];
-const CONDITION_ICONS = {
-  Envenenado: 'science',
-  Derribado: 'south',
-  Aturdido: 'bolt',
-  Concentración: 'psychology',
-  Inconsciente: 'bedtime',
-};
-const CONDITION_GROUPS = [
-  { label: 'Percepción', conditions: ['Cegado', 'Ensordecido', 'Invisible'] },
-  { label: 'Mente', conditions: ['Asustado', 'Encantado'] },
-  { label: 'Movimiento', conditions: ['Agarrado', 'Derribado', 'Restringido'] },
-  { label: 'Incapacitantes', conditions: ['Aturdido', 'Incapacitado', 'Inconsciente', 'Paralizado', 'Petrificado'] },
-  { label: 'Otros', conditions: ['Concentración', 'Envenenado'] },
-];
-const DISTANCES = ['1,5 m (CaC)', '9 m', '18+ m', 'Volando'];
-const resetTurnActions = (entry) => ({
-  ...entry,
-  actionUsed: false,
-  bonusActionUsed: false,
-  movementUsed: false,
-  reactionUsed: false,
-});
-
-const loadEncounter = (campaignId) => {
-  try {
-    const saved =
-      localStorage.getItem(STORAGE_KEY(campaignId)) ||
-      (campaignId === 'baldur' ? localStorage.getItem('dd5e-combat-v1') : null);
-    const raw = JSON.parse(saved || 'null');
-    if (!raw || !Array.isArray(raw.entries)) return null;
-    const entries = raw.entries
-      .filter((entry) => {
-        if (!entry || typeof entry.id !== 'string') return false;
-        if (entry.kind === 'hero') return typeof entry.charId === 'string';
-        return entry.kind === 'npc' && typeof entry.name === 'string';
-      })
-      .map((entry) =>
-        entry.kind === 'npc'
-          ? {
-              ...entry,
-              init: Number(entry.init) || 0,
-              initBonus: Number(entry.initBonus) || 0,
-              hp: Math.max(0, Number(entry.hp) || 0),
-              maxHp: Math.max(1, Number(entry.maxHp) || 1),
-              ac: Number(entry.ac) || 10,
-              xp: Math.max(0, Number(entry.xp) || 0),
-              conditions: Array.isArray(entry.conditions) ? entry.conditions : [],
-              reactionUsed: Boolean(entry.reactionUsed),
-              atkName: typeof entry.atkName === 'string' ? entry.atkName : undefined,
-              atkBonus: Number(entry.atkBonus) || 0,
-              atkDmg: typeof entry.atkDmg === 'string' ? entry.atkDmg : undefined,
-              effects: Array.isArray(entry.effects) ? entry.effects : [],
-              actionUsed: Boolean(entry.actionUsed),
-              bonusActionUsed: Boolean(entry.bonusActionUsed),
-              movementUsed: Boolean(entry.movementUsed),
-            }
-          : {
-              ...entry,
-              init: Number(entry.init) || 0,
-              conditions: Array.isArray(entry.conditions) ? entry.conditions : [],
-              reactionUsed: Boolean(entry.reactionUsed),
-              effects: Array.isArray(entry.effects) ? entry.effects : [],
-              actionUsed: Boolean(entry.actionUsed),
-              bonusActionUsed: Boolean(entry.bonusActionUsed),
-              movementUsed: Boolean(entry.movementUsed),
-            },
-      );
-    return {
-      entries,
-      activeId: typeof raw.activeId === 'string' ? raw.activeId : null,
-      round: Number(raw.round) > 0 ? Number(raw.round) : 1,
-      log: Array.isArray(raw.log) ? raw.log : [],
-    };
-  } catch {
-    return null;
-  }
-};
-
-const loadPlayerDisplay = (campaignId) => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(`dd5e-dm-tools-${campaignId}`) || 'null');
-    return { ...DEFAULT_PLAYER_DISPLAY, ...(saved?.playerDisplay || {}) };
-  } catch {
-    return DEFAULT_PLAYER_DISPLAY;
-  }
-};
-
-const loadCombatFavorites = (campaignId) => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(`dd5e-combat-favorites-${campaignId}`) || '[]');
-    return Array.isArray(saved) ? saved : [];
-  } catch {
-    return [];
-  }
-};
-
-const hpToneClass = (pct) => {
-  if (pct >= 50) return 'bg-semantic-hp';
-  if (pct >= 25) return 'bg-semantic-warning';
-  return 'bg-semantic-danger';
-};
-
-const PORTRAIT_SIZE_CLASSES = {
-  sm: 'h-9 w-9',
-  md: 'h-12 w-12',
-  lg: 'h-16 w-16',
-};
-
-function CombatantPortrait({ entry, hero, name, size = 'md', concealed = false }) {
-  const sizeClass = PORTRAIT_SIZE_CLASSES[size] || PORTRAIT_SIZE_CLASSES.md;
-  const hasMonsterArtwork = entry.kind === 'npc' && !concealed && getMonsterArtwork(name);
-
-  if (hasMonsterArtwork) {
-    return <MonsterPortrait name={name} size={size} />;
-  }
-
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-accent-gold/35 bg-surface-2 text-accent-gold ${sizeClass}`}
-    >
-      {entry.kind === 'hero' && hero?.portrait ? (
-        <img src={hero.portrait} alt="" loading="lazy" className="h-full w-full object-cover" />
-      ) : (
-        <Icon name={entry.kind === 'npc' ? 'swords' : 'person'} size={size === 'lg' ? 28 : 20} />
-      )}
-    </span>
-  );
-}
 
 export default function CombatPage() {
   const navigate = useNavigate();
@@ -230,8 +103,8 @@ export default function CombatPage() {
   const [turnSeconds, setTurnSeconds] = useState(60);
   const [timerRunning, setTimerRunning] = useState(false);
   const [playerView, setPlayerView] = useState(false);
-  const [editingConditionEntryId, setEditingConditionEntryId] = useState(null);
-  const [conditionCardAnimationEntryId, setConditionCardAnimationEntryId] = useState(null);
+  const [flippedCombatantId, setFlippedCombatantId] = useState(null);
+  const [combatantCardAnimationId, setCombatantCardAnimationId] = useState(null);
   const [sharingLiveTable, setSharingLiveTable] = useState(() => {
     try {
       return localStorage.getItem(`dd5e-share-live-table-${campaignId}`) === 'true';
@@ -303,6 +176,10 @@ export default function CombatPage() {
     });
   }, [campaignId, privateCampaignState.dmTools?.playerDisplay]);
 
+  useEffect(() => {
+    setFlippedCombatantId(null);
+  }, [campaignId, playerView]);
+
   const togglePlayerView = () => {
     const next = !playerView;
     setPlayerView(next);
@@ -316,6 +193,8 @@ export default function CombatPage() {
   const [npcTargetId, setNpcTargetId] = useState('');
   const [massAmount, setMassAmount] = useState(5);
   const [massCondition, setMassCondition] = useState('Derribado');
+  const [saveEncounterOpen, setSaveEncounterOpen] = useState(false);
+  const [encounterName, setEncounterName] = useState('');
   const [encounterLibrary, setEncounterLibrary] = useState(() => {
     try {
       const parsed = JSON.parse(localStorage.getItem('dd5e-encounter-library-v1') || '[]');
@@ -517,9 +396,6 @@ export default function CombatPage() {
   }, [activeEntry?.id, campaignId, encounter.round]);
   const nextEntry = turnOrder.length
     ? turnOrder[(activeIndex >= 0 ? activeIndex + 1 : 0) % turnOrder.length]
-    : null;
-  const afterNextEntry = turnOrder.length > 1
-    ? turnOrder[(activeIndex >= 0 ? activeIndex + 2 : 1) % turnOrder.length]
     : null;
   const turnKey = activeEntry ? `${encounter.round}:${activeEntry.id}` : '';
   const checkedTurnSteps = turnChecklistByKey[turnKey] || [];
@@ -1662,8 +1538,9 @@ export default function CombatPage() {
   };
 
   const saveEncounterTemplate = () => {
-    const name = window.prompt('Nombre del encuentro:', `Encuentro ${encounterLibrary.length + 1}`);
+    const name = encounterName;
     if (!name?.trim()) return;
+    setSaveEncounterOpen(false);
     const template = {
       id: crypto.randomUUID(),
       name: name.trim(),
@@ -2028,52 +1905,62 @@ export default function CombatPage() {
               <h2 className="text-label-lg font-semibold text-accent-gold">Orden de turnos</h2>
               <span className="text-label-sm text-text-muted">{turnOrder.length} combatientes con turno</span>
             </div>
-            <div className="flex gap-xs overflow-x-auto pb-1">
-              {(activeEntry ? [activeEntry, nextEntry, afterNextEntry] : [nextEntry, afterNextEntry])
-                .filter(Boolean)
-                .filter((entry, index, entries) => entries.findIndex((candidate) => candidate.id === entry.id) === index)
-                .map((entry, index) => {
-                  const labels = activeEntry
-                    ? ['Actuando', 'Siguiente', 'Después']
-                    : ['Primer turno', 'Después'];
-                  const visibleName = playerView && entry.kind === 'npc' ? 'Enemigo' : nameOf(entry);
-                  const hero = entry.kind === 'hero' ? heroById[entry.charId] : null;
-                  const showInitiative = !playerView || playerDisplaySettings.showInitiative;
-                  return (
-                    <button
-                      key={`${entry.id}-${index}`}
-                      type="button"
-                      disabled={playerView || entry.id === encounter.activeId}
-                      onClick={() => setActive(entry.id)}
-                      className={`combat-turn-card min-h-16 w-40 flex-none rounded px-sm py-xs text-left sm:flex-1 ${
-                        entry.id === encounter.activeId
-                          ? 'bg-accent-gold/15 border border-accent-gold/40'
-                          : 'bg-surface-2 border-subtle disabled:opacity-70'
-                      }`}
-                    >
-                      <span className="flex items-center gap-xs">
-                        <CombatantPortrait
-                          entry={entry}
-                          hero={hero}
-                          name={visibleName}
-                          size="sm"
-                          concealed={playerView}
-                        />
-                        <span className="min-w-0">
-                          <span className="block text-label-sm text-text-muted">{labels[index]}</span>
-                          <span className="block truncate text-body-sm font-semibold text-text-primary">
-                            {visibleName}
-                          </span>
-                          {showInitiative && (
-                            <span className="block text-label-sm text-text-secondary tabular-data">
-                              Inic. {entry.init}
-                            </span>
-                          )}
+            <div className="turn-carousel" role="group" aria-label="Carrusel de turnos">
+              {turnOrder.map((entry, index) => {
+                const isActive = entry.id === encounter.activeId;
+                const isNext = entry.id === nextEntry?.id;
+                const offset = activeIndex >= 0 ? index - activeIndex : index;
+                const depth = Math.abs(offset);
+                const isHidden = depth > 2;
+                const label = isActive ? 'Actuando' : isNext ? 'Siguiente' : `Turno ${index + 1}`;
+                const visibleName = playerView && entry.kind === 'npc' ? 'Enemigo' : nameOf(entry);
+                const hero = entry.kind === 'hero' ? heroById[entry.charId] : null;
+                const showInitiative = !playerView || playerDisplaySettings.showInitiative;
+                return (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    disabled={playerView || isActive}
+                    aria-current={isActive ? 'true' : undefined}
+                    aria-label={`${label}: ${visibleName}`}
+                    tabIndex={isHidden ? -1 : undefined}
+                    aria-hidden={isHidden ? 'true' : undefined}
+                    onClick={() => setActive(entry.id)}
+                    style={{
+                      '--offset': offset,
+                      '--depth': Math.min(depth, 3),
+                      zIndex: 20 - depth,
+                      ...(isHidden ? { opacity: 0, pointerEvents: 'none' } : null),
+                    }}
+                    className={`turn-carousel-card min-h-16 w-40 rounded px-sm py-xs text-left ${
+                      isActive
+                        ? 'is-active bg-accent-gold/15 border border-accent-gold/40'
+                        : 'bg-surface-2 border-subtle'
+                    }`}
+                  >
+                    <span className="flex items-center gap-xs">
+                      <CombatantPortrait
+                        entry={entry}
+                        hero={hero}
+                        name={visibleName}
+                        size="sm"
+                        concealed={playerView}
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-label-sm text-text-muted">{label}</span>
+                        <span className="block truncate text-body-sm font-semibold text-text-primary">
+                          {visibleName}
                         </span>
+                        {showInitiative && (
+                          <span className="block text-label-sm text-text-secondary tabular-data">
+                            Inic. {entry.init}
+                          </span>
+                        )}
                       </span>
-                    </button>
-                  );
-                })}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             {!playerView && favoriteChecks.length > 0 && (
               <details className="mt-xs rounded bg-surface-2 border-subtle p-sm lg:hidden">
@@ -2307,7 +2194,7 @@ export default function CombatPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
           <section
             aria-label="Orden de iniciativa"
-            className={`${focusMode ? 'lg:col-span-12' : 'lg:col-span-8'} flex flex-col gap-md`}
+            className={`${focusMode ? 'lg:col-span-12' : 'lg:col-span-8'} combat-table flex flex-col gap-md`}
           >
             {sorted.length === 0 ? (
               <div className="bg-surface-1 border-2 border-dashed border-outline/60 rounded-lg p-xl text-center flex flex-col items-center gap-sm">
@@ -2336,7 +2223,19 @@ export default function CombatPage() {
                   : 0;
                 const active = entry.id === activeEntry?.id;
                 const activeConditions = entry.conditions || [];
-                const showingConditionChoices = !playerView && editingConditionEntryId === entry.id;
+                const isCardFlipped = flippedCombatantId === entry.id;
+                const flipLabel = isCardFlipped
+                  ? 'Volver a la tarjeta'
+                  : playerView
+                    ? 'Ver estados'
+                    : 'Ver detalles';
+                const cardName = playerView && entry.kind === 'npc' ? 'Enemigo' : nameOf(entry);
+                const visibleEffectCount =
+                  activeConditions.length +
+                  (!playerView ? (entry.effects || []).length : 0) +
+                  (hero?.concentration &&
+                  !activeConditions.includes('Concentración') &&
+                  (!playerView || playerDisplaySettings.showConditions) ? 1 : 0);
                 const current = hero ? effectiveCurrentHp(hero) : entry.hp;
                 const max = hero ? effectiveMaxHp(hero) : entry.maxHp;
                 const pct = max ? Math.max(0, Math.min(100, Math.round((current / max) * 100))) : 0;
@@ -2344,10 +2243,39 @@ export default function CombatPage() {
                 return (
                   <article
                     key={entry.id}
-                    className={`bg-surface-1 rounded-lg p-md border transition-colors ${
+                    className={`combatant-card-perspective combat-card bg-surface-1 rounded-lg p-md border transition-colors ${
                       active ? 'border-accent-gold turn-pulse' : 'border-subtle'
                     }`}
                   >
+                    {(!playerView || playerDisplaySettings.showConditions) && (
+                      <div className="mb-sm flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCombatantCardAnimationId(entry.id);
+                            setFlippedCombatantId(isCardFlipped ? null : entry.id);
+                          }}
+                          aria-pressed={isCardFlipped}
+                          aria-label={flipLabel}
+                          className="inline-flex min-h-11 items-center gap-xs rounded border border-accent-gold/40 bg-accent-gold/10 px-sm text-label-sm font-semibold text-accent-gold hover:bg-accent-gold/20"
+                        >
+                          <Icon
+                            name="flip"
+                            size={16}
+                            className={`transition-transform duration-300 ${isCardFlipped ? 'rotate-180' : ''}`}
+                          />
+                          <span>{flipLabel}</span>
+                        </button>
+                      </div>
+                    )}
+                    {isCardFlipped ? (
+                    <div
+                      data-side="back"
+                      className={`combatant-card-face ${
+                        combatantCardAnimationId === entry.id ? 'combatant-card-face--animated' : ''
+                      }`}
+                    >
+                      <CardPanel title="Iniciativa y PG" label={`Iniciativa y puntos de golpe de ${cardName}`}>
                     <div className="flex items-center gap-md">
                       {!playerView && <button
                         type="button"
@@ -2391,20 +2319,11 @@ export default function CombatPage() {
                           <span className="epic-heading text-title-md text-text-primary truncate">
                             {playerView && entry.kind === 'npc' ? 'Enemigo' : nameOf(entry)}
                           </span>
-                          <span className={`px-sm py-0.5 rounded-full text-label-sm font-semibold ${
-                            active
-                              ? 'bg-accent-gold text-on-accent-gold'
-                              : entry.id === nextEntry?.id
-                                ? 'bg-semantic-hp/15 text-semantic-hp'
-                                : 'bg-surface-2 text-text-muted'
-                          }`}>
-                            {active ? 'Actuando' : entry.id === nextEntry?.id ? 'Siguiente' : 'Esperando'}
-                          </span>
-                          {current === 0 && (
-                            <span className="px-sm py-0.5 rounded-full bg-semantic-danger text-on-semantic-danger text-label-sm font-bold">
-                              Caído
-                            </span>
-                          )}
+                          <CombatantStatusPill
+                            active={active}
+                            isNext={entry.id === nextEntry?.id}
+                            fallen={current === 0}
+                          />
                           {hero?.concentration && (!playerView || playerDisplaySettings.showConditions) && (
                             <span className="px-sm py-0.5 rounded-full bg-semantic-magic/20 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold">
                               Conc: {hero.concentration}
@@ -2419,7 +2338,7 @@ export default function CombatPage() {
                         <span className="text-label-sm text-text-secondary truncate block">
                           {playerView && entry.kind === 'npc'
                             ? 'Enemigo'
-                            : `${entry.kind === 'hero' ? hero.classLine : 'Monstruo / PNJ'} · CA ${(entry.kind === 'hero' ? hero.ac : entry.ac) + (entry.cover || 0)}`}
+                            : entry.kind === 'hero' ? hero.classLine : 'Monstruo / PNJ'}
                           {!playerView && (entry.cover || 0) > 0 && (
                             <span className="text-accent-gold font-semibold"> (+{entry.cover} cob.)</span>
                           )}
@@ -2555,140 +2474,91 @@ export default function CombatPage() {
                     </div>
                     )}
 
-                    <div className="mt-sm pt-sm border-t border-outline/20 flex flex-wrap items-start justify-between gap-sm">
+                      </CardPanel>
+
+                      <div className="mt-sm flex flex-col gap-sm">
                       <div className="w-full min-w-0">
                         {(!playerView || playerDisplaySettings.showConditions) && (
-                          <section
-                            aria-label={`Estados de ${playerView && entry.kind === 'npc' ? 'enemigo' : nameOf(entry)}`}
-                            className="condition-card-perspective"
+                          <CardPanel
+                            title={
+                              <>
+                                <Icon name="warning" size={15} className="text-semantic-warning" />
+                                Estados
+                              </>
+                            }
+                            aside={
+                              <span className="rounded-full bg-surface-2 px-sm py-0.5 text-label-sm text-text-secondary">
+                                {activeConditions.length} activos
+                              </span>
+                            }
+                            label={`Estados de ${playerView && entry.kind === 'npc' ? 'enemigo' : nameOf(entry)}`}
                           >
-                            <div
-                              data-side={showingConditionChoices ? 'choices' : 'summary'}
-                              className={`condition-card-face rounded-lg border border-outline/30 bg-surface-2/30 p-sm ${
-                                conditionCardAnimationEntryId === entry.id ? 'condition-card-face--animated' : ''
-                              }`}
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-sm">
-                                <div className="flex items-center gap-xs text-label-sm font-semibold text-text-primary">
-                                  <Icon
-                                    name={showingConditionChoices ? 'tune' : 'warning'}
-                                    size={15}
-                                    className="text-semantic-warning"
-                                  />
-                                  <span>{showingConditionChoices ? 'Elegir estados' : 'Estados activos'}</span>
-                                </div>
-                                <div className="flex items-center gap-xs">
-                                  <span
-                                    aria-live="polite"
-                                    className="rounded-full bg-surface-2 px-sm py-0.5 text-label-sm text-text-secondary"
+                            {playerView ? (
+                              <div className="flex flex-wrap gap-xs">
+                                {activeConditions.length ? activeConditions.map((condition) => (
+                                  <button
+                                    key={condition}
+                                    type="button"
+                                    onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
+                                    className="inline-flex min-h-11 items-center gap-xs rounded-full border border-semantic-warning/50 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning"
                                   >
-                                    {activeConditions.length} activos
-                                  </span>
-                                  {!playerView && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setConditionCardAnimationEntryId(entry.id);
-                                        setEditingConditionEntryId(showingConditionChoices ? null : entry.id);
-                                      }}
-                                      aria-pressed={showingConditionChoices}
-                                      aria-label={showingConditionChoices ? 'Volver a estados activos' : 'Elegir estados'}
-                                      className="inline-flex min-h-11 items-center gap-xs rounded border border-accent-gold/40 bg-accent-gold/10 px-sm text-label-sm font-semibold text-accent-gold hover:bg-accent-gold/20"
-                                    >
-                                      <Icon name="flip" size={16} />
-                                      <span>{showingConditionChoices ? 'Ver activos' : 'Elegir'}</span>
-                                    </button>
-                                  )}
-                                </div>
+                                    <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
+                                    {condition}
+                                    <Icon name="info_outline" size={14} />
+                                  </button>
+                                )) : (
+                                  <span className="text-label-sm text-text-muted">Sin estados activos</span>
+                                )}
                               </div>
-                              {showingConditionChoices ? (
-                                <div className="mt-sm grid gap-sm sm:grid-cols-2">
-                                  {CONDITION_GROUPS.map((group) => (
-                                    <div key={group.label} className="rounded-md border border-outline/20 bg-surface-1/60 p-sm">
-                                      <h4 className="mb-xs text-label-sm font-semibold text-text-secondary">{group.label}</h4>
-                                      <div className="flex flex-wrap gap-xs">
-                                        {group.conditions.map((condition) => {
-                                          const has = activeConditions.includes(condition);
-                                          return (
-                                            <span key={condition} className="inline-flex items-center gap-0.5">
+                            ) : (
+                              <div className="grid gap-sm sm:grid-cols-2">
+                                {CONDITION_GROUPS.map((group) => (
+                                  <div key={group.label} className="rounded-md border border-outline/20 bg-surface-1/60 p-sm">
+                                    <h4 className="mb-xs text-label-sm font-semibold text-text-secondary">{group.label}</h4>
+                                    <div className="flex flex-wrap gap-xs">
+                                      {group.conditions.map((condition) => {
+                                        const has = activeConditions.includes(condition);
+                                        return (
+                                          <span key={condition} className="inline-flex items-center gap-0.5">
+                                            <button
+                                              type="button"
+                                              onClick={() => toggleCondition(entry.id, condition)}
+                                              aria-pressed={has}
+                                              aria-label={`${has ? 'Quitar' : 'Aplicar'} estado ${condition}`}
+                                              className={`inline-flex min-h-11 items-center gap-xs rounded-full border px-sm text-label-sm transition-colors ${
+                                                has
+                                                  ? 'border-semantic-warning/60 bg-semantic-warning/15 font-semibold text-semantic-warning'
+                                                  : 'border-outline/30 bg-surface-2/60 text-text-muted hover:border-accent-gold/50 hover:text-text-primary'
+                                              }`}
+                                            >
+                                              <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
+                                              {condition}
+                                            </button>
+                                            {has && (
                                               <button
                                                 type="button"
-                                                onClick={() => toggleCondition(entry.id, condition)}
-                                                aria-pressed={has}
-                                                aria-label={`${has ? 'Quitar' : 'Aplicar'} estado ${condition}`}
-                                                className={`inline-flex min-h-11 items-center gap-xs rounded-full border px-sm text-label-sm transition-colors ${
-                                                  has
-                                                    ? 'border-semantic-warning/60 bg-semantic-warning/15 font-semibold text-semantic-warning'
-                                                    : 'border-outline/30 bg-surface-2/60 text-text-muted hover:border-accent-gold/50 hover:text-text-primary'
-                                                }`}
+                                                onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
+                                                aria-label={`Ver regla de ${condition}`}
+                                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-text-muted hover:text-accent-gold"
                                               >
-                                                <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
-                                                {condition}
+                                                <Icon name="info_outline" size={14} />
                                               </button>
-                                              {has && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
-                                                  aria-label={`Ver regla de ${condition}`}
-                                                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-text-muted hover:text-accent-gold"
-                                                >
-                                                  <Icon name="info_outline" size={14} />
-                                                </button>
-                                              )}
-                                            </span>
-                                          );
-                                        })}
-                                      </div>
+                                            )}
+                                          </span>
+                                        );
+                                      })}
                                     </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <div className="mt-sm flex flex-wrap gap-xs">
-                                  {activeConditions.length ? activeConditions.map((condition) => (
-                                    playerView ? (
-                                      <button
-                                        key={condition}
-                                        type="button"
-                                        onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
-                                        className="inline-flex min-h-11 items-center gap-xs rounded-full border border-semantic-warning/50 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning"
-                                      >
-                                        <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
-                                        {condition}
-                                        <Icon name="info_outline" size={14} />
-                                      </button>
-                                    ) : (
-                                      <span key={condition} className="inline-flex items-center gap-0.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => toggleCondition(entry.id, condition)}
-                                          aria-pressed="true"
-                                          aria-label={`Quitar estado ${condition}`}
-                                          className="inline-flex min-h-11 items-center gap-xs rounded-full border border-semantic-warning/50 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning hover:bg-semantic-warning/20"
-                                        >
-                                          <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
-                                          {condition}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
-                                          aria-label={`Ver regla de ${condition}`}
-                                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-text-muted hover:text-accent-gold"
-                                        >
-                                          <Icon name="info_outline" size={14} />
-                                        </button>
-                                      </span>
-                                    )
-                                  )) : (
-                                    <span className="text-label-sm text-text-muted">Sin estados activos</span>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          </section>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </CardPanel>
                         )}
                       </div>
 
-                      {!playerView && (
+                      <div className="grid items-start gap-sm sm:grid-cols-2">
+                      <CardPanel title="Cobertura y reacción" label={`Cobertura y reacción de ${cardName}`}>
+                        {!playerView && (
                         <div className="flex flex-wrap items-center gap-1">
                           {[0, 2, 5].map((cov) => (
                           <button
@@ -2759,6 +2629,9 @@ export default function CombatPage() {
                         </span>
                       ))}
 
+                      </CardPanel>
+
+                      <CardPanel title="Ataque" label={`Ataque de ${cardName}`}>
                       {!playerView && hero && (hero.attacks || []).length > 0 && (
                         <div className="flex flex-wrap items-center gap-1">
                           {hero.attacks.slice(0, 2).map((atk, idx) => (
@@ -2897,7 +2770,155 @@ export default function CombatPage() {
                           )}
                         </div>
                       )}
+                      </CardPanel>
+                      </div>
                     </div>
+                    </div>
+                    ) : (
+                    <div
+                      data-side="front"
+                      className={`combatant-card-face ${
+                        combatantCardAnimationId === entry.id ? 'combatant-card-face--animated' : ''
+                      }`}
+                    >
+                      <div className="flex flex-col gap-md sm:flex-row sm:items-stretch">
+                        <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl border border-accent-gold/25 bg-surface-2/50 sm:aspect-square sm:w-52 sm:shrink-0">
+                          <CombatantPortrait
+                            entry={entry}
+                            hero={hero}
+                            name={nameOf(entry)}
+                            size="fill"
+                            concealed={playerView}
+                          />
+                          <span className="absolute left-sm top-sm rounded bg-surface-1/90 px-sm py-0.5 font-stat text-label-sm text-accent-gold">
+                            {playerView && !playerDisplaySettings.showInitiative ? '·' : `#${index + 1}`}
+                          </span>
+                          {!playerView && (
+                            <button
+                              type="button"
+                              onClick={() => toggleTarget(entry.id)}
+                              aria-pressed={selectedTargets.includes(entry.id)}
+                              aria-label={`${selectedTargets.includes(entry.id) ? 'Quitar' : 'Seleccionar'} a ${nameOf(entry)} para acciones masivas`}
+                              title="Seleccionar objetivo"
+                              className={`absolute right-sm top-sm inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border transition-colors ${
+                                selectedTargets.includes(entry.id)
+                                  ? 'border-accent-gold bg-accent-gold text-on-accent-gold'
+                                  : 'border-outline/50 bg-surface-1/90 text-text-muted hover:border-accent-gold/60'
+                              }`}
+                            >
+                              <Icon name={selectedTargets.includes(entry.id) ? 'check' : 'group'} size={16} />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="flex min-w-0 flex-1 flex-col justify-center gap-sm">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-xs">
+                              <button
+                                type="button"
+                                onClick={() => { if (!playerView) setActive(entry.id); }}
+                                className="epic-heading min-w-0 text-left text-title-md text-text-primary sm:text-title-lg"
+                              >
+                                {cardName}
+                              </button>
+                              <CombatantStatusPill
+                                active={active}
+                                isNext={entry.id === nextEntry?.id}
+                                fallen={current === 0}
+                              />
+                            </div>
+                            <p className="text-label-sm text-text-secondary">
+                              {[
+                                playerView && entry.kind === 'npc'
+                                  ? 'Enemigo'
+                                  : entry.kind === 'hero' ? hero.classLine : 'Monstruo / PNJ',
+                                !(playerView && entry.kind === 'npc')
+                                  ? `CA ${(entry.kind === 'hero' ? hero.ac : entry.ac) + (entry.cover || 0)}`
+                                  : null,
+                              ].filter(Boolean).join(' · ')}
+                            </p>
+                          </div>
+
+                          <div className="flex items-end gap-md">
+                            {(!playerView || playerDisplaySettings.showInitiative) && (
+                              <div className="shrink-0">
+                                <span className="block text-label-sm text-text-muted">Inic</span>
+                                <span className="font-stat text-stat-lg text-accent-gold tabular-data">{entry.init}</span>
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              {playerView && entry.kind === 'npc' && !playerDisplaySettings.showHealth ? (
+                                <p className="text-label-sm text-text-secondary">Vitalidad oculta</p>
+                              ) : (
+                                <>
+                                  <div className="mb-xs flex items-center justify-between gap-xs text-label-sm">
+                                    <span className="text-text-secondary">PG</span>
+                                    {entry.kind === 'npc' && playerView ? (
+                                      <span className="font-semibold text-text-primary">
+                                        {pct === 0 ? 'Caído' : pct < 25 ? 'Crítico' : pct < 50 ? 'Malherido' : pct < 100 ? 'Herido' : 'Ileso'}
+                                      </span>
+                                    ) : (
+                                      <span className="tabular-data font-semibold text-text-primary">
+                                        {current} / {max}
+                                        {hero && (hero.hp.temp || 0) > 0 && (
+                                          <span className="ml-1 text-semantic-hp">+{hero.hp.temp} temp</span>
+                                        )}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div
+                                    className="h-2 w-full overflow-hidden rounded-full bg-surface-2"
+                                    role="progressbar"
+                                    aria-label={`Vitalidad de ${cardName}`}
+                                    aria-valuemin={0}
+                                    aria-valuemax={max}
+                                    aria-valuenow={entry.kind === 'npc' && playerView ? undefined : current}
+                                  >
+                                    <div
+                                      className={`hp-bar-fill h-full rounded-full ${hero ? hpBarClass(hero) : hpToneClass(pct)}`}
+                                      style={{
+                                        width: `${entry.kind === 'npc' && playerView ? (pct === 0 ? 0 : 100) : hero ? hpPct(hero) : pct}%`,
+                                      }}
+                                    />
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-xs">
+                            {hero?.concentration && (!playerView || playerDisplaySettings.showConditions) && (
+                              <span className="inline-flex items-center gap-xs rounded-full border border-semantic-magic/50 bg-semantic-magic/15 px-sm py-0.5 text-label-sm font-semibold text-semantic-magic">
+                                <Icon name="psychology" size={14} />
+                                Concentración
+                              </span>
+                            )}
+                            {(!playerView || playerDisplaySettings.showConditions) && visibleEffectCount > 0 && (
+                              <span className="inline-flex items-center gap-xs rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm py-0.5 text-label-sm font-semibold text-semantic-warning">
+                                <Icon name="warning" size={14} />
+                                {visibleEffectCount} {visibleEffectCount === 1 ? 'estado' : 'estados'}
+                              </span>
+                            )}
+                            {!playerView && playerTargetNames.length > 0 && (
+                              <span className="text-label-sm text-accent-gold">
+                                Objetivo de {playerTargetNames.join(', ')}
+                              </span>
+                            )}
+                            {!playerView && entry.kind === 'hero' && (
+                              <button
+                                type="button"
+                                onClick={() => navigate(`/hoja/${hero.id}`)}
+                                className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 px-sm text-label-sm text-text-secondary hover:text-accent-gold"
+                              >
+                                <Icon name="person" size={16} />
+                                Abrir ficha
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    )}
                   </article>
                 );
               })
@@ -3446,7 +3467,10 @@ export default function CombatPage() {
               <div className="flex items-center gap-xs">
                 <button
                   type="button"
-                  onClick={saveEncounterTemplate}
+                  onClick={() => {
+                    setEncounterName(`Encuentro ${encounterLibrary.length + 1}`);
+                    setSaveEncounterOpen(true);
+                  }}
                   className="px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold"
                 >
                   Guardar encuentro
@@ -3870,6 +3894,17 @@ export default function CombatPage() {
           activePage="combat"
         />
       )}
+      <PromptDialog
+        open={saveEncounterOpen}
+        title="Guardar encuentro"
+        label="Nombre del encuentro"
+        value={encounterName}
+        onChange={setEncounterName}
+        onConfirm={saveEncounterTemplate}
+        onCancel={() => setSaveEncounterOpen(false)}
+        confirmLabel="Guardar"
+        placeholder={`Encuentro ${encounterLibrary.length + 1}`}
+      />
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} query={rulesQuery} onQueryChange={setRulesQuery} />
     </div>
   );

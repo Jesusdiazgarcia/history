@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaDragon } from 'react-icons/fa6';
 import Icon from '../components/Icon';
 import EmptyState from '../components/EmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
+import PromptDialog from '../components/PromptDialog';
+import AppHeader, { BrandMark } from '../components/AppHeader';
+import SetupChecklist from '../components/SetupChecklist';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import WelcomeTutorial from '../components/WelcomeTutorial';
 import CampaignInviteDialog from '../components/CampaignInviteDialog';
@@ -12,6 +15,7 @@ import CampaignSharingStatus from '../components/CampaignSharingStatus';
 import CampaignHistoryPanel from '../components/CampaignHistoryPanel';
 import InstallAppButton from '../components/InstallAppButton';
 import { useGame } from '../context/GameContext';
+import { isTableVisited, subscribeSetupProgress } from '../utils/setupProgress';
 import {
   hpTextClass,
   hpPct,
@@ -145,6 +149,13 @@ export default function RosterPage() {
   const [importError, setImportError] = useState('');
   const [importingFile, setImportingFile] = useState(false);
   const [heroCodeDraft, setHeroCodeDraft] = useState('');
+  const [heroCodeOpen, setHeroCodeOpen] = useState(false);
+  const [heroCodeError, setHeroCodeError] = useState('');
+  const hasVisitedTable = useSyncExternalStore(
+    subscribeSetupProgress,
+    isTableVisited,
+    () => false,
+  );
   const [joinInviteCode, setJoinInviteCode] = useState(readIncomingInviteCode);
   const [joinInviteOpen, setJoinInviteOpen] = useState(() => Boolean(readIncomingInviteCode()));
   const [joiningInvite, setJoiningInvite] = useState(false);
@@ -605,6 +616,29 @@ export default function RosterPage() {
       },
       { icon: 'groups', label: 'Mesa', detail: 'Diario, pistas y botín', onClick: () => navigate('/mesa') },
     ];
+  const setupSteps = [
+    {
+      id: 'hero',
+      label: 'Crea tu primer personaje',
+      done: characters.length > 0,
+      onClick: () => navigate('/forja'),
+    },
+    {
+      id: 'campaign',
+      label: 'Elige o crea una campaña',
+      done: Boolean(activeCampaign),
+      onClick: () => {
+        if (campaignMenuRef.current) campaignMenuRef.current.open = true;
+      },
+    },
+    {
+      id: 'table',
+      label: 'Abre la mesa',
+      done: hasVisitedTable,
+      onClick: () => navigate('/mesa'),
+    },
+  ];
+
   const nextStep = dashboardRole === 'dm'
     ? {
       eyebrow: 'Tu siguiente paso · DM',
@@ -637,20 +671,29 @@ export default function RosterPage() {
           note: 'La aventura empieza con tu héroe.',
         };
 
+  const openHeroCodeDialog = () => {
+    setHeroCodeError('');
+    setHeroCodeOpen(true);
+  };
+
   const importHeroCode = async () => {
-    const code = window.prompt('Pega el código del personaje:', heroCodeDraft);
-    if (!code) return;
+    const code = heroCodeDraft.trim();
+    if (!code) {
+      setHeroCodeError('Pega el código del personaje.');
+      return;
+    }
     try {
       const hero = decodeCharacterCode(code);
       const exists = characters.some((c) => c.id === hero.id);
       if (exists) updateCharacter(hero.id, () => hero);
       else addCharacter(hero);
       setHeroCodeDraft('');
+      setHeroCodeError('');
+      setHeroCodeOpen(false);
       setImportError('');
       toast(`Héroe importado: ${hero.name}`, 'heal');
     } catch {
-      setHeroCodeDraft(code);
-      setImportError('El código del personaje no es válido. Puedes volver a abrir “Importar por código”; el texto quedará listo para corregirlo.');
+      setHeroCodeError('El código no es válido. Revísalo y vuelve a intentarlo.');
     }
   };
 
@@ -723,21 +766,8 @@ export default function RosterPage() {
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
-      <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
-        <div className="max-w-[1440px] mx-auto flex flex-col gap-sm px-md py-md lg:flex-row lg:items-center lg:justify-between lg:px-lg">
-          <div className="flex items-center gap-md">
-            <button
-              onClick={() => navigate('/')}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border-ornate bg-surface-2 text-accent-gold"
-              aria-label="Inicio"
-            >
-              <span className="fantasy-brand text-xl" aria-hidden="true">G</span>
-            </button>
-            <div>
-              <p className="fantasy-brand text-lg leading-tight text-text-primary">Grimorio</p>
-              <p className="text-label-sm text-text-secondary">D&amp;D 5e · Campañas y personajes</p>
-            </div>
-          </div>
+      <AppHeader>
+        <BrandMark />
 
           <div className="relative z-[60] flex w-full min-w-0 items-center justify-between gap-xs lg:w-auto lg:justify-end lg:gap-sm">
             <details
@@ -1040,7 +1070,7 @@ export default function RosterPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={importHeroCode}
+                  onClick={openHeroCodeDialog}
                   className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
                 >
                   <Icon name="qr_code" size={18} />
@@ -1061,8 +1091,7 @@ export default function RosterPage() {
               onChange={importCharacters}
             />
           </div>
-        </div>
-      </header>
+      </AppHeader>
 
       {importError && (
         <div
@@ -1234,6 +1263,7 @@ export default function RosterPage() {
               <Icon name="route" size={16} className="mt-0.5 shrink-0 text-accent-gold" />
               <span>{nextStep.note}</span>
             </div>
+            <SetupChecklist steps={setupSteps} />
             {dashboardRole === 'player' && beginnerMode && (
               <button
                 type="button"
@@ -2063,6 +2093,22 @@ export default function RosterPage() {
         onClose={closeJoinInviteDialog}
       />
 
+      <PromptDialog
+        open={heroCodeOpen}
+        title="Importar por código"
+        label="Pega el código del personaje"
+        value={heroCodeDraft}
+        onChange={(value) => {
+          setHeroCodeDraft(value);
+          setHeroCodeError('');
+        }}
+        onConfirm={importHeroCode}
+        onCancel={() => setHeroCodeOpen(false)}
+        confirmLabel="Importar"
+        placeholder="Pega aquí el código que te compartieron"
+        error={heroCodeError}
+        multiline
+      />
       <ConfirmDialog
         open={Boolean(pendingImport)}
         variant="neutral"

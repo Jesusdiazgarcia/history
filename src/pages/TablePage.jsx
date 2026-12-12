@@ -5,6 +5,7 @@ import EmptyState from '../components/EmptyState';
 import BeginnerTip from '../components/BeginnerTip';
 import PlayerMobileNav from '../components/PlayerMobileNav';
 import { useGame } from '../context/GameContext';
+import { markTableVisited } from '../utils/setupProgress';
 import {
   hpBarClass,
   hpPct,
@@ -184,6 +185,10 @@ export default function TablePage() {
     : [];
   const activeCharacterTurn =
     activeLiveTurn?.kind === 'hero' && activeLiveTurn.characterId === selectedCharacter?.id;
+
+  useEffect(() => {
+    markTableVisited();
+  }, []);
 
   useEffect(() => {
     if (alertPreferences.key !== alertStorageKey) return;

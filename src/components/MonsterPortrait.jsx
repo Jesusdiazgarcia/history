@@ -4,16 +4,23 @@ const SIZE_CLASSES = {
   sm: 'h-9 w-9',
   md: 'h-12 w-12',
   lg: 'h-16 w-16',
+  fill: 'h-full w-full',
 };
 
 export default function MonsterPortrait({ name, size = 'md', className = '' }) {
   const artwork = getMonsterArtwork(name);
   if (!artwork) return null;
 
+  const isFill = size === 'fill';
+  const frame = isFill
+    ? 'h-full w-full'
+    : `rounded-lg border border-accent-gold/35 bg-surface-2 ${SIZE_CLASSES[size] || SIZE_CLASSES.md}`;
+  const imagePadding = isFill ? 'p-1' : 'p-3';
+
   return (
     <span
       aria-hidden="true"
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-accent-gold/35 bg-surface-2 ${SIZE_CLASSES[size] || SIZE_CLASSES.md} ${className}`}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden ${frame} ${className}`}
     >
       {artwork.layers ? (
         <>
@@ -21,7 +28,7 @@ export default function MonsterPortrait({ name, size = 'md', className = '' }) {
             src={artwork.layers[0]}
             alt=""
             loading="lazy"
-            className="h-full w-full object-contain p-1"
+            className={`h-full w-full object-contain ${imagePadding}`}
           />
           <img
             src={artwork.layers[1]}
@@ -35,7 +42,7 @@ export default function MonsterPortrait({ name, size = 'md', className = '' }) {
           src={artwork.src}
           alt=""
           loading="lazy"
-          className="h-full w-full object-contain p-1"
+          className={`h-full w-full object-contain ${imagePadding}`}
         />
       )}
     </span>

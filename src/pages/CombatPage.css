@@ -25,24 +25,131 @@
   --combat-turn-aura: var(--accent-gold);
 }
 
-.combat-turn-card {
-  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+/* Viñeta: oscurece los bordes para que la mesa quede en el centro. */
+.combat-page::after {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 25%, transparent 45%, var(--panel-shadow) 100%);
+  content: "";
+  pointer-events: none;
+}
+
+/* Superficie de la mesa: fieltro oscuro con luz cenital y grano muy suave. */
+.combat-table {
+  position: relative;
+  border: 1px solid var(--border-subtle);
+  border-color: color-mix(in srgb, var(--border-ornate) 45%, transparent);
+  border-radius: 1rem;
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(120% 70% at 50% -10%, var(--accent-gold-glow), transparent 60%),
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.022) 0 2px, transparent 2px 5px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.08) 0 2px, transparent 2px 5px);
+  box-shadow:
+    inset 0 1px 0 var(--surface-sheen),
+    inset 0 0 110px var(--panel-shadow),
+    0 30px 60px -46px var(--panel-shadow);
+  padding: 1rem;
+}
+
+/* Filo iluminado del borde superior de la mesa. */
+.combat-table::before {
+  position: absolute;
+  inset: -1px -1px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--border-ornate), transparent);
+  content: "";
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* Mini carrusel de turnos: la tarjeta activa al frente y las vecinas giradas. */
+.turn-carousel {
+  position: relative;
+  height: 5.75rem;
+  perspective: 900px;
+  overflow: hidden;
+}
+
+.turn-carousel::before,
+.turn-carousel::after {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  width: 2.5rem;
+  content: "";
+  pointer-events: none;
+}
+
+.turn-carousel::before {
+  left: 0;
+  background: linear-gradient(90deg, var(--bg-surface-1), transparent);
+}
+
+.turn-carousel::after {
+  right: 0;
+  background: linear-gradient(270deg, var(--bg-surface-1), transparent);
+}
+
+.turn-carousel-card {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform:
+    translateX(calc(-50% + var(--offset) * 10.5rem))
+    rotateY(calc(var(--offset) * -16deg))
+    scale(calc(1 - var(--depth) * 0.08));
+  opacity: calc(1 - var(--depth) * 0.3);
+  backface-visibility: hidden;
+  transition:
+    transform 460ms cubic-bezier(0.2, 0, 0, 1),
+    opacity 460ms ease,
+    border-color 260ms ease,
+    background-color 260ms ease;
+}
+
+.turn-carousel .turn-carousel-card:hover,
+.turn-carousel .turn-carousel-card:focus-visible,
+.turn-carousel .turn-carousel-card:active {
+  transform:
+    translateX(calc(-50% + var(--offset) * 10.5rem))
+    rotateY(calc(var(--offset) * -16deg))
+    scale(calc(1 - var(--depth) * 0.08))
+    translateY(-2px);
+  border-color: var(--border-ornate);
+}
+
+.turn-carousel-card.is-active {
+  box-shadow: 0 0 22px var(--accent-gold-glow);
+}
+
+/* Cada combatiente se apoya sobre la mesa con una sombra corta. */
+.combat-card {
+  box-shadow:
+    0 16px 30px -20px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 var(--surface-sheen);
 }
 
 .combat-turn-arrive {
   animation: combatTurnArrival 460ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
-.condition-card-perspective {
+.combatant-card-perspective {
   perspective: 900px;
 }
 
-.condition-card-face--animated[data-side="choices"] {
-  animation: conditionCardFlipToChoices 380ms cubic-bezier(0.2, 0, 0, 1) both;
+.combatant-card-face {
+  backface-visibility: hidden;
 }
 
-.condition-card-face--animated[data-side="summary"] {
-  animation: conditionCardFlipToSummary 380ms cubic-bezier(0.2, 0, 0, 1) both;
+.combatant-card-face--animated[data-side="back"] {
+  animation: combatantCardFlipToBack 380ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.combatant-card-face--animated[data-side="front"] {
+  animation: combatantCardFlipToFront 380ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
 @keyframes combatTurnArrival {
@@ -59,7 +166,7 @@
   }
 }
 
-@keyframes conditionCardFlipToChoices {
+@keyframes combatantCardFlipToBack {
   from {
     opacity: 0.6;
     transform: rotateY(-82deg);
@@ -71,7 +178,7 @@
   }
 }
 
-@keyframes conditionCardFlipToSummary {
+@keyframes combatantCardFlipToFront {
   from {
     opacity: 0.6;
     transform: rotateY(82deg);
@@ -84,21 +191,6 @@
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .combat-turn-card:not(:disabled):hover,
-  .combat-turn-card:not(:disabled):focus-visible {
-    transform: translateY(-2px);
-    border-color: var(--border-ornate);
-    box-shadow: 0 0 18px var(--accent-gold-glow);
-  }
-
-  .combat-turn-card img {
-    transition: transform 220ms ease;
-  }
-
-  .combat-turn-card:not(:disabled):hover img,
-  .combat-turn-card:not(:disabled):focus-visible img {
-    transform: scale(1.05);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -106,19 +198,23 @@
     transition: none;
   }
 
-  .combat-turn-card,
-  .combat-turn-card img,
   .combat-turn-arrive,
-  .condition-card-face--animated {
+  .turn-carousel-card,
+  .combatant-card-face--animated {
     animation: none;
     transition: none;
   }
 
-  .condition-card-face--animated[data-side] {
+  .combatant-card-face--animated[data-side] {
     animation: none;
   }
 }
 
-:root[data-high-contrast="true"] .combat-page::before {
+:root[data-high-contrast="true"] .combat-page::before,
+:root[data-high-contrast="true"] .combat-page::after {
   display: none;
+}
+
+:root[data-high-contrast="true"] .combat-table {
+  background-image: none;
 }

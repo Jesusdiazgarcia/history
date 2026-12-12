@@ -8,17 +8,17 @@
     <rect x="100" y="88" width="56" height="12" rx="4" fill="#e5b567"/>
     <g>
       <path fill="#e5b567" d="M104 104 L72 66 L24 18 Q28 54 18 84 Q34 104 50 122 Q82 118 104 104 Z"/>
-      <path fill="none" stroke="#a9742c" stroke-width="10" d="M104 104 L72 66 L24 18"/>
-      <path fill="none" stroke="#a9742c" stroke-width="9" d="M72 66 L18 84"/>
-      <path fill="none" stroke="#a9742c" stroke-width="9" d="M72 66 L50 122"/>
-      <path fill="#e5b567" d="M78 62 L62 36 L68 66 Z"/>
+      <path fill="#a9742c" d="M 107.82 100.78 L 75.69 62.62 L 27.54 14.46 L 20.46 21.54 L 68.31 69.38 L 100.18 107.22 Z"/>
+      <path fill="#a9742c" d="M 70.58 61.73 L 16.58 79.73 L 19.42 88.27 L 73.42 70.27 Z"/>
+      <path fill="#a9742c" d="M 67.81 64.35 L 45.81 120.35 L 54.19 123.65 L 76.19 67.65 Z"/>
+      <path fill="#e5b567" d="M78 62 L63 36 L68 66 Z"/>
     </g>
     <g transform="translate(256 0) scale(-1 1)">
       <path fill="#e5b567" d="M104 104 L72 66 L24 18 Q28 54 18 84 Q34 104 50 122 Q82 118 104 104 Z"/>
-      <path fill="none" stroke="#a9742c" stroke-width="10" d="M104 104 L72 66 L24 18"/>
-      <path fill="none" stroke="#a9742c" stroke-width="9" d="M72 66 L18 84"/>
-      <path fill="none" stroke="#a9742c" stroke-width="9" d="M72 66 L50 122"/>
-      <path fill="#e5b567" d="M78 62 L62 36 L68 66 Z"/>
+      <path fill="#a9742c" d="M 107.82 100.78 L 75.69 62.62 L 27.54 14.46 L 20.46 21.54 L 68.31 69.38 L 100.18 107.22 Z"/>
+      <path fill="#a9742c" d="M 70.58 61.73 L 16.58 79.73 L 19.42 88.27 L 73.42 70.27 Z"/>
+      <path fill="#a9742c" d="M 67.81 64.35 L 45.81 120.35 L 54.19 123.65 L 76.19 67.65 Z"/>
+      <path fill="#e5b567" d="M78 62 L63 36 L68 66 Z"/>
     </g>
     <path fill="#e5b567" fill-rule="evenodd" d="M114 100 H142 V214 L128 244 L114 214 Z M124 112 H132 V200 H124 Z"/>
   </g>

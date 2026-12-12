@@ -189,6 +189,14 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
     }
   };
 
+  const rollQuick = () => {
+    const results = request.dice.map((sides) => 1 + Math.floor(Math.random() * sides));
+    setFaces(results);
+    setError('');
+    setMode('reveal');
+    onComplete({ rolls: results, manual: false });
+  };
+
   const previewPhysical = (event) => {
     event.preventDefault();
     const values = parsePhysicalDiceResults(physicalValues, request.dice);
@@ -251,6 +259,13 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
               Usar dados físicos
             </button>
           </div>
+          <button
+            type="button"
+            onClick={rollQuick}
+            className="mt-sm min-h-11 w-full rounded-lg border border-outline/40 bg-surface-2 px-md text-body-sm text-text-primary hover:bg-surface-hover"
+          >
+            Tirada rápida, sin animación
+          </button>
           {engineError && (
             <button
               type="button"

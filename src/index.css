@@ -343,8 +343,8 @@ summary {
 }
 
 @keyframes turnPulse {
-  0%, 100% { box-shadow: 0 0 14px rgba(229, 181, 103, 0.18); }
-  50% { box-shadow: 0 0 28px rgba(229, 181, 103, 0.42); }
+  0%, 100% { box-shadow: 0 0 14px rgba(229, 181, 103, 0.18), 0 14px 28px -22px var(--panel-shadow); }
+  50% { box-shadow: 0 0 28px rgba(229, 181, 103, 0.42), 0 14px 28px -22px var(--panel-shadow); }
 }
 
 @keyframes revealPanel {

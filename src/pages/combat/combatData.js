@@ -1,0 +1,117 @@
+export const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
+export const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
+export const DEFAULT_SHORTCUTS = { startCombat: 's', rollInitiative: 'i', nextTurn: 'n' };
+export const DEFAULT_PLAYER_DISPLAY = {
+  showInitiative: true,
+  showHealth: true,
+  showConditions: true,
+  showHeroEffects: false,
+};
+export const SHORTCUT_OPTIONS = ['', 's', 'i', 'n', 'q', 'w', 'e', 'a', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'u', 'b', 'm'];
+export const CONDITIONS = [
+  'Cegado', 'Encantado', 'Ensordecido', 'Asustado', 'Agarrado',
+  'Incapacitado', 'Invisible', 'Paralizado', 'Petrificado', 'Envenenado',
+  'Derribado', 'Restringido', 'Aturdido', 'Inconsciente', 'Concentración',
+];
+export const CONDITION_ICONS = {
+  Envenenado: 'science',
+  Derribado: 'south',
+  Aturdido: 'bolt',
+  Concentración: 'psychology',
+  Inconsciente: 'bedtime',
+};
+export const CONDITION_GROUPS = [
+  { label: 'Percepción', conditions: ['Cegado', 'Ensordecido', 'Invisible'] },
+  { label: 'Mente', conditions: ['Asustado', 'Encantado'] },
+  { label: 'Movimiento', conditions: ['Agarrado', 'Derribado', 'Restringido'] },
+  { label: 'Incapacitantes', conditions: ['Aturdido', 'Incapacitado', 'Inconsciente', 'Paralizado', 'Petrificado'] },
+  { label: 'Otros', conditions: ['Concentración', 'Envenenado'] },
+];
+export const DISTANCES = ['1,5 m (CaC)', '9 m', '18+ m', 'Volando'];
+
+export const resetTurnActions = (entry) => ({
+  ...entry,
+  actionUsed: false,
+  bonusActionUsed: false,
+  movementUsed: false,
+  reactionUsed: false,
+});
+
+export const loadEncounter = (campaignId) => {
+  try {
+    const saved =
+      localStorage.getItem(STORAGE_KEY(campaignId)) ||
+      (campaignId === 'baldur' ? localStorage.getItem('dd5e-combat-v1') : null);
+    const raw = JSON.parse(saved || 'null');
+    if (!raw || !Array.isArray(raw.entries)) return null;
+    const entries = raw.entries
+      .filter((entry) => {
+        if (!entry || typeof entry.id !== 'string') return false;
+        if (entry.kind === 'hero') return typeof entry.charId === 'string';
+        return entry.kind === 'npc' && typeof entry.name === 'string';
+      })
+      .map((entry) =>
+        entry.kind === 'npc'
+          ? {
+              ...entry,
+              init: Number(entry.init) || 0,
+              initBonus: Number(entry.initBonus) || 0,
+              hp: Math.max(0, Number(entry.hp) || 0),
+              maxHp: Math.max(1, Number(entry.maxHp) || 1),
+              ac: Number(entry.ac) || 10,
+              xp: Math.max(0, Number(entry.xp) || 0),
+              conditions: Array.isArray(entry.conditions) ? entry.conditions : [],
+              reactionUsed: Boolean(entry.reactionUsed),
+              atkName: typeof entry.atkName === 'string' ? entry.atkName : undefined,
+              atkBonus: Number(entry.atkBonus) || 0,
+              atkDmg: typeof entry.atkDmg === 'string' ? entry.atkDmg : undefined,
+              effects: Array.isArray(entry.effects) ? entry.effects : [],
+              actionUsed: Boolean(entry.actionUsed),
+              bonusActionUsed: Boolean(entry.bonusActionUsed),
+              movementUsed: Boolean(entry.movementUsed),
+            }
+          : {
+              ...entry,
+              init: Number(entry.init) || 0,
+              conditions: Array.isArray(entry.conditions) ? entry.conditions : [],
+              reactionUsed: Boolean(entry.reactionUsed),
+              effects: Array.isArray(entry.effects) ? entry.effects : [],
+              actionUsed: Boolean(entry.actionUsed),
+              bonusActionUsed: Boolean(entry.bonusActionUsed),
+              movementUsed: Boolean(entry.movementUsed),
+            },
+      );
+    return {
+      entries,
+      activeId: typeof raw.activeId === 'string' ? raw.activeId : null,
+      round: Number(raw.round) > 0 ? Number(raw.round) : 1,
+      log: Array.isArray(raw.log) ? raw.log : [],
+    };
+  } catch {
+    return null;
+  }
+};
+
+export const loadPlayerDisplay = (campaignId) => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`dd5e-dm-tools-${campaignId}`) || 'null');
+    return { ...DEFAULT_PLAYER_DISPLAY, ...(saved?.playerDisplay || {}) };
+  } catch {
+    return DEFAULT_PLAYER_DISPLAY;
+  }
+};
+
+export const loadCombatFavorites = (campaignId) => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`dd5e-combat-favorites-${campaignId}`) || '[]');
+    return Array.isArray(saved) ? saved : [];
+  } catch {
+    return [];
+  }
+};
+
+export const hpToneClass = (pct) => {
+  if (pct >= 50) return 'bg-semantic-hp';
+  if (pct >= 25) return 'bg-semantic-warning';
+  return 'bg-semantic-danger';
+};

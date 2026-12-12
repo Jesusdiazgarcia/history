@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { GameProvider, useGame } from './context/GameContext';
 import Icon from './components/Icon';
+import PageSkeleton from './components/PageSkeleton';
 import { searchCampaign } from './utils/campaignSearch';
 
 const RosterPage = lazy(() => import('./pages/RosterPage'));
@@ -293,6 +294,9 @@ function GlobalSearch() {
       >
         <Icon name="search" size={18} />
         <span>Buscar</span>
+        <span className="ml-xs hidden rounded border border-outline/40 px-1 text-[0.65rem] font-semibold uppercase tracking-wider text-text-muted md:inline">
+          Ctrl K
+        </span>
       </button>
       {isOpen && (
         <div
@@ -474,7 +478,7 @@ export default function App() {
             <AccessibilityControls />
           </div>
         )}
-        <Suspense fallback={<div className="p-lg text-body-md text-text-secondary" role="status">Cargando pantalla…</div>}>
+        <Suspense fallback={<PageSkeleton />}>
           <Routes>
             <Route path="/" element={<RosterPage />} />
             <Route path="/hoja/:id" element={<SheetPage />} />
