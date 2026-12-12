@@ -1714,8 +1714,8 @@ export default function CombatPage() {
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
-          <button onClick={() => { if (!playerView) navigate('/'); }} aria-disabled={playerView} className="flex items-center gap-md text-left min-w-0 disabled:cursor-default">
-            <div className="w-10 h-10 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
+          <button onClick={() => { if (!playerView) navigate('/'); }} aria-disabled={playerView} className="flex min-h-11 items-center gap-md text-left min-w-0 disabled:cursor-default">
+            <div className="h-11 w-11 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
               <Icon name="swords" size={22} />
             </div>
             <div className="min-w-0">
@@ -1732,7 +1732,7 @@ export default function CombatPage() {
             {!playerView && <button
               type="button"
               onClick={() => setFocusMode((v) => !v)}
-              className={`inline-flex items-center gap-xs px-md py-sm rounded border text-label-lg transition-colors ${
+              className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-xs px-md py-sm rounded border text-label-lg transition-colors ${
                 focusMode
                   ? 'bg-accent-gold/20 border-accent-gold text-accent-gold'
                   : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
@@ -1744,7 +1744,7 @@ export default function CombatPage() {
             {!playerView && <button
               type="button"
               onClick={togglePlayerView}
-              className={`inline-flex items-center gap-xs px-md py-sm rounded border text-label-lg transition-colors ${
+              className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-xs px-md py-sm rounded border text-label-lg transition-colors ${
                 playerView
                   ? 'bg-semantic-magic/20 border-semantic-magic text-semantic-magic'
                   : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
@@ -1773,7 +1773,7 @@ export default function CombatPage() {
                 setRulesOpen(true);
               }}
               aria-label="Compendio de reglas 5e"
-              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold"
             >
               <Icon name="menu_book" size={18} />
             </button>
@@ -1790,21 +1790,21 @@ export default function CombatPage() {
               onClick={undoLastAction}
               disabled={!undoCount}
               aria-label={`Deshacer última acción${undoCount ? ` (${undoCount} disponibles)` : ''}`}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold disabled:opacity-40 text-label-lg"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold disabled:opacity-40 text-label-lg"
             >
               <Icon name="undo" size={16} />
               <span className="hidden sm:inline">Deshacer{undoCount ? ` · ${undoCount}` : ''}</span>
             </button>}
             {!playerView && <button
               onClick={resetEncounter}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
             >
               <Icon name="restart_alt" size={16} />
               <span className="hidden sm:inline">Reiniciar</span>
             </button>}
             {!playerView && <button
               onClick={rollInitiative}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg font-semibold"
+              className="inline-flex min-h-11 items-center justify-center gap-xs px-md py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg font-semibold"
             >
               <Icon name="casino" size={16} />
               <span>Tirar iniciativa</span>
@@ -1812,7 +1812,7 @@ export default function CombatPage() {
             {!playerView && <button
               onClick={() => stepTurn(1)}
               disabled={!turnOrder.length}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg hover:brightness-110 disabled:opacity-40"
+              className="inline-flex min-h-11 items-center justify-center gap-xs px-md py-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg hover:brightness-110 disabled:opacity-40"
             >
               <Icon name="skip_next" size={16} />
               <span>Siguiente turno</span>
@@ -2686,7 +2686,7 @@ export default function CombatPage() {
                 <button
                   onClick={() => stepTurn(-1)}
                   disabled={!turnOrder.length}
-                  className="flex-1 inline-flex items-center justify-center gap-xs px-sm py-xs rounded bg-surface-2 border-subtle text-text-primary hover:border-accent-gold/50 text-label-lg disabled:opacity-40"
+                  className="min-h-11 flex-1 inline-flex items-center justify-center gap-xs px-sm py-xs rounded bg-surface-2 border-subtle text-text-primary hover:border-accent-gold/50 text-label-lg disabled:opacity-40"
                 >
                   <Icon name="skip_previous" size={16} />
                   Anterior
@@ -2694,7 +2694,7 @@ export default function CombatPage() {
                 <button
                   onClick={() => stepTurn(1)}
                   disabled={!turnOrder.length}
-                  className="flex-1 inline-flex items-center justify-center gap-xs px-sm py-xs rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg disabled:opacity-40"
+                  className="min-h-11 flex-1 inline-flex items-center justify-center gap-xs px-sm py-xs rounded bg-accent-gold text-on-accent-gold font-semibold text-label-lg disabled:opacity-40"
                 >
                   Siguiente
                   <Icon name="skip_next" size={16} />
@@ -2705,14 +2705,14 @@ export default function CombatPage() {
                   <button
                     type="button"
                     onClick={() => changeHp(activeEntry, -1)}
-                    className="py-xs rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold"
+                    className="min-h-11 rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold"
                   >
                     -1 PG
                   </button>
                   <button
                     type="button"
                     onClick={() => changeHp(activeEntry, 1)}
-                    className="py-xs rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold"
+                    className="min-h-11 rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold"
                   >
                     +1 PG
                   </button>
@@ -2768,10 +2768,10 @@ export default function CombatPage() {
                   aria-label="Cantidad masiva de puntos de golpe"
                   className="w-16 px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary tabular-data"
                 />
-                <button type="button" onClick={() => applyMassHp(-massAmount)} className="px-sm py-xs rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold">
+                <button type="button" onClick={() => applyMassHp(-massAmount)} className="min-h-11 px-sm rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold">
                   Dañar
                 </button>
-                <button type="button" onClick={() => applyMassHp(massAmount)} className="px-sm py-xs rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold">
+                <button type="button" onClick={() => applyMassHp(massAmount)} className="min-h-11 px-sm rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold">
                   Curar
                 </button>
                 <select
@@ -2782,7 +2782,7 @@ export default function CombatPage() {
                 >
                   {CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}
                 </select>
-                <button type="button" onClick={applyMassCondition} className="px-sm py-xs rounded bg-semantic-warning/15 border border-semantic-warning/40 text-semantic-warning text-label-sm font-semibold">
+                <button type="button" onClick={applyMassCondition} className="min-h-11 px-sm rounded bg-semantic-warning/15 border border-semantic-warning/40 text-semantic-warning text-label-sm font-semibold">
                   Aplicar
                 </button>
               </div>

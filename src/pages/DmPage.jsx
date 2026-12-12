@@ -1096,7 +1096,7 @@ export default function DmPage() {
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
-          <button onClick={() => navigate('/')} className="flex items-center gap-md text-left min-w-0">
+          <button onClick={() => navigate('/')} className="flex min-h-11 min-w-0 items-center gap-md text-left">
             <div className="w-10 h-10 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
               <Icon name="shield_person" size={22} />
             </div>
@@ -1104,13 +1104,15 @@ export default function DmPage() {
               <h1 className="epic-heading font-display text-headline-lg text-text-primary truncate">
                 Mesa del DM
               </h1>
-              <p className="text-body-sm text-text-secondary truncate">
-                {activeCampaign?.name || 'Campaña'} ·{' '}
-                {activeCampaign?.isRemote ? 'Campaña compartida' : 'Solo en este dispositivo'}
+              <p className="flex min-w-0 items-center gap-xs text-body-sm text-text-secondary">
+                <span className="min-w-0 flex-1 truncate">
+                  {activeCampaign?.name || 'Campaña'} ·{' '}
+                  {activeCampaign?.isRemote ? 'Campaña compartida' : 'Solo en este dispositivo'}
+                </span>
                 {isCloudSync && activeCampaign?.isRemote ? (
                   <span
                     title={syncTitle}
-                    className={`ml-2 px-1.5 py-0.5 rounded-full text-label-sm font-semibold ${
+                    className={`shrink-0 px-1.5 py-0.5 rounded-full text-label-sm font-semibold ${
                       syncStatus === 'error'
                         ? 'bg-semantic-danger/15 text-semantic-danger'
                         : syncStatus === 'synced'
@@ -1121,7 +1123,7 @@ export default function DmPage() {
                     ● {syncLabel}
                   </span>
                 ) : (
-                  <span className="ml-2 px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-label-sm font-semibold">
+                  <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-label-sm font-semibold">
                     ● Solo local
                   </span>
                 )}
@@ -1144,7 +1146,7 @@ export default function DmPage() {
                 setRulesOpen(true);
               }}
               aria-label="Compendio de reglas 5e"
-              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold"
             >
               <Icon name="menu_book" size={18} />
             </button>
@@ -1173,7 +1175,7 @@ export default function DmPage() {
             </button>
             <button
               onClick={() => navigate('/')}
-              className="px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
+              className="min-h-11 px-md rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
             >
               Roster
             </button>

@@ -631,7 +631,7 @@ export default function RosterPage() {
           <div className="flex items-center gap-md">
             <button
               onClick={() => navigate('/')}
-              className="w-10 h-10 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold"
+              className="h-11 w-11 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold"
               aria-label="Inicio"
             >
               <Icon name="swords" size={22} />
@@ -661,55 +661,59 @@ export default function RosterPage() {
                 <span className="truncate">{activeCampaign?.name || 'Seleccionar campaña'}</span>
                 <Icon name="expand_more" size={18} className="shrink-0" />
               </summary>
-              <div className="absolute left-0 top-full z-50 mt-xs flex w-64 max-w-[calc(100vw-2rem)] flex-col gap-xs rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
-                <CampaignSharingStatus
-                  campaign={activeCampaign}
-                  isCloudSync={isCloudSync}
-                  syncStatus={syncStatus}
-                  syncLabel={syncLabel}
-                  syncTitle={syncTitle}
-                  compact
-                />
-                {isCloudSync && !campaigns.some((campaign) => campaign.isRemote) && (
-                  <EmptyState
-                    compact
-                    icon="group_add"
-                    title="Aún no tienes una campaña compartida"
-                    description="Únete con el enlace que te envió quien dirige la partida."
-                    actionLabel="Unirse a campaña"
-                    onAction={openJoinInviteDialog}
-                  />
-                )}
-                {campaigns.length > 0 && (
+              <div className="absolute left-0 top-full z-50 mt-xs flex max-h-[calc(100dvh-11rem)] w-64 max-w-[calc(100vw-2rem)] flex-col gap-xs overflow-y-auto overscroll-contain rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
+                {!creatingCampaign && (
                   <>
-                    <div className="my-xs border-t border-outline/30" />
-                    <span className="px-sm text-label-lg font-semibold text-text-secondary">
-                      Cambiar campaña
-                    </span>
-                    <div className="flex max-h-48 flex-col gap-xs overflow-y-auto">
-                      {campaigns.map((campaign) => (
-                        <button
-                          key={campaign.id}
-                          type="button"
-                          aria-pressed={campaign.id === activeCampaign?.id}
-                          onClick={(event) => {
-                            event.currentTarget.closest('details').open = false;
-                            switchCampaign(campaign.id);
-                          }}
-                          className={`inline-flex min-h-11 items-center justify-between gap-sm rounded px-sm text-left text-body-sm hover:bg-surface-2 ${
-                            campaign.id === activeCampaign?.id
-                              ? 'bg-surface-2 font-semibold text-accent-gold'
-                              : 'text-text-primary'
-                          }`}
-                        >
-                          <span className="truncate">{campaign.name}</span>
-                          {campaign.id === activeCampaign?.id && (
-                            <Icon name="check" size={18} className="shrink-0" />
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                    <div className="my-xs border-t border-outline/30" />
+                    <CampaignSharingStatus
+                      campaign={activeCampaign}
+                      isCloudSync={isCloudSync}
+                      syncStatus={syncStatus}
+                      syncLabel={syncLabel}
+                      syncTitle={syncTitle}
+                      compact
+                    />
+                    {isCloudSync && !campaigns.some((campaign) => campaign.isRemote) && (
+                      <EmptyState
+                        compact
+                        icon="group_add"
+                        title="Aún no tienes una campaña compartida"
+                        description="Únete con el enlace que te envió quien dirige la partida."
+                        actionLabel="Unirse a campaña"
+                        onAction={openJoinInviteDialog}
+                      />
+                    )}
+                    {campaigns.length > 0 && (
+                      <>
+                        <div className="my-xs border-t border-outline/30" />
+                        <span className="px-sm text-label-lg font-semibold text-text-secondary">
+                          Cambiar campaña
+                        </span>
+                        <div className="flex max-h-48 flex-col gap-xs overflow-y-auto">
+                          {campaigns.map((campaign) => (
+                            <button
+                              key={campaign.id}
+                              type="button"
+                              aria-pressed={campaign.id === activeCampaign?.id}
+                              onClick={(event) => {
+                                event.currentTarget.closest('details').open = false;
+                                switchCampaign(campaign.id);
+                              }}
+                              className={`inline-flex min-h-11 items-center justify-between gap-sm rounded px-sm text-left text-body-sm hover:bg-surface-2 ${
+                                campaign.id === activeCampaign?.id
+                                  ? 'bg-surface-2 font-semibold text-accent-gold'
+                                  : 'text-text-primary'
+                              }`}
+                            >
+                              <span className="truncate">{campaign.name}</span>
+                              {campaign.id === activeCampaign?.id && (
+                                <Icon name="check" size={18} className="shrink-0" />
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="my-xs border-t border-outline/30" />
+                      </>
+                    )}
                   </>
                 )}
                 {creatingCampaign ? (
@@ -752,7 +756,6 @@ export default function RosterPage() {
                     <input
                       id="new-campaign-name"
                       type="text"
-                      autoFocus
                       value={newCampaignName}
                       onChange={(e) => {
                         setNewCampaignName(e.target.value);
@@ -803,39 +806,43 @@ export default function RosterPage() {
                     Nueva campaña…
                   </button>
                 )}
-                {activeCampaign?.role === 'owner' && (
+                {!creatingCampaign && (
                   <>
-                    {activeCampaign.inviteCode && (
-                      <CampaignInviteShareButton
-                        campaign={activeCampaign}
-                        toast={toast}
-                        autoOpen={autoOpenInviteCampaignId === activeCampaign.id}
-                        onAutoClose={handleAutoCloseInvite}
-                        onShareStart={() => {
-                          if (campaignMenuRef.current) campaignMenuRef.current.open = false;
-                        }}
-                        className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-accent-gold hover:bg-surface-2"
-                      />
+                    {activeCampaign?.role === 'owner' && (
+                      <>
+                        {activeCampaign.inviteCode && (
+                          <CampaignInviteShareButton
+                            campaign={activeCampaign}
+                            toast={toast}
+                            autoOpen={autoOpenInviteCampaignId === activeCampaign.id}
+                            onAutoClose={handleAutoCloseInvite}
+                            onShareStart={() => {
+                              if (campaignMenuRef.current) campaignMenuRef.current.open = false;
+                            }}
+                            className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-accent-gold hover:bg-surface-2"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => renewCampaignInvite(activeCampaign.id)}
+                          className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                        >
+                          <Icon name="autorenew" size={18} />
+                          Generar o renovar enlace
+                        </button>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => renewCampaignInvite(activeCampaign.id)}
-                      className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
-                    >
-                      <Icon name="autorenew" size={18} />
-                      Generar o renovar enlace
-                    </button>
+                    {isCloudSync && (
+                      <button
+                        type="button"
+                        onClick={openJoinInviteDialog}
+                        className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                      >
+                        <Icon name="group_add" size={18} />
+                        Unirse a una campaña
+                      </button>
+                    )}
                   </>
-                )}
-                {isCloudSync && (
-                  <button
-                    type="button"
-                    onClick={openJoinInviteDialog}
-                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
-                  >
-                    <Icon name="group_add" size={18} />
-                    Unirse a una campaña
-                  </button>
                 )}
               </div>
             </details>
