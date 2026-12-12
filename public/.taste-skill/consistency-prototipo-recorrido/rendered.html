@@ -1,0 +1,1497 @@
+<!doctype html>
+<html lang="es" data-type="software" data-radius="soft" data-buttons="solid"><head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="page-type" content="software">
+    <meta name="site-kind" content="software">
+    <meta name="theme-color" content="#090b10">
+    <meta name="description" content="Prototipo de Grimorio para volver a la mesa, elegir rol y continuar la aventura de D&amp;D 5e.">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Grimorio — Tu aventura empieza aquí">
+    <meta property="og:description" content="Prototipo de Grimorio para volver a la mesa, elegir rol y continuar la aventura de D&amp;D 5e.">
+    <meta property="og:image" content="/src/assets/art/campaign-banner.jpg">
+    <title>Grimorio — Tu aventura empieza aquí</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&amp;family=Cinzel+Decorative:wght@400;700&amp;family=Chivo:wght@400;500;600;700&amp;family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0,0" rel="stylesheet">
+    <style>
+      :root {
+        --p-bg: #090b10;
+        --p-surface: #11151f;
+        --p-surface-raised: #181e2c;
+        --p-ink: #f8fafc;
+        --p-muted: #94a3b8;
+        --p-accent: #e5b567;
+        --p-accent-ink: #090b10;
+        --p-border: rgba(148, 163, 184, .14);
+        --p-border-accent: rgba(229, 181, 103, .45);
+        --p-inv-bg: #090b10;
+        --p-inv-surface: #11151f;
+        --p-inv-ink: #f8fafc;
+        --font-display: "Cinzel", Georgia, serif;
+        --font-ornament: "Cinzel Decorative", "Cinzel", Georgia, serif;
+        --font-text: "Chivo", system-ui, sans-serif;
+        --font-mono: "Chivo Mono", ui-monospace, monospace;
+        --radius-sm: 10px;
+        --radius-md: 16px;
+        --radius-lg: 22px;
+        --shadow-card: 0 16px 42px rgba(0, 0, 0, .24);
+      }
+
+      @keyframes dragon-pass {
+        0% {
+          opacity: 0;
+          transform: translate3d(-260px, 14px, 0) scale(.82);
+        }
+        14% {
+          opacity: .9;
+        }
+        68% {
+          opacity: .72;
+        }
+        100% {
+          opacity: 0;
+          transform: translate3d(calc(100vw + 260px), -24px, 0) scale(1.04);
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+        scroll-padding-top: 24px;
+        color-scheme: dark;
+      }
+
+      body {
+        margin: 0;
+        min-width: 320px;
+        background-color: var(--p-bg);
+        background-image:
+          radial-gradient(ellipse at 12% 0%, rgba(229, 181, 103, .06), transparent 44rem),
+          radial-gradient(ellipse at 94% 28%, rgba(55, 119, 90, .045), transparent 40rem);
+        background-attachment: fixed;
+        color: var(--p-ink);
+        font-family: var(--font-text);
+        font-size: 15px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button,
+      a,
+      input {
+        font: inherit;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      button,
+      a,
+      label {
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--p-accent);
+        outline-offset: 3px;
+      }
+
+      .sidebar :focus-visible {
+        outline-color: var(--p-accent);
+      }
+
+      .skip-link {
+        position: fixed;
+        z-index: 20;
+        top: 10px;
+        left: 10px;
+        padding: 10px 14px;
+        transform: translateY(-160%);
+        border-radius: 8px;
+        background: var(--p-accent);
+        color: var(--p-accent-ink);
+        font-weight: 700;
+      }
+
+      .skip-link:focus {
+        transform: translateY(0);
+      }
+
+      .material-symbols-rounded {
+        display: inline-block;
+        font-size: 20px;
+        font-weight: 400;
+        line-height: 1;
+        white-space: nowrap;
+        direction: ltr;
+        font-feature-settings: "liga";
+        -webkit-font-feature-settings: "liga";
+        -webkit-font-smoothing: antialiased;
+        font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+      }
+
+      .app-shell {
+        display: grid;
+        min-height: 100vh;
+        grid-template-columns: 248px minmax(0, 1fr);
+      }
+
+      .sidebar {
+        position: sticky;
+        top: 0;
+        display: flex;
+        height: 100vh;
+        min-height: 620px;
+        flex-direction: column;
+        padding: 25px 16px 18px;
+        overflow-y: auto;
+        background: var(--p-bg);
+        color: var(--p-inv-ink);
+        border-right: 1px solid var(--p-border);
+      }
+
+      .brand {
+        display: flex;
+        min-height: 46px;
+        align-items: center;
+        gap: 11px;
+        padding: 0 7px;
+      }
+
+      .brand-mark {
+        display: grid;
+        width: 36px;
+        height: 36px;
+        flex: 0 0 auto;
+        place-items: center;
+        border: 1px solid var(--p-border-accent);
+        border-radius: 12px;
+        color: var(--p-accent);
+        font-family: var(--font-display);
+        font-size: 22px;
+        line-height: 1;
+      }
+
+      .brand-name {
+        font-family: var(--font-ornament);
+        font-size: 17px;
+        font-weight: 700;
+        letter-spacing: .025em;
+      }
+
+      .campaign-switcher {
+        display: flex;
+        min-height: 62px;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 10px;
+        margin: 31px 0 23px;
+        padding: 10px 12px;
+        border: 1px solid rgba(229, 181, 103, .28);
+        border-radius: var(--radius-sm);
+        background: rgba(229, 181, 103, .06);
+      }
+
+      .campaign-switcher small,
+      .nav-label,
+      .eyebrow {
+        display: block;
+        color: var(--p-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: .12em;
+        line-height: 1.4;
+        text-transform: uppercase;
+      }
+
+      .campaign-switcher small {
+        color: #c4a86d;
+      }
+
+      .campaign-switcher strong {
+        display: block;
+        margin-top: 2px;
+        color: var(--p-ink);
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .nav-group + .nav-group {
+        margin-top: 23px;
+      }
+
+      .nav-label {
+        padding: 0 12px 8px;
+        color: #a6aebc;
+      }
+
+      .nav-link {
+        display: flex;
+        min-height: 44px;
+        align-items: center;
+        gap: 12px;
+        margin: 2px 0;
+        padding: 0 12px;
+        border-radius: 9px;
+        color: #cbd5e1;
+        font-size: 13px;
+        transition: background-color .18s ease, color .18s ease, transform .18s ease;
+      }
+
+      .nav-link:hover {
+        transform: translateY(-2px);
+        background: rgba(229, 181, 103, .1);
+        color: var(--p-ink);
+      }
+
+      .nav-link[aria-current="page"] {
+        background: rgba(229, 181, 103, .12);
+        color: var(--p-accent);
+      }
+
+      .nav-link[aria-current="page"] .material-symbols-rounded {
+        color: var(--p-accent);
+      }
+
+      .sidebar-note {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        margin-top: auto;
+        padding: 14px 10px 2px;
+        border-top: 1px solid rgba(229, 181, 103, .2);
+        color: var(--p-muted);
+        font-size: 12px;
+      }
+
+      .sidebar-note .material-symbols-rounded {
+        color: var(--p-accent);
+      }
+
+      .main-area {
+        min-width: 0;
+      }
+
+      .topbar {
+        display: flex;
+        min-height: 78px;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding: 13px clamp(22px, 4vw, 58px);
+        border-bottom: 1px solid var(--p-border);
+        background: rgba(17, 21, 31, .88);
+        backdrop-filter: blur(16px);
+      }
+
+      .topbar-context {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        color: var(--p-muted);
+        font-size: 13px;
+      }
+
+      .topbar-context .material-symbols-rounded {
+        color: var(--p-accent);
+      }
+
+      .topbar-context strong {
+        color: var(--p-ink);
+        font-weight: 600;
+      }
+
+      .mobile-brand {
+        display: none;
+      }
+
+      .mobile-system {
+        display: none;
+      }
+
+      .role-switch {
+        display: flex;
+        min-width: 230px;
+        align-items: center;
+        gap: 3px;
+        margin: 0;
+        padding: 4px;
+        border: 1px solid var(--p-border);
+        border-radius: 12px;
+        background: var(--p-surface);
+      }
+
+      .role-switch legend {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        clip-path: inset(50%);
+      }
+
+      .role-option {
+        position: relative;
+        flex: 1;
+      }
+
+      .role-option input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+
+      .role-option label {
+        display: flex;
+        min-height: 38px;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        padding: 0 10px;
+        border-radius: 8px;
+        color: var(--p-muted);
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 600;
+        transition: background-color .2s ease, color .2s ease;
+      }
+
+      .role-option input:checked + label {
+        background: var(--p-accent);
+        color: var(--p-accent-ink);
+      }
+
+      .role-option input:focus + label {
+        outline: 3px solid var(--p-accent);
+        outline-offset: 3px;
+      }
+
+      .mobile-nav {
+        display: none;
+      }
+
+      .mobile-nav > div {
+        display: contents;
+      }
+
+      .workspace {
+        width: min(100%, 1370px);
+        margin: 0 auto;
+        padding: 35px clamp(22px, 4vw, 58px) 72px;
+      }
+
+      .intro {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 24px;
+        margin-bottom: 24px;
+        animation: enter-once .55s cubic-bezier(.2, .75, .25, 1) both;
+      }
+
+      .eyebrow {
+        margin-bottom: 9px;
+        color: var(--p-accent);
+      }
+
+      .eyebrow::before {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        margin: 0 9px 1px 0;
+        border: 1px solid currentColor;
+        content: "";
+        transform: rotate(45deg);
+      }
+
+      h1,
+      h2,
+      p {
+        margin-top: 0;
+      }
+
+      h1 {
+        max-width: 700px;
+        margin-bottom: 7px;
+        font-family: var(--font-ornament);
+        font-size: clamp(27px, 2.8vw, 38px);
+        font-weight: 400;
+        letter-spacing: .01em;
+        line-height: 1.18;
+      }
+
+      .intro h1::after {
+        display: block;
+        width: 74px;
+        height: 1px;
+        margin-top: 13px;
+        background: var(--p-accent);
+        content: "";
+      }
+
+      .intro p {
+        max-width: 580px;
+        margin-bottom: 0;
+        color: var(--p-muted);
+        font-size: 14px;
+      }
+
+      .dashboard-stage {
+        display: grid;
+        min-height: 360px;
+        grid-template-columns: minmax(0, 1.45fr) minmax(285px, .75fr);
+        gap: 18px;
+      }
+
+      .campaign-art {
+        position: relative;
+        min-height: 360px;
+        overflow: hidden;
+        border: 1px solid var(--p-border-accent);
+        border-radius: var(--radius-lg);
+        background: #17212b;
+        box-shadow: var(--shadow-card);
+        isolation: isolate;
+      }
+
+      .campaign-art::after {
+        position: absolute;
+        z-index: 1;
+        inset: 45% 0 0;
+        background: linear-gradient(180deg, transparent, rgba(6, 9, 14, .2));
+        content: "";
+        pointer-events: none;
+      }
+
+      .campaign-art img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        min-height: 360px;
+        object-fit: cover;
+        object-position: center;
+      }
+
+      .dragon-flight {
+        position: absolute;
+        z-index: 2;
+        top: 8%;
+        left: 0;
+        width: clamp(128px, 22%, 224px);
+        height: auto;
+        transform: translate3d(42vw, -4px, 0);
+        color: rgba(8, 10, 14, .9);
+        opacity: .3;
+        pointer-events: none;
+      }
+
+      .dragon-flight path {
+        fill: currentColor;
+        stroke: rgba(229, 181, 103, .78);
+        stroke-width: 2;
+        vector-effect: non-scaling-stroke;
+      }
+
+      .dragon-flight.is-flying {
+        animation: dragon-pass 3.6s cubic-bezier(.65, 0, .35, 1) both;
+      }
+
+      .dragon-trigger {
+        position: absolute;
+        z-index: 3;
+        right: 14px;
+        bottom: 14px;
+        display: grid;
+        width: 46px;
+        height: 46px;
+        place-items: center;
+        border: 1px solid rgba(229, 181, 103, .72);
+        border-radius: 50%;
+        background: rgba(9, 11, 16, .86);
+        color: var(--p-accent);
+        cursor: pointer;
+        transition: transform .16s ease, background-color .16s ease, color .16s ease;
+      }
+
+      .dragon-trigger:hover {
+        transform: translateY(-2px);
+        background: var(--p-accent);
+        color: var(--p-accent-ink);
+      }
+
+      .dragon-trigger:active {
+        transform: translateY(1px);
+      }
+
+      .dragon-trigger .material-symbols-rounded {
+        font-size: 21px;
+      }
+
+      .action-panel {
+        display: flex;
+        min-height: 360px;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: clamp(23px, 2.8vw, 34px);
+        border: 1px solid rgba(229, 181, 103, .3);
+        border-radius: var(--radius-lg);
+        background:
+          linear-gradient(145deg, rgba(229, 181, 103, .045), transparent 62%),
+          var(--p-surface);
+        box-shadow: var(--shadow-card);
+      }
+
+      .action-panel .eyebrow {
+        margin-bottom: 14px;
+      }
+
+      .action-panel h2 {
+        max-width: 360px;
+        margin-bottom: 12px;
+        font-family: var(--font-display);
+        font-size: 25px;
+        font-weight: 500;
+        letter-spacing: .015em;
+        line-height: 1.12;
+      }
+
+      .action-panel p {
+        max-width: 340px;
+        margin-bottom: 20px;
+        color: var(--p-muted);
+        font-size: 13px;
+      }
+
+      .action-link {
+        display: inline-flex;
+        min-height: 48px;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 0 17px;
+        border: 1px solid var(--p-accent);
+        border-radius: 10px;
+        background: var(--p-accent);
+        color: var(--p-accent-ink);
+        font-size: 13px;
+        font-weight: 600;
+        transition: transform .16s ease, box-shadow .16s ease, background-color .16s ease;
+      }
+
+      .action-link:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 18px rgba(229, 181, 103, .18);
+      }
+
+      .action-link:active {
+        transform: translateY(1px);
+      }
+
+      .action-link .material-symbols-rounded {
+        font-size: 19px;
+      }
+
+      .action-footnote {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 17px;
+        color: var(--p-muted);
+        font-size: 11px;
+      }
+
+      .action-footnote .material-symbols-rounded {
+        color: var(--p-accent);
+        font-size: 17px;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      [data-role-panel]:not([hidden]) {
+        animation: iris-open .42s cubic-bezier(.2, .7, .2, 1) both;
+      }
+
+      .quick-section {
+        margin-top: 34px;
+      }
+
+      .section-heading {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 15px;
+      }
+
+      .section-heading h2 {
+        margin-bottom: 0;
+        font-family: var(--font-display);
+        font-size: 25px;
+        font-weight: 500;
+        letter-spacing: .015em;
+      }
+
+      .section-heading p {
+        margin-bottom: 0;
+        color: var(--p-muted);
+        font-size: 12px;
+      }
+
+      .shortcut-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .shortcut-card {
+        display: flex;
+        min-height: 93px;
+        align-items: center;
+        gap: 13px;
+        padding: 15px;
+        border: 1px solid var(--p-border);
+        border-radius: var(--radius-md);
+        background: rgba(17, 21, 31, .88);
+        transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+      }
+
+      .shortcut-card:hover {
+        transform: translateY(-2px);
+        border-color: rgba(229, 181, 103, .5);
+        box-shadow: 0 8px 22px rgba(0, 0, 0, .24);
+      }
+
+      .shortcut-icon {
+        display: grid;
+        width: 42px;
+        height: 42px;
+        flex: 0 0 auto;
+        place-items: center;
+        border-radius: 12px;
+        background: var(--p-surface-raised);
+        color: var(--p-accent);
+      }
+
+      .shortcut-card:hover .shortcut-icon {
+        background: rgba(229, 181, 103, .12);
+        color: var(--p-accent);
+      }
+
+      .shortcut-copy {
+        min-width: 0;
+      }
+
+      .shortcut-copy strong {
+        display: block;
+        margin-bottom: 2px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .shortcut-copy span {
+        display: block;
+        color: var(--p-muted);
+        font-size: 11px;
+        line-height: 1.4;
+      }
+
+      .shortcut-arrow {
+        margin-left: auto;
+        color: var(--p-muted);
+        font-size: 18px;
+      }
+
+      .route-section {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        margin-top: 52px;
+        padding: clamp(22px, 3.3vw, 38px);
+        border: 1px solid var(--p-border-accent);
+        border-radius: var(--radius-lg);
+        background: var(--p-surface);
+        box-shadow: var(--shadow-card);
+      }
+
+      .route-section::before {
+        position: absolute;
+        z-index: 0;
+        inset: 0;
+        background:
+          linear-gradient(rgba(17, 21, 31, .62), rgba(17, 21, 31, .62)),
+          url("/src/assets/art/arcane-parchment.jpg") center / cover;
+        content: "";
+        opacity: .58;
+        pointer-events: none;
+      }
+
+      .route-section > * {
+        position: relative;
+        z-index: 1;
+      }
+
+      .route-section .eyebrow {
+        margin-bottom: 8px;
+      }
+
+      .route-section h2 {
+        margin-bottom: 8px;
+        font-family: var(--font-display);
+        font-size: 25px;
+        font-weight: 500;
+        letter-spacing: .015em;
+        line-height: 1.12;
+      }
+
+      .route-lead {
+        margin-bottom: 23px;
+        color: var(--p-muted);
+        font-size: 13px;
+      }
+
+      .route-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .route-step {
+        display: flex;
+        min-height: 120px;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 15px;
+        padding: 17px;
+        border: 1px solid rgba(229, 181, 103, .24);
+        border-radius: 14px;
+        background: rgba(9, 11, 16, .78);
+        color: var(--p-ink);
+        transition: transform .18s ease, border-color .18s ease;
+      }
+
+      .route-step:hover {
+        transform: translateY(-2px);
+        border-color: rgba(229, 181, 103, .6);
+      }
+
+      .step-top {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        justify-content: space-between;
+        color: var(--p-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: .11em;
+        text-transform: uppercase;
+      }
+
+      .step-top .material-symbols-rounded {
+        color: var(--p-accent);
+        font-size: 19px;
+      }
+
+      .route-step strong {
+        font-family: var(--font-display);
+        font-size: 14px;
+        font-weight: 500;
+      }
+
+      .route-footer {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 17px;
+        color: var(--p-muted);
+        font-size: 11px;
+      }
+
+      .route-footer .material-symbols-rounded {
+        color: var(--p-accent);
+        font-size: 17px;
+      }
+
+      .page-footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 5px 16px;
+        padding: 28px 0 0;
+        color: var(--p-muted);
+        font-size: 11px;
+        text-align: center;
+      }
+
+      @keyframes enter-once {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      @keyframes iris-open {
+        from {
+          clip-path: circle(0% at 50% 50%);
+          opacity: .35;
+        }
+        to {
+          clip-path: circle(150% at 50% 50%);
+          opacity: 1;
+        }
+      }
+
+      @media (max-width: 960px) {
+        .app-shell {
+          grid-template-columns: 218px minmax(0, 1fr);
+        }
+
+        .sidebar {
+          padding-right: 12px;
+          padding-left: 12px;
+        }
+
+        .workspace {
+          padding-right: 24px;
+          padding-left: 24px;
+        }
+
+        .dashboard-stage {
+          grid-template-columns: minmax(0, 1.2fr) minmax(245px, .8fr);
+          gap: 13px;
+        }
+
+        .campaign-art,
+        .campaign-art img,
+        .action-panel {
+          min-height: 320px;
+        }
+
+        .action-panel {
+          padding: 23px;
+        }
+      }
+
+      @media (max-width: 760px) {
+        .app-shell {
+          display: block;
+        }
+
+        .sidebar {
+          display: none;
+        }
+
+        .topbar {
+          min-height: auto;
+          flex-wrap: wrap;
+          gap: 12px;
+          padding: 13px 20px;
+        }
+
+        .mobile-brand {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          color: var(--p-ink);
+          font-size: 15px;
+          font-weight: 600;
+        }
+
+        .mobile-system {
+          display: inline;
+        }
+
+        .mobile-brand .brand-mark {
+          width: 30px;
+          height: 30px;
+          border-color: var(--p-border-accent);
+          border-radius: 9px;
+          color: var(--p-accent);
+          font-size: 18px;
+        }
+
+        .topbar-context {
+          flex: 1 1 100%;
+          order: 2;
+        }
+
+        .role-switch {
+          min-width: 205px;
+          margin-left: auto;
+        }
+
+        .mobile-nav {
+          display: grid;
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          gap: 4px;
+          padding: 8px 14px;
+          border-bottom: 1px solid var(--p-border);
+          background: var(--p-surface);
+        }
+
+        .mobile-nav a {
+          display: flex;
+          min-width: 0;
+          min-height: 44px;
+          align-items: center;
+          justify-content: center;
+          gap: 5px;
+          padding: 0 5px;
+          border-radius: 8px;
+          color: var(--p-muted);
+          font-size: 11px;
+          font-weight: 600;
+          white-space: nowrap;
+          transition: background-color .18s ease, color .18s ease;
+        }
+
+        .mobile-nav a:hover,
+        .mobile-nav a[aria-current="page"] {
+          background: rgba(229, 181, 103, .1);
+          color: var(--p-accent);
+        }
+
+        .mobile-nav .material-symbols-rounded {
+          font-size: 17px;
+        }
+
+        .workspace {
+          padding: 28px 24px 52px;
+        }
+
+        .dashboard-stage {
+          grid-template-columns: minmax(0, 1.1fr) minmax(230px, .9fr);
+        }
+
+        .campaign-art,
+        .campaign-art img,
+        .action-panel {
+          min-height: 290px;
+        }
+
+        .shortcut-grid {
+          gap: 9px;
+        }
+
+        .shortcut-card {
+          min-height: 86px;
+          gap: 9px;
+          padding: 11px;
+        }
+
+        .shortcut-icon {
+          width: 36px;
+          height: 36px;
+        }
+
+        .shortcut-copy span {
+          font-size: 10px;
+        }
+      }
+
+      @media (max-width: 560px) {
+        .topbar {
+          padding: 12px 16px;
+        }
+
+        .topbar-context {
+          order: 0;
+          flex: 1;
+          font-size: 12px;
+        }
+
+        .role-switch {
+          min-width: 100%;
+          order: 2;
+          margin: 0;
+        }
+
+        .mobile-nav {
+          padding-right: 8px;
+          padding-left: 8px;
+        }
+
+        .mobile-nav a {
+          gap: 3px;
+          font-size: 10px;
+        }
+
+        .mobile-nav .material-symbols-rounded {
+          display: none;
+        }
+
+        .workspace {
+          padding: 25px 16px 44px;
+        }
+
+        .intro {
+          align-items: flex-start;
+          gap: 10px;
+          margin-bottom: 18px;
+        }
+
+        h1 {
+          max-width: 330px;
+          font-size: clamp(25px, 7vw, 29px);
+        }
+
+        .intro p {
+          max-width: 330px;
+          font-size: 13px;
+        }
+
+        .dashboard-stage {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 12px;
+        }
+
+        .campaign-art,
+        .campaign-art img {
+          min-height: 0;
+          height: auto;
+          aspect-ratio: 1.55 / 1;
+        }
+
+        .campaign-art img {
+          object-position: 55% center;
+        }
+
+        .dragon-flight {
+          width: clamp(112px, 37%, 152px);
+        }
+
+        .dragon-trigger {
+          right: 10px;
+          bottom: 10px;
+          width: 44px;
+          height: 44px;
+        }
+
+        .action-panel {
+          min-height: 0;
+          padding: 21px;
+        }
+
+        .action-panel p {
+          margin-bottom: 17px;
+        }
+
+        .action-link {
+          width: 100%;
+        }
+
+        .action-footnote {
+          margin-top: 13px;
+        }
+
+        .quick-section {
+          margin-top: 28px;
+        }
+
+        .section-heading {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 4px;
+        }
+
+        .shortcut-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .shortcut-card {
+          min-height: 100px;
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 8px;
+          padding: 12px;
+        }
+
+        .shortcut-arrow {
+          position: absolute;
+          right: 10px;
+          bottom: 10px;
+        }
+
+        .shortcut-card {
+          position: relative;
+          padding-right: 28px;
+        }
+
+        .shortcut-icon {
+          width: 32px;
+          height: 32px;
+          border-radius: 9px;
+        }
+
+        .shortcut-icon .material-symbols-rounded {
+          font-size: 18px;
+        }
+
+        .shortcut-copy strong {
+          font-size: 12px;
+        }
+
+        .shortcut-copy span {
+          font-size: 10px;
+        }
+
+        .route-section {
+          margin-top: 36px;
+          padding: 21px 16px;
+        }
+
+        .route-grid {
+          grid-template-columns: minmax(0, 1fr);
+          gap: 8px;
+        }
+
+        .route-step {
+          min-height: 74px;
+          flex-direction: row;
+          align-items: center;
+          padding: 12px 14px;
+        }
+
+        .route-step .step-top {
+          width: auto;
+          min-width: 80px;
+          gap: 9px;
+        }
+
+        .route-step strong {
+          flex: 1;
+          text-align: right;
+        }
+
+        .route-footer {
+          align-items: flex-start;
+        }
+      }
+
+      @media (max-width: 360px) {
+        .topbar {
+          gap: 10px;
+        }
+
+        .topbar-context {
+          font-size: 11px;
+        }
+
+        .mobile-nav {
+          grid-template-columns: repeat(4, minmax(0, 1fr));
+          padding-right: 4px;
+          padding-left: 4px;
+        }
+
+        .mobile-nav a {
+          padding: 0 2px;
+          font-size: 9px;
+        }
+
+        h1 {
+          font-size: 28px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          animation-duration: .01ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: .01ms !important;
+        }
+
+        .dragon-flight.is-flying {
+          animation: none !important;
+          opacity: .3;
+          transform: translate3d(42vw, -4px, 0);
+        }
+      }
+    </style>
+  </head>
+  <body data-role="player">
+    <!-- software app prototype; existing charcoal-and-gold game palette; Cinzel headings with Chivo interface text; local arcane parchment texture; role change uses a restrained reveal. -->
+    <a class="skip-link" href="#inicio">Ir al contenido principal</a>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Navegación de Grimorio">
+        <a class="brand" href="#inicio" aria-label="Grimorio, inicio">
+          <span class="brand-mark" aria-hidden="true">G</span>
+          <span class="brand-name">Grimorio</span>
+        </a>
+
+        <div class="campaign-switcher" aria-label="Sistema seleccionado">
+          <div>
+            <small>Sistema</small>
+            <strong>D&amp;D 5e</strong>
+          </div>
+        </div>
+
+        <nav class="nav-desktop" aria-label="Secciones de campaña">
+          <div class="nav-group">
+            <span class="nav-label">General</span>
+            <a class="nav-link" href="#inicio" aria-current="page">
+              <span class="material-symbols-rounded" aria-hidden="true">home</span>
+              <span>Campaña</span>
+            </a>
+          </div>
+          <div class="nav-group" data-role-nav="player">
+            <span class="nav-label">Jugar</span>
+            <a class="nav-link" href="#personajes"><span class="material-symbols-rounded" aria-hidden="true">person</span><span>Personajes</span></a>
+            <a class="nav-link" href="#grimorio"><span class="material-symbols-rounded" aria-hidden="true">auto_stories</span><span>Grimorio</span></a>
+            <a class="nav-link" href="#mesa"><span class="material-symbols-rounded" aria-hidden="true">groups</span><span>Mesa</span></a>
+          </div>
+          <div class="nav-group" data-role-nav="dm" hidden="">
+            <span class="nav-label">Dirigir</span>
+            <a class="nav-link" href="#preparar"><span class="material-symbols-rounded" aria-hidden="true">edit_note</span><span>Preparar</span></a>
+            <a class="nav-link" href="#mesa"><span class="material-symbols-rounded" aria-hidden="true">groups</span><span>Mesa del DM</span></a>
+            <a class="nav-link" href="#combate"><span class="material-symbols-rounded" aria-hidden="true">swords</span><span>Combate</span></a>
+          </div>
+        </nav>
+
+        <div class="sidebar-note">
+          <span class="material-symbols-rounded" aria-hidden="true">tips_and_updates</span>
+          <span>Una ruta clara para cada forma de jugar.</span>
+        </div>
+      </aside>
+
+      <main class="main-area" id="inicio">
+        <header class="topbar">
+          <a class="mobile-brand" href="#inicio" aria-label="Grimorio, inicio">
+            <span class="brand-mark" aria-hidden="true">G</span>
+            <span>Grimorio</span>
+          </a>
+          <div class="topbar-context">
+            <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
+            <span>            <strong>La mesa</strong><span class="mobile-system"> · D&amp;D 5e</span></span>
+          </div>
+          <fieldset class="role-switch">
+            <legend>Mostrar recorrido como</legend>
+            <span class="role-option">
+              <input id="role-player" name="role" type="radio" value="player" checked="">
+              <label for="role-player">
+                <span class="material-symbols-rounded" aria-hidden="true">person</span>
+                Jugador
+              </label>
+            </span>
+            <span class="role-option">
+              <input id="role-dm" name="role" type="radio" value="dm">
+              <label for="role-dm">
+                <span class="material-symbols-rounded" aria-hidden="true">shield_person</span>
+                DM
+              </label>
+            </span>
+          </fieldset>
+        </header>
+
+        <nav class="mobile-nav" aria-label="Secciones de campaña">
+          <div data-role-nav="player">
+            <a href="#inicio" aria-current="page">Campaña</a>
+            <a href="#personajes">Personajes</a>
+            <a href="#grimorio">Grimorio</a>
+            <a href="#mesa">Mesa</a>
+          </div>
+          <div data-role-nav="dm" hidden="">
+            <a href="#inicio" aria-current="page">Campaña</a>
+            <a href="#preparar">Preparar</a>
+            <a href="#mesa">Mesa</a>
+            <a href="#combate">Combate</a>
+          </div>
+        </nav>
+
+        <div class="workspace">
+          <section class="intro" aria-labelledby="page-title" data-enter="">
+            <div>
+              <span class="eyebrow">La aventura</span>
+              <h1 id="page-title">Tu aventura empieza aquí</h1>
+              <p>Vuelve a la mesa como jugador o prepara la próxima escena como DM.</p>
+            </div>
+          </section>
+
+          <section class="dashboard-stage" aria-label="Vista principal de campaña">
+            <div class="campaign-art">
+              <img src="/src/assets/art/campaign-banner.jpg" alt="Panorámica fantástica de una ciudad costera bajo un eclipse rojo.">
+              <svg class="dragon-flight is-flying" viewBox="0 0 640 512" aria-hidden="true" focusable="false">
+                <path d="M352 124.5l-51.9-13c-6.5-1.6-11.3-7.1-12-13.8s2.8-13.1 8.7-16.1l40.8-20.4L294.4 28.8c-5.5-4.1-7.8-11.3-5.6-17.9S297.1 0 304 0L416 0l32 0 16 0c30.2 0 58.7 14.2 76.8 38.4l57.6 76.8c6.2 8.3 9.6 18.4 9.6 28.8c0 26.5-21.5 48-48 48l-21.5 0c-17 0-33.3-6.7-45.3-18.7L480 160l-32 0 0 21.5c0 24.8 12.8 47.9 33.8 61.1l106.6 66.6c32.1 20.1 51.6 55.2 51.6 93.1C640 462.9 590.9 512 530.2 512L496 512l-64 0L32.3 512c-3.3 0-6.6-.4-9.6-1.4C13.5 507.8 6 501 2.4 492.1C1 488.7 .2 485.2 0 481.4c-.2-3.7 .3-7.3 1.3-10.7c2.8-9.2 9.6-16.7 18.6-20.4c3-1.2 6.2-2 9.5-2.2L433.3 412c8.3-.7 14.7-7.7 14.7-16.1c0-4.3-1.7-8.4-4.7-11.4l-44.4-44.4c-30-30-46.9-70.7-46.9-113.1l0-45.5 0-57zM512 72.3c0-.1 0-.2 0-.3s0-.2 0-.3l0 .6zm-1.3 7.4L464.3 68.1c-.2 1.3-.3 2.6-.3 3.9c0 13.3 10.7 24 24 24c10.6 0 19.5-6.8 22.7-16.3zM130.9 116.5c16.3-14.5 40.4-16.2 58.5-4.1l130.6 87 0 27.5c0 32.8 8.4 64.8 24 93l-232 0c-6.7 0-12.7-4.2-15-10.4s-.5-13.3 4.6-17.7L171 232.3 18.4 255.8c-7 1.1-13.9-2.6-16.9-9s-1.5-14.1 3.8-18.8L130.9 116.5z"></path>
+              </svg>
+              <button class="dragon-trigger" type="button" aria-label="Repetir vuelo del dragón" title="Repetir vuelo del dragón">
+                <span class="material-symbols-rounded" aria-hidden="true">replay</span>
+              </button>
+            </div>
+
+            <article class="action-panel">
+              <div data-role-panel="player">
+                <span class="eyebrow">Tu siguiente paso · Jugador</span>
+                <h2>Vuelve a la mesa</h2>
+                <p>Abre la sesión compartida y continúa desde el espacio de juego.</p>
+                <a class="action-link" href="#mesa">
+                  Abrir la mesa
+                  <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+                </a>
+                <div class="action-footnote">
+                  <span class="material-symbols-rounded" aria-hidden="true">route</span>
+                  Mesa, ficha y grimorio quedan a un paso.
+                </div>
+              </div>
+
+              <div data-role-panel="dm" hidden="">
+                <span class="eyebrow">Tu siguiente paso · DM</span>
+                <h2>Prepara la sesión</h2>
+                <p>Organiza la aventura y deja el combate listo desde la mesa del DM.</p>
+                <a class="action-link" href="#preparar">
+                  Abrir preparación
+                  <span class="material-symbols-rounded" aria-hidden="true">arrow_forward</span>
+                </a>
+                <div class="action-footnote">
+                  <span class="material-symbols-rounded" aria-hidden="true">route</span>
+                  Preparación y combate quedan a un paso.
+                </div>
+              </div>
+            </article>
+          </section>
+
+          <section class="quick-section" aria-labelledby="quick-title">
+            <div class="section-heading">
+              <h2 id="quick-title">Herramientas de la aventura</h2>
+              <p>Accede directamente a cada herramienta.</p>
+            </div>
+            <div class="shortcut-grid" data-role-panel="player">
+              <a class="shortcut-card" href="#personajes">
+                <span class="shortcut-icon"><span class="material-symbols-rounded" aria-hidden="true">person</span></span>
+                <span class="shortcut-copy"><strong>Personajes</strong><span>Fichas y equipo del grupo</span></span>
+                <span class="material-symbols-rounded shortcut-arrow" aria-hidden="true">arrow_forward</span>
+              </a>
+              <a class="shortcut-card" href="#grimorio">
+                <span class="shortcut-icon"><span class="material-symbols-rounded" aria-hidden="true">auto_stories</span></span>
+                <span class="shortcut-copy"><strong>Grimorio</strong><span>Conjuros y recursos</span></span>
+                <span class="material-symbols-rounded shortcut-arrow" aria-hidden="true">arrow_forward</span>
+              </a>
+              <a class="shortcut-card" href="#mesa">
+                <span class="shortcut-icon"><span class="material-symbols-rounded" aria-hidden="true">groups</span></span>
+                <span class="shortcut-copy"><strong>Mesa</strong><span>Notas y recursos compartidos</span></span>
+                <span class="material-symbols-rounded shortcut-arrow" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+            <div class="shortcut-grid" data-role-panel="dm" hidden="">
+              <a class="shortcut-card" href="#preparar">
+                <span class="shortcut-icon"><span class="material-symbols-rounded" aria-hidden="true">edit_note</span></span>
+                <span class="shortcut-copy"><strong>Preparar</strong><span>Sesiones y aventuras</span></span>
+                <span class="material-symbols-rounded shortcut-arrow" aria-hidden="true">arrow_forward</span>
+              </a>
+              <a class="shortcut-card" href="#mesa">
+                <span class="shortcut-icon"><span class="material-symbols-rounded" aria-hidden="true">groups</span></span>
+                <span class="shortcut-copy"><strong>Mesa del DM</strong><span>Diario y recursos del grupo</span></span>
+                <span class="material-symbols-rounded shortcut-arrow" aria-hidden="true">arrow_forward</span>
+              </a>
+              <a class="shortcut-card" href="#combate">
+                <span class="shortcut-icon"><span class="material-symbols-rounded" aria-hidden="true">swords</span></span>
+                <span class="shortcut-copy"><strong>Combate</strong><span>Turnos y encuentros</span></span>
+                <span class="material-symbols-rounded shortcut-arrow" aria-hidden="true">arrow_forward</span>
+              </a>
+            </div>
+          </section>
+
+          <section class="route-section" aria-labelledby="route-title">
+            <span class="eyebrow">Recorrido guiado</span>
+            <h2 id="route-title">Un camino claro para cada rol</h2>
+            <p class="route-lead">La navegación cambia con tu elección: menos opciones a la vista y un siguiente paso reconocible.</p>
+
+            <div class="route-grid" data-role-panel="player">
+              <a class="route-step" id="personajes" href="#personajes">
+                <span class="step-top">01 <span class="material-symbols-rounded" aria-hidden="true">person</span></span>
+                <strong>Elige tu personaje</strong>
+              </a>
+              <a class="route-step" id="grimorio" href="#grimorio">
+                <span class="step-top">02 <span class="material-symbols-rounded" aria-hidden="true">auto_stories</span></span>
+                <strong>Revisa tu grimorio</strong>
+              </a>
+              <a class="route-step" id="mesa" href="#mesa">
+                <span class="step-top">03 <span class="material-symbols-rounded" aria-hidden="true">groups</span></span>
+                <strong>Entra en la mesa</strong>
+              </a>
+            </div>
+
+            <div class="route-grid" data-role-panel="dm" hidden="">
+              <a class="route-step" id="preparar" href="#preparar">
+                <span class="step-top">01 <span class="material-symbols-rounded" aria-hidden="true">edit_note</span></span>
+                <strong>Prepara la aventura</strong>
+              </a>
+              <a class="route-step" id="encuentro" href="#encuentro">
+                <span class="step-top">02 <span class="material-symbols-rounded" aria-hidden="true">travel_explore</span></span>
+                <strong>Organiza el encuentro</strong>
+              </a>
+              <a class="route-step" id="combate" href="#combate">
+                <span class="step-top">03 <span class="material-symbols-rounded" aria-hidden="true">swords</span></span>
+                <strong>Dirige el combate</strong>
+              </a>
+            </div>
+            <div class="route-footer">
+              <span class="material-symbols-rounded" aria-hidden="true">swap_horiz</span>
+              El selector de rol te permite comparar ambos recorridos.
+            </div>
+          </section>
+
+          <footer class="page-footer">
+            <span>Prototipo de navegación · Grimorio</span>
+            <span>Icono de dragón: <a href="https://fontawesome.com/icons/dragon?f=classic&amp;s=solid" rel="noreferrer">Font Awesome Free 6</a> · <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a></span>
+          </footer>
+        </div>
+      </main>
+    </div>
+
+    <script>
+      const roleInputs = document.querySelectorAll('input[name="role"]');
+      const rolePanels = document.querySelectorAll('[data-role-panel]');
+      const roleNavs = document.querySelectorAll('[data-role-nav]');
+
+      function setRole(role) {
+        document.body.dataset.role = role;
+        rolePanels.forEach((panel) => {
+          panel.hidden = panel.dataset.rolePanel !== role;
+        });
+        roleNavs.forEach((nav) => {
+          nav.hidden = nav.dataset.roleNav !== role;
+        });
+      }
+
+      roleInputs.forEach((input) => {
+        input.addEventListener('change', () => setRole(input.value));
+      });
+
+      setRole(document.querySelector('input[name="role"]:checked').value);
+
+      const dragonFlight = document.querySelector('.dragon-flight');
+      const replayDragon = () => {
+        dragonFlight.classList.remove('is-flying');
+        void dragonFlight.offsetWidth;
+        dragonFlight.classList.add('is-flying');
+      };
+
+      document.querySelector('.dragon-trigger').addEventListener('click', replayDragon);
+      replayDragon();
+    </script>
+  
+
+</body></html>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="t">
+  <title id="t">Death &amp; Plays — Espada alada</title>
+  <g fill="#0b0f16">
+    <circle cx="128" cy="26" r="14"/>
+    <rect x="120" y="38" width="16" height="42" rx="4"/>
+    <path d="M112 84 H144 V206 L128 238 L112 206 Z"/>
+    <path d="M112 80 Q84 74 62 54 Q40 34 30 12 Q60 22 86 40 Q104 52 114 62 Z"/>
+    <path d="M144 80 Q172 74 194 54 Q216 34 226 12 Q196 22 170 40 Q152 52 142 62 Z"/>
+    <path d="M112 90 Q92 90 78 80 Q64 70 58 56 Q80 62 96 70 Q108 76 116 82 Z"/>
+    <path d="M144 90 Q164 90 178 80 Q192 70 198 56 Q176 62 160 70 Q148 76 140 82 Z"/>
+  </g>
+</svg>

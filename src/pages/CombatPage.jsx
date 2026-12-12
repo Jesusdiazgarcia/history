@@ -8,6 +8,7 @@ import BeginnerTip from '../components/BeginnerTip';
 import RulesModal from '../components/RulesModal';
 import { useGame } from '../context/GameContext';
 import { ATTRS, SKILLS, SRD_MONSTERS } from '../data/dndData';
+import { getMonsterArtwork } from '../data/monsterArtwork';
 import {
   mod,
   hpPct,
@@ -33,6 +34,7 @@ import {
   isCriticalHit,
   resolveAttackRoll,
 } from '../utils/combatRules';
+import './CombatPage.css';
 
 const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
 const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
@@ -143,6 +145,34 @@ const hpToneClass = (pct) => {
   if (pct >= 25) return 'bg-semantic-warning';
   return 'bg-semantic-danger';
 };
+
+const PORTRAIT_SIZE_CLASSES = {
+  sm: 'h-9 w-9',
+  md: 'h-12 w-12',
+  lg: 'h-16 w-16',
+};
+
+function CombatantPortrait({ entry, hero, name, size = 'md', concealed = false }) {
+  const sizeClass = PORTRAIT_SIZE_CLASSES[size] || PORTRAIT_SIZE_CLASSES.md;
+  const hasMonsterArtwork = entry.kind === 'npc' && !concealed && getMonsterArtwork(name);
+
+  if (hasMonsterArtwork) {
+    return <MonsterPortrait name={name} size={size} />;
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-lg border border-accent-gold/35 bg-surface-2 text-accent-gold ${sizeClass}`}
+    >
+      {entry.kind === 'hero' && hero?.portrait ? (
+        <img src={hero.portrait} alt="" loading="lazy" className="h-full w-full object-cover" />
+      ) : (
+        <Icon name={entry.kind === 'npc' ? 'swords' : 'person'} size={size === 'lg' ? 28 : 20} />
+      )}
+    </span>
+  );
+}
 
 export default function CombatPage() {
   const navigate = useNavigate();
@@ -458,6 +488,18 @@ export default function CombatPage() {
   }, [campaignState.liveTable, liveTableSnapshot, sharingForActiveCampaign, updateCampaignState]);
 
   const activeHero = activeEntry?.kind === 'hero' ? heroById[activeEntry.charId] : null;
+  const activeHp = activeEntry
+    ? activeHero ? effectiveCurrentHp(activeHero) : activeEntry.hp
+    : 0;
+  const activeMaxHp = activeEntry
+    ? activeHero ? effectiveMaxHp(activeHero) : activeEntry.maxHp
+    : 0;
+  const activeHpPct = activeMaxHp
+    ? Math.max(0, Math.min(100, Math.round((activeHp / activeMaxHp) * 100)))
+    : 0;
+  const activeConditions = activeEntry?.conditions?.length
+    ? activeEntry.conditions
+    : Array.isArray(activeHero?.conditions) ? activeHero.conditions : [];
   const npcTarget = presentCharacters.find((character) => character.id === npcTargetId) || null;
   useEffect(() => {
     setNpcTargetId('');
@@ -1821,7 +1863,10 @@ export default function CombatPage() {
         </div>
       </header>
 
-      <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter">
+      <main
+        className="combat-page max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter"
+        data-turn-kind={activeEntry?.kind || 'idle'}
+      >
         {playerView && (
           <div className="mb-md flex items-center justify-between gap-sm rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 px-md py-sm">
             <div className="flex items-center gap-sm">
@@ -1901,20 +1946,40 @@ export default function CombatPage() {
                     ? ['Actuando', 'Siguiente', 'Después']
                     : ['Primer turno', 'Después'];
                   const visibleName = playerView && entry.kind === 'npc' ? 'Enemigo' : nameOf(entry);
+                  const hero = entry.kind === 'hero' ? heroById[entry.charId] : null;
+                  const showInitiative = !playerView || playerDisplaySettings.showInitiative;
                   return (
                     <button
                       key={`${entry.id}-${index}`}
                       type="button"
                       disabled={playerView || entry.id === encounter.activeId}
                       onClick={() => setActive(entry.id)}
-                      className={`min-h-11 w-32 flex-none sm:flex-1 rounded px-sm py-xs text-left ${
+                      className={`combat-turn-card min-h-16 w-40 flex-none rounded px-sm py-xs text-left sm:flex-1 ${
                         entry.id === encounter.activeId
                           ? 'bg-accent-gold/15 border border-accent-gold/40'
                           : 'bg-surface-2 border-subtle disabled:opacity-70'
                       }`}
                     >
-                      <span className="block text-label-sm text-text-muted">{labels[index]}</span>
-                      <span className="block truncate text-body-sm font-semibold text-text-primary">{visibleName}</span>
+                      <span className="flex items-center gap-xs">
+                        <CombatantPortrait
+                          entry={entry}
+                          hero={hero}
+                          name={visibleName}
+                          size="sm"
+                          concealed={playerView}
+                        />
+                        <span className="min-w-0">
+                          <span className="block text-label-sm text-text-muted">{labels[index]}</span>
+                          <span className="block truncate text-body-sm font-semibold text-text-primary">
+                            {visibleName}
+                          </span>
+                          {showInitiative && (
+                            <span className="block text-label-sm text-text-secondary tabular-data">
+                              Inic. {entry.init}
+                            </span>
+                          )}
+                        </span>
+                      </span>
                     </button>
                   );
                 })}
@@ -2217,9 +2282,13 @@ export default function CombatPage() {
                         {index + 1}
                       </span>}
 
-                      {!playerView && entry.kind !== 'hero' && (
-                        <MonsterPortrait name={nameOf(entry)} size="md" />
-                      )}
+                      <CombatantPortrait
+                        entry={entry}
+                        hero={hero}
+                        name={nameOf(entry)}
+                        size="md"
+                        concealed={playerView}
+                      />
 
                       <button
                         onClick={() => { if (!playerView) setActive(entry.id); }}
@@ -2643,15 +2712,80 @@ export default function CombatPage() {
 
           <aside className={`${focusMode || playerView ? 'hidden' : 'flex'} lg:col-span-4 flex-col gap-md`}>
             <section className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col gap-sm">
-              <h2 className="epic-heading text-title-md text-accent-gold">Turno actual</h2>
               <div className="flex items-center justify-between gap-sm">
-                <span className="font-stat text-stat-lg text-text-primary truncate">
-                  {activeEntry ? nameOf(activeEntry) : 'Sin iniciar'}
-                </span>
+                <h2 className="epic-heading text-title-md text-accent-gold">Turno actual</h2>
                 <span className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-secondary tabular-data">
                   Ronda {encounter.round}
                 </span>
               </div>
+              {activeEntry ? (
+                <div
+                  key={`${encounter.round}:${activeEntry.id}`}
+                  className="combat-turn-arrive rounded-lg border border-accent-gold/45 bg-surface-2 p-sm"
+                >
+                  <div className="flex items-center gap-sm">
+                    <CombatantPortrait
+                      entry={activeEntry}
+                      hero={activeHero}
+                      name={nameOf(activeEntry)}
+                      size="lg"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">
+                        En turno · Iniciativa {activeEntry.init}
+                      </p>
+                      <h3 className="truncate text-title-md font-semibold text-text-primary">
+                        {nameOf(activeEntry)}
+                      </h3>
+                      <p className="truncate text-label-sm text-text-secondary">
+                        {activeHero?.classLine || 'Monstruo o PNJ'} · CA {activeHero?.ac ?? activeEntry.ac}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-sm">
+                    <div className="mb-xs flex items-center justify-between gap-xs text-label-sm">
+                      <span className="text-text-secondary">Puntos de golpe</span>
+                      <span className={`tabular-data font-semibold ${activeHp === 0 ? 'text-semantic-danger' : 'text-text-primary'}`}>
+                        {activeHp} / {activeMaxHp}
+                      </span>
+                    </div>
+                    <div
+                      className="h-2 overflow-hidden rounded-full bg-surface-1"
+                      role="progressbar"
+                      aria-label={`Puntos de golpe de ${nameOf(activeEntry)}`}
+                      aria-valuemin={0}
+                      aria-valuemax={activeMaxHp}
+                      aria-valuenow={activeHp}
+                    >
+                      <div
+                        className={`h-full rounded-full ${activeHero ? hpBarClass(activeHero) : hpToneClass(activeHpPct)}`}
+                        style={{ width: `${activeHpPct}%` }}
+                      />
+                    </div>
+                  </div>
+                  {activeConditions.length > 0 && (
+                    <div className="mt-sm flex flex-wrap gap-xs" aria-label="Estados actuales">
+                      {activeConditions.slice(0, 3).map((condition) => (
+                        <span
+                          key={condition}
+                          className="rounded-full border border-semantic-warning/35 bg-semantic-warning/10 px-sm py-0.5 text-label-sm text-semantic-warning"
+                        >
+                          {condition}
+                        </span>
+                      ))}
+                      {activeConditions.length > 3 && (
+                        <span className="px-xs py-0.5 text-label-sm text-text-muted">
+                          +{activeConditions.length - 3}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <p className="rounded-lg border-subtle bg-surface-2 p-sm text-body-sm text-text-secondary">
+                  Tira iniciativa o elige un combatiente para destacar el turno activo.
+                </p>
+              )}
               {activeEntry && (
                 <>
                   <div className="rounded bg-surface-2 border-subtle p-sm" aria-live="polite">

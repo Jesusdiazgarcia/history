@@ -79,15 +79,26 @@ const DM_STEPS = [
   },
 ];
 
-export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea }) {
+export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea, onRoleChange }) {
   const [role, setRole] = useState(null);
   const [step, setStep] = useState(0);
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const playerChoiceRef = useRef(null);
   const headingRef = useRef(null);
+  const previousFocusRef = useRef(null);
   const steps = role === 'dm' ? DM_STEPS : PLAYER_STEPS;
   const current = role ? steps[step] : null;
+
+  useEffect(() => {
+    if (!open) return;
+    const activeElement = document.activeElement;
+    if (!dialogRef.current?.contains(activeElement)) {
+      previousFocusRef.current = activeElement instanceof HTMLElement && activeElement !== document.body
+        ? activeElement
+        : null;
+    }
+  }, [open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -110,6 +121,13 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
     setStep(0);
     setRole(null);
     onFinish();
+    window.requestAnimationFrame(() => {
+      const previousFocus = previousFocusRef.current;
+      const focusTarget = previousFocus?.isConnected && previousFocus.getClientRects().length > 0
+        ? previousFocus
+        : document.getElementById('dashboard-title');
+      focusTarget?.focus();
+    });
   };
 
   const handleKeyDown = (event) => {
@@ -131,6 +149,12 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
       event.preventDefault();
       first.focus();
     }
+  };
+
+  const chooseRole = (nextRole) => {
+    setStep(0);
+    setRole(nextRole);
+    onRoleChange?.(nextRole);
   };
 
   return (
@@ -222,10 +246,7 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
               <button
                 ref={playerChoiceRef}
                 type="button"
-                onClick={() => {
-                  setStep(0);
-                  setRole('player');
-                }}
+                onClick={() => chooseRole('player')}
                 className="group flex min-h-24 items-start gap-sm rounded-lg border border-outline/40 bg-surface-2 p-md text-left hover:border-accent-gold/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-gold"
               >
                 <Icon name="person" size={22} className="mt-0.5 shrink-0 text-accent-gold" />
@@ -238,10 +259,7 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setStep(0);
-                  setRole('dm');
-                }}
+                onClick={() => chooseRole('dm')}
                 className="group flex min-h-24 items-start gap-sm rounded-lg border border-outline/40 bg-surface-2 p-md text-left hover:border-accent-gold/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-gold"
               >
                 <Icon name="shield_person" size={22} className="mt-0.5 shrink-0 text-accent-gold" />

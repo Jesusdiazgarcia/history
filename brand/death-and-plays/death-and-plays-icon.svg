@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title-icon">
+  <title id="title-icon">Death &amp; Plays — ícono de app</title>
+  <rect width="512" height="512" rx="112" fill="#11151f"/>
+  <g transform="translate(64 64) scale(1.5)">
+    <path fill="#e5b567" fill-rule="evenodd" d="M128 16 L225 72 L225 184 L128 240 L31 184 L31 72 Z M80 72.6 L176 128 L80 183.4 Z"/>
+  </g>
+</svg>

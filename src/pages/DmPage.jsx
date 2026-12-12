@@ -17,6 +17,8 @@ import { buildCampaignModuleLoadPatch, buildChapterSessionPrepPatch } from '../u
 import { splitDmTopics } from '../utils/dmTopicState';
 import { readImageFile } from '../utils/imageFile';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
+import campaignBanner from '../assets/art/campaign-banner.jpg';
+import './DmPage.css';
 import {
   hpPct,
   hpTextClass,
@@ -137,6 +139,145 @@ const loadDeferredTopics = (key) => {
     return null;
   }
 };
+
+function CampaignPrepBoard({
+  campaignCover,
+  campaignName,
+  startingPlace,
+  hook,
+  places,
+  npcs,
+  clues,
+  onSelectTab,
+}) {
+  const place = places[0];
+  const npc = npcs[0];
+  const clue = clues[0];
+
+  return (
+    <section className="dm-prep-board" aria-labelledby="dm-prep-board-title">
+      <div className="flex flex-col gap-xs sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 id="dm-prep-board-title" className="epic-heading text-title-md text-accent-gold">
+            Tablero de campaña
+          </h2>
+          <p className="text-body-sm text-text-secondary">
+            Lugares, personajes y pistas en un vistazo.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-xs self-start rounded-full bg-surface-2 px-sm py-xs text-label-sm text-text-secondary sm:self-auto">
+          <Icon name="auto_awesome" size={15} className="text-accent-gold" />
+          Preparación del DM
+        </span>
+      </div>
+
+      <article className="dm-prep-board__scene">
+        <div className="dm-prep-board__cover">
+          <img
+            src={campaignCover}
+            alt={`Portada de ${campaignName || 'la campaña'}`}
+            loading="lazy"
+          />
+        </div>
+        <div className="dm-prep-board__scene-copy">
+          <span className="dm-prep-board__scene-mark" aria-hidden="true">
+            <Icon name="explore" size={20} />
+          </span>
+          <p className="text-label-sm font-semibold text-accent-gold">Escena de apertura</p>
+          <h3 className="epic-heading text-title-md text-text-primary">
+            {startingPlace || 'Lugar inicial pendiente'}
+          </h3>
+          <p className="mt-xs text-body-sm text-text-secondary">
+            {hook || 'Añade un gancho y un lugar para preparar el inicio de la sesión.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => onSelectTab('session')}
+            className="dm-prep-board__scene-action"
+          >
+            <Icon name="edit_note" size={17} />
+            Preparar escena
+          </button>
+        </div>
+      </article>
+
+      <div className="dm-prep-board__resources" aria-label="Recursos recientes">
+        <button
+          type="button"
+          onClick={() => onSelectTab('places')}
+          aria-label={`Ver lugares, ${places.length} registrados`}
+          className="dm-prep-board__resource"
+        >
+          <span className={`dm-prep-board__resource-art ${place?.image ? '' : 'dm-prep-board__resource-art--map'}`}>
+            {place?.image ? (
+              <img src={place.image} alt="" loading="lazy" />
+            ) : (
+              <Icon name="map" size={23} />
+            )}
+          </span>
+          <span className="dm-prep-board__resource-copy">
+            <span className="text-label-sm text-text-muted">Lugares</span>
+            <strong>{place?.name || 'Sin lugares guardados'}</strong>
+            <span>
+              {places.length
+                ? `${places.length} ${places.length === 1 ? 'lugar' : 'lugares'} registrados`
+                : 'Añade una ubicación o imagen'}
+            </span>
+          </span>
+          <Icon name="chevron_right" size={18} className="dm-prep-board__resource-arrow" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectTab('npcs')}
+          aria-label={`Ver PNJ, ${npcs.length} registrados`}
+          className="dm-prep-board__resource"
+        >
+          <span className="dm-prep-board__resource-art dm-prep-board__resource-art--portrait">
+            {npc?.portrait ? (
+              <img src={npc.portrait} alt="" loading="lazy" />
+            ) : (
+              <Icon name="person" size={23} />
+            )}
+          </span>
+          <span className="dm-prep-board__resource-copy">
+            <span className="text-label-sm text-text-muted">Personajes</span>
+            <strong>{npc?.name || 'Sin PNJ registrados'}</strong>
+            <span>
+              {npcs.length
+                ? `${npcs.length} ${npcs.length === 1 ? 'personaje' : 'personajes'} en el archivo`
+                : 'Añade retratos y notas privadas'}
+            </span>
+          </span>
+          <Icon name="chevron_right" size={18} className="dm-prep-board__resource-arrow" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectTab('session')}
+          aria-label={`Ver pistas pendientes, ${clues.length} registradas`}
+          className="dm-prep-board__resource"
+        >
+          <span className="dm-prep-board__resource-art dm-prep-board__resource-art--clue">
+            <Icon name="description" size={23} />
+          </span>
+          <span className="dm-prep-board__resource-copy">
+            <span className="text-label-sm text-text-muted">Pistas pendientes</span>
+            <strong className="dm-prep-board__resource-title">
+              {clue || 'Sin pistas apuntadas'}
+            </strong>
+            <span>
+              {clues.length
+                ? `${clues.length} ${clues.length === 1 ? 'pista' : 'pistas'} en la sesión`
+                : 'Anota hallazgos para retomarlos'}
+            </span>
+          </span>
+          <Icon name="chevron_right" size={18} className="dm-prep-board__resource-arrow" />
+        </button>
+      </div>
+    </section>
+  );
+}
 
 export default function DmPage() {
   const navigate = useNavigate();
@@ -289,6 +430,13 @@ export default function DmPage() {
           : [],
       }
     : null;
+  const campaignCover = typeof campaignState.sharedCampaignCover === 'string' &&
+    campaignState.sharedCampaignCover.startsWith('data:image/')
+    ? campaignState.sharedCampaignCover
+    : campaignBanner;
+  const prepPlaces = Array.isArray(topics.places) ? topics.places : [];
+  const prepNpcs = Array.isArray(topics.npcs) ? topics.npcs : [];
+  const prepClues = Array.isArray(topics.session?.clues) ? topics.session.clues : [];
   const activePoll = normalizePlayerPoll(campaignState.playerPoll);
   const pollCounts = countPlayerPollVotes(activePoll);
   const lootOffers = Array.isArray(campaignState.lootOffers) ? campaignState.lootOffers : [];
@@ -1439,6 +1587,22 @@ export default function DmPage() {
         </section>
 
         <section
+          hidden={dmArea !== 'preparar'}
+          className={dmArea === 'preparar' ? 'scroll-mt-24' : 'hidden'}
+        >
+          <CampaignPrepBoard
+            campaignCover={campaignCover}
+            campaignName={activeCampaign?.name}
+            startingPlace={sessionPrep.startingPlace}
+            hook={sessionPrep.hook}
+            places={prepPlaces}
+            npcs={prepNpcs}
+            clues={prepClues}
+            onSelectTab={openWorkspaceTab}
+          />
+        </section>
+
+        <section
           id="session-prep"
           hidden={dmArea !== 'preparar'}
           className={dmArea === 'preparar' ? 'scroll-mt-24 rounded-lg border border-accent-gold/35 bg-surface-1 p-md lg:p-lg' : 'hidden'}
@@ -1852,13 +2016,18 @@ export default function DmPage() {
             )}
           </section>
 
-          {/* Temas de campaña */}
+          {/* Archivo de campaña */}
           <aside
+            id="campaign-topics"
             hidden={dmArea !== 'preparar'}
             className={dmArea === 'preparar' ? 'flex flex-col gap-md rounded-lg border-ornate bg-surface-1 p-md' : 'hidden'}
           >
-            <h2 className="epic-heading text-title-md text-accent-gold">Temas de Campaña</h2>
-
+            <div>
+              <h2 className="epic-heading text-title-md text-accent-gold">Archivo de campaña</h2>
+              <p className="text-body-sm text-text-secondary">
+                Edita misiones, PNJ, lugares y notas de la sesión.
+              </p>
+            </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-0.5 rounded bg-surface-2 border-subtle">
               {[
                 ['quests', `Misiones (${topics.quests.length})`],

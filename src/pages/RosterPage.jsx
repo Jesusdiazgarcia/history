@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { FaDragon } from 'react-icons/fa6';
 import Icon from '../components/Icon';
 import EmptyState from '../components/EmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -37,12 +38,15 @@ import {
 } from '../utils/roster';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
+import campaignBanner800 from '../assets/art/campaign-banner-800.webp';
+import campaignBanner1200 from '../assets/art/campaign-banner-1200.webp';
 import { readImageFile } from '../utils/imageFile';
 import { portraitFocusStyle } from '../utils/portraitFocus';
 
 const NOTES_KEY = 'dd5e-campaign-notes-v1';
 const WELCOME_TUTORIAL_KEY = 'dd5e-welcome-tutorial-v2';
 const ROSTER_VIEW_KEY = 'dd5e-roster-view-v1';
+const DASHBOARD_ROLE_KEY = 'dd5e-dashboard-role-v1';
 const RECENT_CHARACTERS_KEY = 'dd5e-recent-characters-v1';
 const ROSTER_FAVORITES_KEY = 'dd5e-roster-favorites-v1';
 const EMPTY_PARTY_LOOT = { po: 0, pp: 0, pc: 0, items: [] };
@@ -65,6 +69,15 @@ const readLocalValue = (key, fallback) => {
     return parsed ?? fallback;
   } catch {
     return fallback;
+  }
+};
+
+const readDashboardRole = () => {
+  try {
+    return localStorage.getItem(DASHBOARD_ROLE_KEY) === 'dm' ? 'dm' : 'player';
+  } catch (error) {
+    console.error('No se pudo cargar el recorrido seleccionado.', error);
+    return 'player';
   }
 };
 
@@ -122,6 +135,8 @@ export default function RosterPage() {
   const [compactView, setCompactView] = useState(() =>
     Boolean(readLocalValue(ROSTER_VIEW_KEY, {}).compact),
   );
+  const [dashboardRole, setDashboardRole] = useState(readDashboardRole);
+  const [dragonRun, setDragonRun] = useState(0);
   const [favoriteIdsByCampaign, setFavoriteIdsByCampaign] = useState(() =>
     readLocalValue(ROSTER_FAVORITES_KEY, {}),
   );
@@ -151,6 +166,9 @@ export default function RosterPage() {
     campaignState.sharedCampaignCover.startsWith('data:image/')
     ? campaignState.sharedCampaignCover
     : campaignBanner;
+  const campaignCoverSrcSet = campaignCover === campaignBanner
+    ? `${campaignBanner800} 800w, ${campaignBanner1200} 1200w, ${campaignBanner} 1600w`
+    : undefined;
   const canEditCampaignCover = !activeCampaign?.isRemote || activeCampaign.role === 'owner';
   const lootKey = `dd5e-party-loot-${campaignId}`;
   const journalKey = `dd5e-journal-${campaignId}`;
@@ -230,6 +248,14 @@ export default function RosterPage() {
       console.error('No se pudo guardar la preferencia de vista compacta.', error);
     }
   }, [compactView]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(DASHBOARD_ROLE_KEY, dashboardRole);
+    } catch (error) {
+      console.error('No se pudo guardar el recorrido seleccionado.', error);
+    }
+  }, [dashboardRole]);
 
   useEffect(() => {
     try {
@@ -547,6 +573,7 @@ export default function RosterPage() {
     ? recentByCampaign[campaignId]
     : null;
   const recentCharacter = characters.find((character) => character.id === recentCharacterId);
+  const primaryCharacter = recentCharacter || characters[0];
   const lowHealthCount = characters.filter(
     (character) => effectiveCurrentHp(character) / effectiveMaxHp(character) <= 0.25,
   ).length;
@@ -555,6 +582,60 @@ export default function RosterPage() {
   const avgLevel = characters.length
     ? Math.round(characters.reduce((sum, c) => sum + c.level, 0) / characters.length)
     : 1;
+  const dashboardShortcuts = dashboardRole === 'dm'
+    ? [
+      { icon: 'edit_note', label: 'Preparar', detail: 'Escenas y recursos', onClick: () => navigate('/dm') },
+      { icon: 'groups', label: 'Mesa', detail: 'Diario y recursos del grupo', onClick: () => navigate('/mesa') },
+      { icon: 'swords', label: 'Combate', detail: 'Encuentros y turnos', onClick: () => navigate('/combate') },
+    ]
+    : [
+      {
+        icon: 'person',
+        label: 'Personajes',
+        detail: characters.length
+          ? `${characters.length} ${characters.length === 1 ? 'ficha' : 'fichas'} del grupo`
+          : 'Crea o importa una ficha',
+        onClick: () => document.getElementById('personajes')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      },
+      {
+        icon: primaryCharacter ? 'auto_stories' : 'person_add',
+        label: primaryCharacter ? 'Grimorio' : 'Crear personaje',
+        detail: primaryCharacter ? 'Conjuros y recursos' : 'Diseña tu primer héroe',
+        onClick: () => navigate(primaryCharacter ? `/grimorio/${primaryCharacter.id}` : '/forja'),
+      },
+      { icon: 'groups', label: 'Mesa', detail: 'Diario, pistas y botín', onClick: () => navigate('/mesa') },
+    ];
+  const nextStep = dashboardRole === 'dm'
+    ? {
+      eyebrow: 'Tu siguiente paso · DM',
+      title: 'Prepara la sesión',
+      description: 'Organiza la aventura, los encuentros y las herramientas para dirigir.',
+      action: 'Abrir centro de mando',
+      note: 'Preparación y combate quedan a un paso.',
+    }
+    : recentCharacter
+      ? {
+        eyebrow: 'Tu siguiente paso · Jugador',
+        title: 'Vuelve a la aventura',
+        description: `Retoma la ficha de ${recentCharacter.name} o sigue con tu grupo en la mesa.`,
+        action: `Continuar con ${recentCharacter.name}`,
+        note: 'Tu ficha y tu mesa quedan a un paso.',
+      }
+      : characters.length
+        ? {
+          eyebrow: 'Tu siguiente paso · Jugador',
+          title: 'Elige a tu personaje',
+          description: 'Abre una ficha del grupo o continúa la sesión desde la mesa.',
+          action: 'Ver personajes',
+          note: 'Elige una ficha para continuar.',
+        }
+        : {
+          eyebrow: 'Tu siguiente paso · Jugador',
+          title: 'Crea tu primer personaje',
+          description: 'Prepara una ficha y empieza a construir tu lugar en la aventura.',
+          action: 'Crear personaje',
+          note: 'La aventura empieza con tu héroe.',
+        };
 
   const importHeroCode = async () => {
     const code = window.prompt('Pega el código del personaje:', heroCodeDraft);
@@ -624,6 +705,22 @@ export default function RosterPage() {
     }
   };
 
+  const continueFromDashboard = () => {
+    if (dashboardRole === 'dm') {
+      navigate('/dm');
+      return;
+    }
+    if (recentCharacter) {
+      navigate(`/hoja/${recentCharacter.id}`);
+      return;
+    }
+    if (characters.length) {
+      document.getElementById('personajes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    navigate('/forja');
+  };
+
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
@@ -631,15 +728,14 @@ export default function RosterPage() {
           <div className="flex items-center gap-md">
             <button
               onClick={() => navigate('/')}
-              className="h-11 w-11 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border-ornate bg-surface-2 text-accent-gold"
               aria-label="Inicio"
             >
-              <Icon name="swords" size={22} />
+              <span className="fantasy-brand text-xl" aria-hidden="true">G</span>
             </button>
             <div>
-              <h1 className="epic-heading font-display text-headline-lg-mobile leading-[1.4] text-text-primary sm:text-headline-lg">
-                Crónicas de Obsidiana
-              </h1>
+              <p className="fantasy-brand text-lg leading-tight text-text-primary">Grimorio</p>
+              <p className="text-label-sm text-text-secondary">D&amp;D 5e · Campañas y personajes</p>
             </div>
           </div>
 
@@ -985,26 +1081,84 @@ export default function RosterPage() {
         </div>
       )}
 
-      <main className="max-w-[1440px] mx-auto px-lg py-xl flex flex-col gap-xl page-enter">
-        <section aria-labelledby="campaign-title" className="relative overflow-hidden rounded-lg border border-outline/60">
-          <img
-            src={campaignCover}
-            alt={`Portada de ${activeCampaign?.name || 'la campaña'}`}
-            className="absolute inset-0 w-full h-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-canvas via-canvas/55 to-canvas/5" />
-          <div className="absolute inset-0 bg-gradient-to-r from-canvas/70 via-transparent to-transparent" />
-          <div className="relative flex flex-col justify-end gap-sm p-lg md:p-xl min-h-[230px] md:min-h-[300px]">
+      <main className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col gap-xl px-md py-lg page-enter sm:px-lg sm:py-xl">
+        <section className="flex flex-col gap-md sm:flex-row sm:items-end sm:justify-between" aria-labelledby="dashboard-title">
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-xs text-label-sm font-semibold uppercase tracking-[0.14em] text-accent-gold">
+              <Icon name="auto_awesome" size={15} />
+              La aventura
+            </span>
+            <h1 id="dashboard-title" tabIndex="-1" className="fantasy-title mt-xs text-[clamp(1.7rem,7vw,2.6rem)] leading-tight text-text-primary">
+              Tu aventura empieza aquí
+            </h1>
+            <p className="mt-xs max-w-[38rem] text-body-md text-text-secondary">
+              Elige tu recorrido y encuentra el siguiente paso de la campaña.
+            </p>
+          </div>
+          <div role="group" aria-label="Elegir recorrido" className="grid w-full grid-cols-2 gap-1 rounded-lg border border-outline/40 bg-surface-1 p-1 sm:w-auto sm:min-w-64">
+            {[
+              ['player', 'Jugador', 'person'],
+              ['dm', 'DM', 'shield_person'],
+            ].map(([role, label, icon]) => (
+              <button
+                key={role}
+                type="button"
+                aria-pressed={dashboardRole === role}
+                onClick={() => setDashboardRole(role)}
+                className={`inline-flex min-h-11 items-center justify-center gap-xs rounded px-md text-label-sm font-semibold transition-colors ${
+                  dashboardRole === role
+                    ? 'bg-accent-gold text-on-accent-gold'
+                    : 'text-text-secondary hover:bg-surface-2 hover:text-text-primary'
+                }`}
+              >
+                <Icon name={icon} size={18} />
+                {label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section aria-labelledby="campaign-title" className="grid min-w-0 gap-md lg:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
+          <div className="relative isolate min-h-[15rem] overflow-hidden rounded-lg border border-outline/50 bg-surface-2 sm:min-h-[19rem] lg:min-h-[22rem]">
+            <img
+              src={campaignCover}
+              srcSet={campaignCoverSrcSet}
+              sizes="(max-width: 640px) calc(100vw - 24px), (max-width: 1023px) calc(100vw - 32px), 65vw"
+              alt={`Portada de ${activeCampaign?.name || 'la campaña'}`}
+              fetchPriority="high"
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-canvas/95 via-canvas/35 to-canvas/5" />
+            <div className="absolute inset-0 bg-gradient-to-r from-canvas/55 via-transparent to-transparent" />
+            {campaignCover === campaignBanner && (
+              <>
+                <FaDragon
+                  key={dragonRun}
+                  className="campaign-dragon-flight"
+                  aria-hidden="true"
+                  focusable="false"
+                />
+                <button
+                  type="button"
+                  onClick={() => setDragonRun((run) => run + 1)}
+                  aria-label="Repetir vuelo del dragón"
+                  title="Repetir vuelo del dragón"
+                  className="campaign-dragon-replay inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-accent-gold/70 bg-canvas/85 text-accent-gold shadow-lg backdrop-blur hover:bg-accent-gold hover:text-on-accent-gold"
+                >
+                  <Icon name="replay" size={20} />
+                </button>
+              </>
+            )}
             {canEditCampaignCover && (
-              <div className="flex flex-wrap justify-end gap-xs">
-                <label className="inline-flex min-h-11 cursor-pointer items-center gap-xs rounded-md border border-outline/50 bg-canvas/80 px-sm text-label-sm font-semibold text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold">
+              <div className="absolute right-3 top-3 z-20 flex flex-wrap justify-end gap-xs">
+                <label className="campaign-cover-label relative inline-flex min-h-11 cursor-pointer items-center gap-xs rounded-md border border-outline/50 bg-canvas/85 px-sm text-label-sm font-semibold text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold">
                   <Icon name="image" size={16} />
                   <span>{campaignCover === campaignBanner ? 'Elegir portada' : 'Cambiar portada'}</span>
                   <input
                     type="file"
                     accept="image/*"
                     aria-label="Elegir portada de campaña"
-                    className="sr-only"
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                     onChange={handleCampaignCoverChange}
                   />
                 </label>
@@ -1013,96 +1167,111 @@ export default function RosterPage() {
                     type="button"
                     onClick={resetCampaignCover}
                     aria-label="Restaurar portada original"
-                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-outline/50 bg-canvas/80 text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-outline/50 bg-canvas/85 text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold"
                   >
                     <Icon name="restart_alt" size={16} />
                   </button>
                 )}
               </div>
             )}
-            <span className="inline-flex items-center gap-xs text-label-sm text-accent-gold">
-              <Icon name="auto_awesome" size={14} />
-              Campaña activa
+            <div className="absolute inset-x-0 bottom-0 z-10 p-md sm:p-lg">
+              <span className="inline-flex items-center gap-xs text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">
+                <Icon name="auto_awesome" size={14} />
+                Campaña activa
+              </span>
+              <h2
+                id="campaign-title"
+                className="epic-heading mt-xs break-words text-[clamp(1.25rem,3.8vw,1.625rem)] leading-tight text-text-primary drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]"
+              >
+                {activeCampaign?.name || 'Tu campaña'}
+              </h2>
+            </div>
+          </div>
+
+          <article className="flex min-w-0 flex-col justify-center rounded-lg border border-outline/40 bg-surface-1 p-md sm:p-lg">
+            <span className="text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">
+              {nextStep.eyebrow}
             </span>
-            <h2
-              id="campaign-title"
-              className="epic-heading font-display text-[clamp(1.625rem,4vw,2.75rem)] leading-tight tracking-[2px] text-text-primary drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]"
-            >
-              {activeCampaign?.name || 'Tu campaña'}
+            <h2 className="epic-heading mt-xs text-title-lg text-text-primary sm:text-headline-lg">
+              {nextStep.title}
             </h2>
-            <p className="max-w-[36rem] text-body-md text-text-secondary">
-              {characters.length
-                ? 'Abre una ficha para continuar o consulta los datos de tu grupo.'
-                : 'Crea tu primer personaje para empezar a preparar la partida.'}
+            <p className="mt-sm text-body-md text-text-secondary">
+              {nextStep.description}
             </p>
             {characters.length > 0 && (
-              <div className="flex flex-wrap gap-sm pt-xs">
+              <div className="mt-md flex flex-wrap gap-xs">
                 {[
                   ['groups', `${characters.length} ${characters.length === 1 ? 'personaje' : 'personajes'}`],
                   ['trending_up', `Nivel medio ${avgLevel}`],
-                  ...(lowHealthCount
-                    ? [['warning', `${lowHealthCount} con poca vida`]]
-                    : []),
+                  ...(lowHealthCount ? [['warning', `${lowHealthCount} con poca vida`]] : []),
                 ].map(([icon, label]) => (
                   <span
                     key={label}
-                    className={`inline-flex items-center gap-xs rounded-full border px-md py-xs text-label-sm backdrop-blur ${
+                    className={`inline-flex items-center gap-xs rounded-full border px-sm py-xs text-label-sm ${
                       label.includes('poca vida')
                         ? 'border-semantic-warning/40 bg-semantic-warning/10 text-semantic-warning'
-                        : 'border-accent-gold/30 bg-canvas/70 text-text-primary'
+                        : 'border-accent-gold/30 bg-surface-2 text-text-primary'
                     }`}
                   >
-                    <Icon
-                      name={icon}
-                      size={14}
-                      className={label.includes('poca vida') ? '' : 'text-accent-gold'}
-                    />
+                    <Icon name={icon} size={14} className={label.includes('poca vida') ? '' : 'text-accent-gold'} />
                     {label}
                   </span>
                 ))}
               </div>
             )}
-            <div className="flex flex-wrap items-center gap-sm pt-xs">
-              {characters.length ? (
-                recentCharacter ? (
-                  <button
-                    type="button"
-                    onClick={() => navigate(`/hoja/${recentCharacter.id}`)}
-                    className="inline-flex min-h-11 max-w-full items-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold shadow-sm shadow-accent-gold/10 transition-[transform,filter,box-shadow] duration-150 hover:brightness-110 hover:shadow-accent-gold/20 active:scale-[0.98]"
-                  >
-                    <Icon name="history" size={18} />
-                    <span className="truncate">Continuar con {recentCharacter.name}</span>
-                  </button>
-                ) : (
-                  <a
-                    href="#personajes"
-                    className="inline-flex min-h-11 items-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold shadow-sm shadow-accent-gold/10 transition-[transform,filter,box-shadow] duration-150 hover:brightness-110 hover:shadow-accent-gold/20 active:scale-[0.98]"
-                  >
-                    <Icon name="groups" size={18} />
-                    Ver personajes
-                  </a>
-                )
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => navigate('/forja')}
-                  className="inline-flex min-h-11 items-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold shadow-sm shadow-accent-gold/10 transition-[transform,filter,box-shadow] duration-150 hover:brightness-110 hover:shadow-accent-gold/20 active:scale-[0.98]"
-                >
-                  <Icon name="person_add" size={18} />
-                  Crear personaje
-                </button>
-              )}
-              {beginnerMode && (
-                <button
-                  type="button"
-                  onClick={() => navigate('/aprender')}
-                  className="inline-flex min-h-11 items-center gap-xs px-sm text-label-sm text-text-secondary transition-colors hover:text-accent-gold"
-                >
-                  <Icon name="school" size={18} />
-                  ¿Primera vez? Ver guía
-                </button>
-              )}
+            <button
+              type="button"
+              onClick={continueFromDashboard}
+              className="mt-md inline-flex min-h-12 w-full min-w-0 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold shadow-sm shadow-accent-gold/10 transition-[transform,filter,box-shadow] duration-150 hover:brightness-110 hover:shadow-accent-gold/20 active:scale-[0.98] sm:w-auto sm:self-start"
+            >
+              <Icon
+                name={dashboardRole === 'dm' ? 'shield_person' : recentCharacter ? 'history' : characters.length ? 'groups' : 'person_add'}
+                size={18}
+              />
+              <span className="min-w-0 truncate">{nextStep.action}</span>
+            </button>
+            <div className="mt-sm flex items-start gap-xs text-label-sm text-text-secondary">
+              <Icon name="route" size={16} className="mt-0.5 shrink-0 text-accent-gold" />
+              <span>{nextStep.note}</span>
             </div>
+            {dashboardRole === 'player' && beginnerMode && (
+              <button
+                type="button"
+                onClick={() => navigate('/aprender')}
+                className="mt-xs inline-flex min-h-11 items-center gap-xs text-left text-label-sm text-text-secondary transition-colors hover:text-accent-gold"
+              >
+                <Icon name="school" size={18} />
+                ¿Primera vez? Ver guía
+              </button>
+            )}
+          </article>
+        </section>
+
+        <section aria-labelledby="quick-actions-title" className="flex flex-col gap-md">
+          <div>
+            <span className="text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">Accesos rápidos</span>
+            <h2 id="quick-actions-title" className="epic-heading mt-xs text-title-lg text-text-primary sm:text-headline-lg">
+              Herramientas de la aventura
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 gap-sm sm:grid-cols-3">
+            {dashboardShortcuts.map(({ icon, label, detail, onClick }) => (
+              <button
+                key={label}
+                type="button"
+                onClick={onClick}
+                className="group flex min-h-[4.5rem] w-full min-w-0 items-center gap-md rounded-lg border border-outline/35 bg-surface-1 p-sm text-left transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 hover:border-accent-gold/50 hover:bg-surface-2 sm:min-h-28 sm:flex-col sm:items-start sm:justify-between sm:p-md"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-accent-gold transition-colors group-hover:bg-accent-gold/10">
+                  <Icon name={icon} size={21} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body-sm font-semibold text-text-primary">{label}</span>
+                  <span className="mt-0.5 block truncate text-label-sm text-text-secondary">{detail}</span>
+                </span>
+                <Icon name="arrow_forward" size={18} className="shrink-0 text-text-secondary transition-transform group-hover:translate-x-0.5 group-hover:text-accent-gold sm:self-end" />
+              </button>
+            ))}
           </div>
         </section>
 
@@ -1865,11 +2034,17 @@ export default function RosterPage() {
         </details>
           </div>
         </details>
+        <footer className="rounded-lg border border-outline/20 bg-surface-1 px-sm py-md text-center text-label-sm text-text-secondary">
+          Icono de dragón: <a className="underline underline-offset-2 hover:text-accent-gold" href="https://fontawesome.com/icons/dragon?f=classic&amp;s=solid" target="_blank" rel="noreferrer">Font Awesome Free 6</a>
+          {' · '}
+          <a className="underline underline-offset-2 hover:text-accent-gold" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
+        </footer>
       </main>
 
       <WelcomeTutorial
         open={welcomeTutorialOpen}
         onFinish={finishWelcomeTutorial}
+        onRoleChange={setDashboardRole}
         onPractice={() => navigate('/aprender')}
         onGoToArea={goToTutorialArea}
       />

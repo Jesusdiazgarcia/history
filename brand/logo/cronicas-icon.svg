@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title-icon">
+  <title id="title-icon">Crónicas de Obsidiana — ícono de app</title>
+  <rect width="512" height="512" rx="112" fill="#11151f"/>
+  <g transform="translate(64 64) scale(1.5)">
+    <path fill="#e5b567" d="M224.1 88.2 L167.8 31.9 L88.2 31.9 L31.9 88.2 L31.9 167.8 L88.2 224.1 L167.8 224.1 L224.1 167.8 L185.3 151.7 L151.7 185.3 L104.3 185.3 L70.7 151.7 L70.7 104.3 L104.3 70.7 L151.7 70.7 L185.3 104.3 Z"/>
+  </g>
+</svg>

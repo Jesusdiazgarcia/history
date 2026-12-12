@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 256" width="1024" height="256" role="img" aria-labelledby="title-lockup">
+  <title id="title-lockup">Crónicas de Obsidiana — lockup horizontal (vista previa, texto sin trazar)</title>
+  <g transform="translate(36 28) scale(0.78)">
+    <path fill="#e5b567" d="M224.1 88.2 L167.8 31.9 L88.2 31.9 L31.9 88.2 L31.9 167.8 L88.2 224.1 L167.8 224.1 L224.1 167.8 L185.3 151.7 L151.7 185.3 L104.3 185.3 L70.7 151.7 L70.7 104.3 L104.3 70.7 L151.7 70.7 L185.3 104.3 Z"/>
+  </g>
+  <text x="250" y="132" font-family="Cinzel, Georgia, serif" font-weight="700" font-size="82" letter-spacing="5" fill="#f8fafc">CRÓNICAS</text>
+  <text x="254" y="196" font-family="Cinzel, Georgia, serif" font-weight="600" font-size="30" letter-spacing="12" fill="#e5b567">DE OBSIDIANA</text>
+</svg>

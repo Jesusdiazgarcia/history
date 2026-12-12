@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { GameProvider, useGame } from './context/GameContext';
 import Icon from './components/Icon';
@@ -215,6 +215,9 @@ function GlobalSearch() {
   const fixedBarBottom = getFixedBarBottom(location);
   const navigate = useNavigate();
   const inputRef = useRef(null);
+  const searchTriggerRef = useRef(null);
+  const dialogRef = useRef(null);
+  const wasOpenRef = useRef(false);
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const includePrivate = location.pathname === '/dm';
@@ -225,28 +228,53 @@ function GlobalSearch() {
     includePrivate,
   }), [campaignState, characters, includePrivate, privateCampaignState, query]);
 
+  const close = useCallback(() => {
+    setIsOpen(false);
+    setQuery('');
+  }, []);
+
   useEffect(() => {
     const handleKeyDown = (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setIsOpen(true);
       }
-      if (event.key === 'Escape') {
-        setIsOpen(false);
-        setQuery('');
-      }
+      if (event.key === 'Escape' && isOpen) close();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [close, isOpen]);
 
   useEffect(() => {
-    if (isOpen) inputRef.current?.focus();
+    if (isOpen) {
+      inputRef.current?.focus();
+    } else if (wasOpenRef.current) {
+      searchTriggerRef.current?.focus();
+    }
+    wasOpenRef.current = isOpen;
   }, [isOpen]);
 
-  const close = () => {
-    setIsOpen(false);
-    setQuery('');
+  const handleDialogKeyDown = (event) => {
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(
+      dialogRef.current?.querySelectorAll(
+        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+      ) || [],
+    ).filter((element) => element.getClientRects().length > 0);
+    if (!focusable.length) {
+      event.preventDefault();
+      return;
+    }
+
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   };
 
   if (isProjector) return null;
@@ -254,9 +282,12 @@ function GlobalSearch() {
   return (
     <>
       <button
+        ref={searchTriggerRef}
         type="button"
         aria-label="Buscar en la campaña"
         aria-keyshortcuts="Control+K Meta+K"
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? 'global-search-dialog' : undefined}
         onClick={() => setIsOpen(true)}
         className={`inline-flex min-h-11 items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-label-sm text-text-primary hover:border-accent-gold/50 md:fixed ${fixedBarBottom} md:left-md md:z-40 md:rounded-full md:border-outline/50 md:bg-surface-1 md:shadow-lg`}
       >
@@ -271,9 +302,12 @@ function GlobalSearch() {
           }}
         >
           <section
+            ref={dialogRef}
+            id="global-search-dialog"
             role="dialog"
             aria-modal="true"
             aria-labelledby="global-search-title"
+            onKeyDown={handleDialogKeyDown}
             className="w-full max-w-[42rem] rounded-xl border border-outline/50 bg-surface-1 p-sm shadow-2xl sm:p-md"
           >
             <div className="flex items-center justify-between gap-sm">

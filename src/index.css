@@ -135,6 +135,73 @@ body {
   text-transform: none;
 }
 
+.fantasy-brand,
+.fantasy-title {
+  font-family: "Cinzel Decorative", "Cinzel", serif;
+}
+
+.fantasy-title {
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+
+.campaign-dragon-flight {
+  position: absolute;
+  z-index: 20;
+  top: 12%;
+  left: 0;
+  width: clamp(7rem, 22vw, 13rem);
+  height: auto;
+  color: var(--accent-gold);
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.9));
+  pointer-events: none;
+  animation: campaignDragonFly 4.2s cubic-bezier(0.35, 0, 0.3, 1) both;
+}
+
+.campaign-dragon-flight path {
+  stroke: var(--bg-canvas);
+  stroke-width: 1.25px;
+  paint-order: stroke;
+}
+
+@keyframes campaignDragonFly {
+  0% {
+    opacity: 0;
+    transform: translate3d(-135%, 14px, 0) scale(0.8);
+  }
+  14% {
+    opacity: 0.95;
+  }
+  72% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(100vw + 135%), -20px, 0) scale(1.05);
+  }
+}
+
+.campaign-dragon-replay {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 0.75rem;
+  z-index: 20;
+}
+
+.campaign-cover-label:focus-within {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .campaign-dragon-flight {
+    left: 50%;
+    opacity: 0.38;
+    transform: translate3d(-50%, -4px, 0);
+    animation: none;
+  }
+}
+
 .tabular-data {
   font-variant-numeric: tabular-nums;
 }

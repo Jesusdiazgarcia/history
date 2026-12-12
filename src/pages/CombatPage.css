@@ -1,0 +1,83 @@
+.combat-page {
+  position: relative;
+  isolation: isolate;
+}
+
+.combat-page::before {
+  position: absolute;
+  z-index: -1;
+  top: -1rem;
+  right: 0;
+  left: 0;
+  height: min(36rem, 70vh);
+  background: radial-gradient(ellipse at 50% 0, var(--combat-turn-aura, var(--accent-gold)), transparent 70%);
+  content: "";
+  opacity: 0.12;
+  pointer-events: none;
+  transition: background 420ms ease;
+}
+
+.combat-page[data-turn-kind="npc"]::before {
+  --combat-turn-aura: var(--semantic-danger);
+}
+
+.combat-page[data-turn-kind="hero"]::before {
+  --combat-turn-aura: var(--accent-gold);
+}
+
+.combat-turn-card {
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.combat-turn-arrive {
+  animation: combatTurnArrival 460ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes combatTurnArrival {
+  from {
+    opacity: 0.72;
+    transform: translateY(7px) scale(0.99);
+    box-shadow: 0 0 0 0 var(--accent-gold-glow);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    box-shadow: 0 0 22px var(--accent-gold-glow);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .combat-turn-card:not(:disabled):hover,
+  .combat-turn-card:not(:disabled):focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--border-ornate);
+    box-shadow: 0 0 18px var(--accent-gold-glow);
+  }
+
+  .combat-turn-card img {
+    transition: transform 220ms ease;
+  }
+
+  .combat-turn-card:not(:disabled):hover img,
+  .combat-turn-card:not(:disabled):focus-visible img {
+    transform: scale(1.05);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .combat-page::before {
+    transition: none;
+  }
+
+  .combat-turn-card,
+  .combat-turn-card img,
+  .combat-turn-arrive {
+    animation: none;
+    transition: none;
+  }
+}
+
+:root[data-high-contrast="true"] .combat-page::before {
+  display: none;
+}

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="t">
+  <title id="t">Death &amp; Plays — Calavera y espada</title>
+  <g fill="#0b0f16">
+    <!-- espada -->
+    <circle cx="128" cy="18" r="10"/>
+    <rect x="122" y="26" width="12" height="30"/>
+    <path d="M92 54 H164 L172 62 L164 70 H92 L84 62 Z"/>
+    <path d="M114 70 H142 V220 L128 246 L114 220 Z"/>
+    <!-- cráneo -->
+    <path fill-rule="evenodd" d="M68 146 A60 60 0 0 1 188 146 V158 Q188 174 174 178 L166 190 Q158 204 128 204 Q98 204 90 190 L82 178 Q68 174 68 158 Z M102 118 A16 16 0 1 1 101.9 118 Z M154 118 A16 16 0 1 1 153.9 118 Z M128 152 L137 168 H119 Z"/>
+    <!-- cuernos -->
+    <path d="M84 104 Q58 92 42 64 Q32 46 30 30 Q50 48 70 64 Q88 78 100 92 Z"/>
+    <path d="M172 104 Q198 92 214 64 Q224 46 226 30 Q206 48 186 64 Q168 78 156 92 Z"/>
+  </g>
+</svg>
