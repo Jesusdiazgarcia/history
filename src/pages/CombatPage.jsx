@@ -26,6 +26,7 @@ import {
   resolveDeathSave,
   effectiveCurrentHp,
   effectiveMaxHp,
+  getAttackBonus,
 } from '../utils/character';
 import { decrementActorEffects } from '../utils/dmTools';
 import { createLiveTableSnapshot } from '../utils/sessionBoard';
@@ -33,6 +34,7 @@ import {
   isCombatantTurnEligible,
   isCriticalHit,
   resolveAttackRoll,
+  resetEncounterEntries,
 } from '../utils/combatRules';
 import './CombatPage.css';
 
@@ -1362,7 +1364,7 @@ export default function CombatPage() {
       ? skillTotal(hero, skill)
       : form.kind === 'save'
         ? saveTotal(hero, form.ability)
-        : selectedAttack?.bonus ?? mod(hero.stats[form.ability]);
+        : selectedAttack ? getAttackBonus(hero, selectedAttack) : mod(hero.stats[form.ability]);
     const requestedMode = form.mode === 'advantage' ? 'adv' : form.mode === 'disadvantage' ? 'dis' : 'normal';
     const checkKind = attack ? 'attack' : form.kind === 'skill' ? 'ability' : 'save';
     const { mode: actorMode, autoFail, cannotAct } = effectiveRollMode(
@@ -1602,16 +1604,12 @@ export default function CombatPage() {
     recordUndo('reiniciar combate');
     updateCampaignState({ combatTargets: {} });
     setEncounter((prev) => ({
-      entries: prev.entries.map((entry) =>
-        entry.kind === 'npc'
-          ? { ...entry, hp: entry.maxHp, conditions: [], reactionUsed: false, effects: [] }
-          : { ...entry, init: 0, reactionUsed: false, effects: [] },
-      ),
+      entries: resetEncounterEntries(prev.entries),
       activeId: null,
       round: 1,
       log: [],
     }));
-    toast('Combate reiniciado: iniciativa, PG y estados restaurados', 'gold');
+    toast('Encuentro reiniciado: PNJ restaurados; PG y estados de héroes conservados', 'gold');
   };
 
   const toggleLiveTableSharing = () => {
@@ -1761,7 +1759,7 @@ export default function CombatPage() {
               <Icon name="swords" size={22} />
             </div>
             <div className="min-w-0">
-              <h1 className="epic-heading font-display text-headline-lg text-text-primary truncate">
+              <h1 className="fantasy-title epic-heading font-display text-title-lg text-text-primary truncate sm:text-headline-lg">
                 Mesa de Combate
               </h1>
               <p className="text-body-sm text-text-secondary truncate">
@@ -1894,6 +1892,15 @@ export default function CombatPage() {
             <div className="mt-xs flex justify-end">
               <BeginnerModeToggle />
             </div>
+          </div>
+        )}
+        {!playerView && beginnerMode && (
+          <div className="mb-md">
+            <BeginnerTip title="Flujo rápido para dirigir el encuentro">
+              Tira iniciativa para ordenar los turnos, añade PNJ desde el bestiario y usa «Siguiente
+              turno» para avanzar. «Deshacer» revierte una acción reciente; «Reiniciar» prepara el
+              encuentro otra vez.
+            </BeginnerTip>
           </div>
         )}
         {playerView && (
@@ -2571,10 +2578,10 @@ export default function CombatPage() {
                             <button
                               key={`${atk.name}-${idx}`}
                               type="button"
-                              onClick={() => rollCombatAttack(hero.name, atk.name, atk.bonus, atk.dmg)}
+                              onClick={() => rollCombatAttack(hero.name, atk.name, getAttackBonus(hero, atk), atk.dmg)}
                               className="px-2 py-0.5 rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                             >
-                              {atk.name} ({signed(atk.bonus)})
+                              {atk.name} ({signed(getAttackBonus(hero, atk))})
                             </button>
                           ))}
                         </div>
@@ -3030,7 +3037,7 @@ export default function CombatPage() {
                       <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
                         Ataque
                         <select value={quickCheckForm.attackIndex} onChange={(e) => setQuickCheckForm((form) => ({ ...form, attackIndex: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
-                          {(heroById[quickActorId]?.attacks || []).map((attack, index) => <option key={`${attack.name}-${index}`} value={index}>{attack.name} ({signed(attack.bonus)}) · {attack.dmg}</option>)}
+                          {(heroById[quickActorId]?.attacks || []).map((attack, index) => <option key={`${attack.name}-${index}`} value={index}>{attack.name} ({signed(getAttackBonus(heroById[quickActorId], attack))}) · {attack.dmg}</option>)}
                           {(heroById[quickActorId]?.attacks || []).length === 0 && <option value="0">Ataque básico</option>}
                         </select>
                       </label>

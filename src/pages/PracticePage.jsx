@@ -85,7 +85,7 @@ export default function PracticePage() {
           <span className="text-label-sm font-semibold uppercase tracking-wider text-accent-gold">
             Práctica sin riesgo
           </span>
-          <h1 className="mt-xs font-display text-headline-lg text-text-primary">Aprende jugando</h1>
+          <h1 className="fantasy-title mt-xs text-title-lg text-text-primary sm:text-headline-lg">Aprende jugando</h1>
           <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
             Prueba las tiradas básicas. Nada de lo que hagas aquí cambia personajes, recursos ni la campaña.
           </p>

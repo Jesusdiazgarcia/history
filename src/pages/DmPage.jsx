@@ -1224,7 +1224,7 @@ export default function DmPage() {
     return (
       <main className="min-h-screen bg-canvas text-text-primary flex items-center justify-center p-md">
         <section className="w-full max-w-md rounded-lg border-ornate bg-surface-1 p-lg text-center">
-          <h1 className="epic-heading text-title-lg text-accent-gold">Zona privada del DM</h1>
+          <h1 className="fantasy-title epic-heading text-title-lg text-accent-gold">Zona privada del DM</h1>
           <p className="mt-sm text-body-sm text-text-secondary">
             En esta campaña, solo el DM puede abrir notas y herramientas privadas.
           </p>
@@ -1249,7 +1249,7 @@ export default function DmPage() {
               <Icon name="shield_person" size={22} />
             </div>
             <div className="min-w-0">
-              <h1 className="epic-heading font-display text-headline-lg text-text-primary truncate">
+              <h1 className="fantasy-title epic-heading font-display text-title-lg text-text-primary truncate sm:text-headline-lg">
                 Mesa del DM
               </h1>
               <p className="flex min-w-0 items-center gap-xs text-body-sm text-text-secondary">

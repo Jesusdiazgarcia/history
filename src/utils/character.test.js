@@ -34,6 +34,8 @@ import {
   setClassSubclass,
   classSpellSlots,
   asiLevelsForClass,
+  getAttackBonus,
+  formatCharacterSummary,
 } from './character';
 
 describe('D&D 5e XP & progression helpers', () => {
@@ -45,6 +47,29 @@ describe('D&D 5e XP & progression helpers', () => {
     expect(nextLevelXpFor(1)).toBe(300);
     expect(nextLevelXpFor(7)).toBe(34000);
     expect(nextLevelXpFor(20)).toBe(355000);
+  });
+
+  describe('dynamic spell attack bonuses', () => {
+    const character = {
+      name: 'Iria',
+      classLine: 'Mago 3',
+      level: 3,
+      casting: 'int',
+      stats: { fue: 8, des: 14, con: 12, int: 9, sab: 10, car: 10 },
+      hp: { current: 12, max: 12 },
+      ac: 12,
+      speed: 9,
+      attacks: [
+        { name: 'Rayo de Escarcha', bonus: 5, bonusSource: 'spell', dmg: '1d8', type: 'Frío' },
+        { name: 'Daga', bonus: 4, dmg: '1d4+2', type: 'Perforante' },
+      ],
+    };
+
+    it('uses the character spell attack bonus only for spell-derived attacks', () => {
+      expect(getAttackBonus(character, character.attacks[0])).toBe(1);
+      expect(getAttackBonus(character, character.attacks[1])).toBe(4);
+      expect(formatCharacterSummary(character)).toContain('Rayo de Escarcha: +1 al impacto');
+    });
   });
 
   it('normalizes legacy xp and exp fields', () => {

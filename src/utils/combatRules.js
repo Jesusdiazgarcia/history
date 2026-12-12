@@ -20,3 +20,21 @@ export function isCriticalHit(naturalRoll, targetConditions = [], withinFiveFeet
 export function isCombatantTurnEligible(entry) {
   return entry?.kind !== 'npc' || Number(entry.hp) > 0;
 }
+
+export function resetEncounterEntries(entries) {
+  return entries.map((entry) => ({
+    ...entry,
+    init: 0,
+    actionUsed: false,
+    bonusActionUsed: false,
+    movementUsed: false,
+    reactionUsed: false,
+    ...(entry.kind === 'npc'
+      ? {
+          hp: entry.maxHp,
+          conditions: [],
+          effects: [],
+        }
+      : {}),
+  }));
+}

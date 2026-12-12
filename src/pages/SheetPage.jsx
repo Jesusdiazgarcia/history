@@ -56,6 +56,7 @@ import {
   parseAndRollFormula,
   diceSidesForFormula,
   formatCharacterSummary,
+  getAttackBonus,
   effectiveMaxHp,
   effectiveSpeedMeters,
   computeArmorAc,
@@ -217,7 +218,13 @@ export default function SheetPage() {
   const [explainedRoll, setExplainedRoll] = useState(null);
   const [actionDescription, setActionDescription] = useState('');
   const [flash, setFlash] = useState(null);
-  const [form, setForm] = useState({ name: '', bonus: 7, dmg: '1d6+4', type: 'Perforante' });
+  const [form, setForm] = useState({
+    name: '',
+    bonus: 7,
+    bonusSource: 'fixed',
+    dmg: '1d6+4',
+    type: 'Perforante',
+  });
   const flashTimer = useRef(null);
 
   useEffect(() => {
@@ -693,11 +700,17 @@ export default function SheetPage() {
   const openAttackModal = (index = null) => {
     if (index === null) {
       setEditingIndex(null);
-      setForm({ name: '', bonus: 7, dmg: '1d6+4', type: 'Perforante' });
+      setForm({ name: '', bonus: 7, bonusSource: 'fixed', dmg: '1d6+4', type: 'Perforante' });
     } else {
       const atk = char.attacks[index];
       setEditingIndex(index);
-      setForm({ name: atk.name, bonus: atk.bonus, dmg: atk.dmg, type: atk.type });
+      setForm({
+        name: atk.name,
+        bonus: getAttackBonus(char, atk),
+        bonusSource: atk.bonusSource === 'spell' ? 'spell' : 'fixed',
+        dmg: atk.dmg,
+        type: atk.type,
+      });
     }
     setModalOpen(true);
   };
@@ -709,6 +722,7 @@ export default function SheetPage() {
     const attack = {
       name,
       bonus: parseInt(form.bonus, 10) || 0,
+      bonusSource: form.bonusSource,
       dmg: form.dmg.trim() || '1d6',
       type: form.type.trim() || '—',
     };
@@ -720,7 +734,7 @@ export default function SheetPage() {
     });
     setModalOpen(false);
     setEditingIndex(null);
-    setForm({ name: '', bonus: 7, dmg: '1d6+4', type: 'Perforante' });
+    setForm({ name: '', bonus: 7, bonusSource: 'fixed', dmg: '1d6+4', type: 'Perforante' });
     toast(
       editingIndex === null ? `Ataque añadido: ${name}` : `Ataque actualizado: ${name}`,
       'gold',
@@ -1195,7 +1209,10 @@ export default function SheetPage() {
       ),
     }));
 
-  const attacks = char.attacks || [];
+  const attacks = (char.attacks || []).map((attack) => ({
+    ...attack,
+    displayBonus: getAttackBonus(char, attack),
+  }));
   const quickUseItems = (char.inventory || [])
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => item.consumable || Number(item.maxUses) > 0);
@@ -1304,7 +1321,7 @@ export default function SheetPage() {
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-sm flex-wrap">
-                <h1 className="epic-heading font-display text-headline-lg text-text-primary truncate">
+                <h1 className="fantasy-title epic-heading font-display text-title-lg text-text-primary truncate sm:text-headline-lg">
                   {char.name}
                 </h1>
                 <span className="px-sm py-xs rounded-full bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm tabular-data">
@@ -1584,10 +1601,10 @@ export default function SheetPage() {
                       <div className="flex shrink-0 gap-xs">
                         <button
                           type="button"
-                          onClick={() => rollCheck(attack.name, attack.bonus, 'attack', attack.dmg)}
+                          onClick={() => rollCheck(attack.name, attack.displayBonus, 'attack', attack.dmg)}
                           className="min-h-11 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold"
                         >
-                          Atacar +{attack.bonus}
+                          Atacar +{attack.displayBonus}
                         </button>
                         <button
                           type="button"
@@ -2315,10 +2332,10 @@ export default function SheetPage() {
                           <div className="mt-sm grid grid-cols-2 gap-xs">
                             <button
                               type="button"
-                              onClick={() => rollCheck(atk.name, atk.bonus, 'attack', atk.dmg)}
+                              onClick={() => rollCheck(atk.name, atk.displayBonus, 'attack', atk.dmg)}
                               className="inline-flex min-h-11 items-center justify-center gap-xs rounded border border-accent-gold/45 bg-surface-1 px-xs text-label-sm font-semibold text-accent-gold"
                             >
-                              Impacto +{atk.bonus}
+                              Impacto +{atk.displayBonus}
                               <Icon name="casino" size={14} />
                             </button>
                             <button
@@ -2350,10 +2367,10 @@ export default function SheetPage() {
                             <td className="py-sm pr-sm font-medium text-text-primary">{atk.name}</td>
                             <td className="py-sm px-sm text-center">
                               <button
-                                onClick={() => rollCheck(atk.name, atk.bonus, 'attack', atk.dmg)}
+                                onClick={() => rollCheck(atk.name, atk.displayBonus, 'attack', atk.dmg)}
                                 className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border border-accent-gold/45 text-accent-gold font-bold text-label-lg tabular-data"
                               >
-                                <span>+{atk.bonus}</span>
+                                <span>+{atk.displayBonus}</span>
                                 <Icon name="casino" size={14} />
                               </button>
                             </td>
@@ -3150,6 +3167,7 @@ export default function SheetPage() {
                     type="number"
                     required
                     value={form.bonus}
+                    disabled={form.bonusSource === 'spell'}
                     onChange={(e) => setForm({ ...form, bonus: e.target.value })}
                     className="px-md py-sm rounded bg-surface-2 border-subtle text-text-primary tabular-data focus:border-accent-gold focus:outline-none"
                   />
@@ -3168,6 +3186,17 @@ export default function SheetPage() {
                   />
                 </div>
               </div>
+              <label className="flex min-h-11 items-center gap-sm text-label-sm text-text-secondary">
+                <input
+                  type="checkbox"
+                  checked={form.bonusSource === 'spell'}
+                  onChange={(e) => setForm({
+                    ...form,
+                    bonusSource: e.target.checked ? 'spell' : 'fixed',
+                  })}
+                />
+                Calcular automáticamente con el atributo mágico (+{getAttackBonus(char, { ...form, bonusSource: 'spell' })})
+              </label>
               <div className="flex flex-col gap-xs">
                 <label htmlFor="atk-type" className="text-label-lg text-text-secondary">
                   Tipo de Daño

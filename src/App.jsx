@@ -51,7 +51,7 @@ const hasPlayerMobileNav = (location) => {
 };
 
 const getFixedBarBottom = (location) => {
-  if (hasPlayerMobileNav(location)) return 'bottom-[calc(4rem_+_env(safe-area-inset-bottom))] md:bottom-md';
+  if (hasPlayerMobileNav(location)) return 'bottom-[calc(4.5rem_+_env(safe-area-inset-bottom))] md:bottom-md';
   if (location.pathname === '/forja') return 'bottom-[calc(5rem_+_env(safe-area-inset-bottom))]';
   return 'bottom-md';
 };

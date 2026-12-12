@@ -74,6 +74,7 @@ export function normalizeCharacter(raw, index = 0) {
           .map((atk) => ({
             name: atk.name,
             bonus: isNumber(atk.bonus) ? atk.bonus : 0,
+            ...(atk.bonusSource === 'spell' ? { bonusSource: 'spell' } : {}),
             dmg: typeof atk.dmg === 'string' && atk.dmg ? atk.dmg : '1d6',
             type: typeof atk.type === 'string' ? atk.type : '—',
           }))

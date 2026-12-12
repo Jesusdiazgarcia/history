@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
 import Icon from '../components/Icon';
+import BeginnerTip from '../components/BeginnerTip';
 import { useGame } from '../context/GameContext';
 import {
   ALIGNMENTS,
@@ -58,7 +59,7 @@ const RANDOM_NAMES = [
 
 function ArtBand({ src, alt, title, selected, badge }) {
   return (
-    <div className="relative h-40 w-full overflow-hidden rounded-t-[7px] bg-surface-hover sm:h-44 lg:h-48">
+    <div className="relative h-32 w-full overflow-hidden rounded-t-[7px] bg-surface-hover sm:h-44 lg:h-48">
       {src && (
         <img
           src={src}
@@ -179,6 +180,13 @@ const buildSlots = (classDef, lvl, subclass) =>
       : { slots: {} };
 
 const STEPS = ['Raza', 'Trasfondo', 'Clase', 'Atributos', 'Personaje'];
+const STEP_TIPS = [
+  'Elige el linaje que te resulte interesante. Sus rasgos y velocidad se aplican automáticamente a la ficha.',
+  'El trasfondo cuenta de dónde viene tu héroe y añade competencias. Puedes priorizar la historia sobre la optimización.',
+  'La clase define lo que haces mejor durante la aventura. Si tienes dudas, revisa la descripción antes de elegir.',
+  'Reparte los 27 puntos entre atributos. Prioriza los que aparecen destacados para tu clase; puedes reajustarlos antes de continuar.',
+  'Revisa el resumen y el nombre. Al guardar, tu ficha queda lista para jugar y puedes cambiar detalles después.',
+];
 const LINEAGE_GLOWS = {
   Humano: 'rgba(86, 145, 172, 0.18)',
   'Humano Variante': 'rgba(86, 145, 172, 0.18)',
@@ -199,7 +207,7 @@ const LINEAGE_GLOWS = {
 
 export default function BuilderPage() {
   const navigate = useNavigate();
-  const { addCharacter, toast } = useGame();
+  const { addCharacter, toast, beginnerMode } = useGame();
 
   const [step, setStep] = useState(1);
   const [name, setName] = useState('Nuevo Héroe');
@@ -396,7 +404,7 @@ export default function BuilderPage() {
               <Icon name="shield_person" size={22} />
             </div>
             <div>
-              <h1 className="epic-heading font-display text-headline-lg text-text-primary">
+              <h1 className="fantasy-title epic-heading font-display text-title-lg text-text-primary sm:text-headline-lg">
                 Forja de Personaje
               </h1>
               <p className="text-body-sm text-text-secondary">
@@ -447,6 +455,13 @@ export default function BuilderPage() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-28 lg:pb-lg">
+        {beginnerMode && (
+          <div className="mb-md">
+            <BeginnerTip title={`Guía rápida · ${STEPS[step - 1]}`}>
+              {STEP_TIPS[step - 1]}
+            </BeginnerTip>
+          </div>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
           <div
             className={

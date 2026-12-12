@@ -3,6 +3,7 @@ import {
   isCombatantTurnEligible,
   isCriticalHit,
   resolveAttackRoll,
+  resetEncounterEntries,
 } from './combatRules';
 
 describe('combat turn eligibility', () => {
@@ -56,6 +57,58 @@ describe('resolveAttackRoll', () => {
       total: 16,
       hit: false,
       critical: false,
+    });
+  });
+
+});
+
+describe('resetEncounterEntries', () => {
+  it('resets encounter state and restores NPCs without changing hero health or conditions', () => {
+    const entries = resetEncounterEntries([
+      {
+        id: 'hero-1',
+        kind: 'hero',
+        init: 18,
+        hp: 4,
+        conditions: ['Envenenado'],
+        actionUsed: true,
+        bonusActionUsed: true,
+        movementUsed: true,
+        reactionUsed: true,
+      },
+      {
+        id: 'npc-1',
+        kind: 'npc',
+        init: 12,
+        hp: 2,
+        maxHp: 10,
+        conditions: ['Derribado'],
+        effects: ['Marca del cazador'],
+        actionUsed: true,
+        bonusActionUsed: true,
+        movementUsed: true,
+        reactionUsed: true,
+      },
+    ]);
+
+    expect(entries[0]).toMatchObject({
+      init: 0,
+      hp: 4,
+      conditions: ['Envenenado'],
+      actionUsed: false,
+      bonusActionUsed: false,
+      movementUsed: false,
+      reactionUsed: false,
+    });
+    expect(entries[1]).toMatchObject({
+      init: 0,
+      hp: 10,
+      conditions: [],
+      effects: [],
+      actionUsed: false,
+      bonusActionUsed: false,
+      movementUsed: false,
+      reactionUsed: false,
     });
   });
 });

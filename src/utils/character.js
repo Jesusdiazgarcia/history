@@ -401,7 +401,7 @@ export const formatCharacterSummary = (char) => {
     .map((k) => `${k.toUpperCase()} ${char.stats[k]} (${signed(mod(char.stats[k]))})`)
     .join(' · ');
   const atks = (char.attacks || [])
-    .map((a) => `- ${a.name}: ${signed(a.bonus)} al impacto, ${a.dmg} (${a.type})`)
+    .map((a) => `- ${a.name}: ${signed(getAttackBonus(char, a))} al impacto, ${a.dmg} (${a.type})`)
     .join('\n');
   const lines = [
     `**${char.name}** — ${char.classLine} (Nivel ${char.level})`,
@@ -957,5 +957,10 @@ export const spellStats = (char) => {
     attack: profBonus(char.level) + mod(char.stats[ability]),
   };
 };
+
+export const getAttackBonus = (character, attack) =>
+  attack?.bonusSource === 'spell'
+    ? spellStats(character).attack
+    : Number(attack?.bonus) || 0;
 
 export const CASTING_LABEL = { car: 'Carisma', sab: 'Sabiduría', int: 'Inteligencia' };

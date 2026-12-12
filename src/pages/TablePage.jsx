@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import EmptyState from '../components/EmptyState';
+import BeginnerTip from '../components/BeginnerTip';
 import PlayerMobileNav from '../components/PlayerMobileNav';
 import { useGame } from '../context/GameContext';
 import {
@@ -86,6 +87,7 @@ export default function TablePage() {
     rollHistory,
     clearRollHistory,
     toast,
+    beginnerMode,
   } = useGame();
   const campaignId = activeCampaign?.id || 'baldur';
   const alertStorageKey = `dd5e-table-alerts-${campaignId}`;
@@ -404,7 +406,7 @@ export default function TablePage() {
             <p className="text-label-sm text-text-muted">
               {projectorMode ? 'Proyector de mesa' : 'Mesa compartida'}
             </p>
-            <h1 className="epic-heading truncate text-title-lg text-accent-gold">
+            <h1 className="fantasy-title epic-heading truncate text-title-lg text-accent-gold">
               {activeCampaign?.name || 'Campaña'}
             </h1>
             {!projectorMode && <p className="text-label-sm text-text-muted sm:hidden" title={syncTitle}>{syncLabel}</p>}
@@ -535,6 +537,13 @@ export default function TablePage() {
             </span>
           </button>
         </nav>
+        {beginnerMode && !previewMode && (
+          <BeginnerTip title={playerArea === 'mesa' ? 'En mesa · lo importante ahora' : 'Crónica · recupera el hilo'}>
+            {playerArea === 'mesa'
+              ? 'Revisa quién está presente y el turno activo. El selector cambia la ficha con la que participas.'
+              : 'Aquí se reúnen las notas, pistas, botín e historial de la campaña. Usa «En mesa» para volver al turno y las misiones.'}
+          </BeginnerTip>
+        )}
         <div className={playerAreaVisibility('mesa')}>
         {previewMode && (
           <aside className="rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 p-md">

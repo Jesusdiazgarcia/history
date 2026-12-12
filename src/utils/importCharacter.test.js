@@ -22,4 +22,25 @@ describe('character import goals', () => {
   it('reports the first item correctly when normalizing a single imported character', () => {
     expect(() => normalizeCharacter({})).toThrow('Ficha 1: falta el campo "id"');
   });
+
+  it('preserves spell-derived attack bonuses in imported character data', () => {
+    const character = normalizeCharacter({
+      id: 'hero-2',
+      name: 'Iria',
+      level: 3,
+      stats: { fue: 8, des: 14, con: 12, int: 9, sab: 10, car: 10 },
+      hp: { current: 12, max: 12 },
+      ac: 12,
+      speed: 9,
+      attacks: [
+        { name: 'Rayo de Escarcha', bonus: 5, bonusSource: 'spell', dmg: '1d8', type: 'Frío' },
+        { name: 'Daga', bonus: 4, dmg: '1d4+2', type: 'Perforante' },
+      ],
+    });
+
+    expect(character.attacks).toEqual([
+      { name: 'Rayo de Escarcha', bonus: 5, bonusSource: 'spell', dmg: '1d8', type: 'Frío' },
+      { name: 'Daga', bonus: 4, dmg: '1d4+2', type: 'Perforante' },
+    ]);
+  });
 });

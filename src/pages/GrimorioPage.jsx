@@ -18,12 +18,25 @@ import {
   characterSpellSlots,
   armorRuleEffects,
 } from '../utils/character';
+import {
+  getCharacterSpellClasses,
+  isSpellAvailableToCharacter,
+  spellCastBlockReason,
+} from '../utils/spellcasting';
 import arcaneParchment from '../assets/art/arcane-parchment.jpg';
 
 const levelLabel = (level) => (level === 0 ? 'Truco' : `Nivel ${level}`);
 
 const PACT_SLOT_KEY = 'pact';
 const CUSTOM_SPELLS_KEY = 'dd5e-custom-spells-v1';
+const SPELL_BLOCK_MESSAGES = {
+  class: 'Este conjuro no está disponible para ninguna de tus clases.',
+  unprepared: 'Prepara el conjuro antes de lanzarlo con una ranura.',
+  slots: 'No tienes ranuras de ese nivel disponibles. Recupera espacios con un descanso.',
+  ritual: 'Este conjuro no se puede lanzar como ritual.',
+};
+
+const spellBlockMessage = (reason) => SPELL_BLOCK_MESSAGES[reason] || '';
 
 const loadCustomSpells = () => {
   try {
@@ -49,10 +62,11 @@ function SpellDetails({
   availableLevels = [],
   beginnerMode = false,
   currentConcentration = null,
+  castBlockReason = null,
+  ritualBlockReason = null,
 }) {
   const [castLevel, setCastLevel] = useState(spell.level);
   const [checkedBeforeCasting, setCheckedBeforeCasting] = useState(false);
-  const canCast = spell.level === 0 || availableLevels.some((level) => level >= spell.level);
 
   return (
     <>
@@ -109,11 +123,14 @@ function SpellDetails({
         </section>
       )}
 
-      {beginnerMode && showCast && !canCast && (
+      {showCast && castBlockReason && (
         <p className="rounded bg-semantic-warning/10 px-sm py-xs text-label-sm text-semantic-warning" role="status">
-          {spell.ritual
-            ? 'No tienes espacios disponibles. Puedes lanzarlo como ritual sin gastar uno.'
-            : 'No tienes espacios de este nivel disponibles. Recupera espacios con un descanso.'}
+          {spellBlockMessage(castBlockReason)}
+        </p>
+      )}
+      {showCast && spell.ritual && ritualBlockReason && ritualBlockReason !== castBlockReason && (
+        <p className="rounded bg-semantic-warning/10 px-sm py-xs text-label-sm text-semantic-warning" role="status">
+          Ritual: {spellBlockMessage(ritualBlockReason)}
         </p>
       )}
 
@@ -151,7 +168,7 @@ function SpellDetails({
           <button
             type="button"
             onClick={() => onCast(castLevel)}
-            disabled={beginnerMode && showCast && (!canCast || !checkedBeforeCasting)}
+            disabled={Boolean(castBlockReason) || (beginnerMode && !checkedBeforeCasting)}
             className="min-h-11 w-full py-sm rounded bg-semantic-magic text-on-semantic-magic font-semibold text-label-lg hover:brightness-110 disabled:opacity-45"
           >
             {spell.level > 0 && castLevel > spell.level
@@ -162,7 +179,7 @@ function SpellDetails({
             <button
               type="button"
               onClick={onRitual}
-              disabled={beginnerMode && showCast && !checkedBeforeCasting}
+              disabled={Boolean(ritualBlockReason) || (beginnerMode && !checkedBeforeCasting)}
               className="min-h-11 w-full py-xs rounded bg-surface-2 border border-accent-gold/50 text-accent-gold font-semibold text-label-sm hover:bg-surface-hover disabled:opacity-45"
             >
               Lanzar como Ritual (+10 min, sin ranura)
@@ -230,24 +247,45 @@ export default function GrimorioPage() {
 
   const { dc, attack } = spellStats(char);
   const preparedIds = char.preparedSpells || [];
+  const allSpells = [...SPELLS, ...customSpells];
+  const characterSpellClasses = getCharacterSpellClasses(char);
   const isHalfCaster =
     (char.classLine || '').includes('Paladín') || (char.classLine || '').includes('Explorador');
   const suggestedPreparedMax = Math.max(
     1,
     Math.floor(char.level / (isHalfCaster ? 2 : 1)) + mod(char.stats[char.casting || 'car']),
   );
+  const preparedSpellCount = allSpells.filter(
+    (spell) => spell.level > 0 && preparedIds.includes(spell.id),
+  ).length;
 
-  const togglePrepared = (spellId) =>
+  const togglePrepared = (spell) => {
+    if (preparedIds.includes(spell.id)) {
+      updateCharacter(char.id, (c) => ({
+        ...c,
+        preparedSpells: (c.preparedSpells || []).filter((id) => id !== spell.id),
+      }));
+      return;
+    }
+    if (!isSpellAvailableToCharacter(spell, characterSpellClasses)) {
+      toast('Este conjuro no está disponible para ninguna de tus clases', 'danger');
+      return;
+    }
+    if (spell.level > 0 && preparedSpellCount >= suggestedPreparedMax) {
+      toast(
+        `Has alcanzado el límite de ${suggestedPreparedMax} conjuros preparados. Quita uno antes de preparar otro.`,
+        'danger',
+      );
+      return;
+    }
     updateCharacter(char.id, (c) => {
       const current = c.preparedSpells || [];
-      const has = current.includes(spellId);
-      return {
-        ...c,
-        preparedSpells: has ? current.filter((x) => x !== spellId) : [...current, spellId],
-      };
+      return current.includes(spell.id)
+        ? c
+        : { ...c, preparedSpells: [...current, spell.id] };
     });
+  };
 
-  const allSpells = [...SPELLS, ...customSpells];
   const schools = [...new Set(allSpells.map((s) => s.school))].sort((a, b) => a.localeCompare(b, 'es'));
 
   const spells = allSpells.filter(
@@ -315,6 +353,11 @@ export default function GrimorioPage() {
   };
 
   const castRitual = (spell) => {
+    const blockReason = getSpellBlockReason(spell, spell.level, true);
+    if (blockReason) {
+      toast(spellBlockMessage(blockReason), 'danger');
+      return;
+    }
     if (armorRuleEffects(char).nonProficient) {
       toast('No puedes lanzar conjuros con una armadura que no dominas', 'danger');
       return;
@@ -324,6 +367,12 @@ export default function GrimorioPage() {
   };
 
   const castSpell = (spell, targetLevel = spell.level) => {
+    const desired = Math.max(spell.level, Number(targetLevel) || spell.level);
+    const blockReason = getSpellBlockReason(spell, desired);
+    if (blockReason) {
+      toast(spellBlockMessage(blockReason), 'danger');
+      return;
+    }
     if (armorRuleEffects(char).nonProficient) {
       toast('No puedes lanzar conjuros con una armadura que no dominas', 'danger');
       return;
@@ -333,7 +382,6 @@ export default function GrimorioPage() {
       toast(`Truco lanzado: ${spell.name}`, 'magic');
       return;
     }
-    const desired = Math.max(spell.level, Number(targetLevel) || spell.level);
     const ordinarySlots = characterSpellSlots(char);
     const ownSlots = ordinarySlots[desired] || [];
     const ownIdx = ownSlots.findIndex(Boolean);
@@ -375,6 +423,15 @@ export default function GrimorioPage() {
       .map(([lvl]) => Number(lvl))
       .concat(pactSlots.some(Boolean) && char.pactLevel ? [char.pactLevel] : []),
   )].filter(Number.isFinite).sort((a, b) => a - b);
+  const getSpellBlockReason = (spell, targetLevel = spell.level, ritual = false) =>
+    spellCastBlockReason({
+      spell,
+      characterClasses: characterSpellClasses,
+      preparedSpellIds: preparedIds,
+      availableLevels: availableCastingLevels,
+      targetLevel,
+      ritual,
+    });
   const tierLabel = (lvl) =>
     lvl === PACT_SLOT_KEY ? `Pacto (Nv. ${char.pactLevel})` : `Nivel ${lvl}`;
   const slotSummary = [
@@ -430,7 +487,7 @@ export default function GrimorioPage() {
               )}
             </div>
             <div className="min-w-0">
-              <h1 className="epic-heading font-display text-headline-lg text-text-primary truncate">
+              <h1 className="fantasy-title epic-heading font-display text-title-lg text-text-primary truncate sm:text-headline-lg">
                 Grimorio de {char.name}
               </h1>
               <p className="text-body-sm text-text-secondary truncate">
@@ -523,7 +580,7 @@ export default function GrimorioPage() {
               <div className="flex items-center gap-xs flex-wrap">
                 {[
                   ['all', 'Todos'],
-                  ['prepared', `Preparados (${preparedIds.length}/${suggestedPreparedMax})`],
+                  ['prepared', `Preparados (${preparedSpellCount}/${suggestedPreparedMax})`],
                   ...spellLevels.map((lvl) => [String(lvl), lvl === 0 ? 'Trucos' : `Nivel ${lvl}`]),
                 ].map(([key, label]) => (
                   <button
@@ -584,86 +641,106 @@ export default function GrimorioPage() {
               />
             </div>
 
+            {preparedSpellCount > suggestedPreparedMax && (
+              <p
+                role="status"
+                className="rounded border border-semantic-warning/40 bg-semantic-warning/10 px-sm py-xs text-label-sm text-semantic-warning"
+              >
+                Tienes {preparedSpellCount} conjuros preparados y tu límite sugerido es{' '}
+                {suggestedPreparedMax}. Puedes quitar conjuros, pero no preparar otros hasta estar
+                dentro del límite.
+              </p>
+            )}
+
             <div className="flex flex-col divide-y divide-outline/20">
-              {spells.map((spell) => (
-                <div
-                  key={spell.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => openDetail(spell)}
-                  onKeyDown={(e) => e.key === 'Enter' && openDetail(spell)}
-                  className={`py-md px-sm flex items-center justify-between gap-md cursor-pointer hover:bg-surface-2 rounded transition-colors ${
-                    selected.id === spell.id ? 'bg-surface-2 border-l-2 border-accent-gold' : ''
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-sm">
-                      <span className="font-semibold text-text-primary text-body-md truncate">
-                        {spell.name}
+              {spells.map((spell) => {
+                const castBlockReason = getSpellBlockReason(spell);
+                const ritualBlockReason = spell.ritual
+                  ? getSpellBlockReason(spell, spell.level, true)
+                  : null;
+                const canCast = !castBlockReason;
+                const canCastRitual = spell.ritual && !ritualBlockReason;
+                return (
+                  <div
+                    key={spell.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openDetail(spell)}
+                    onKeyDown={(e) => e.key === 'Enter' && openDetail(spell)}
+                    className={`py-md px-sm flex items-center justify-between gap-md cursor-pointer hover:bg-surface-2 rounded transition-colors ${
+                      selected.id === spell.id ? 'bg-surface-2 border-l-2 border-accent-gold' : ''
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-sm">
+                        <span className="font-semibold text-text-primary text-body-md truncate">
+                          {spell.name}
+                        </span>
+                        {spell.conc && (
+                          <span className="px-xs py-0.5 rounded bg-semantic-magic text-on-semantic-magic text-label-sm font-bold">
+                            C
+                          </span>
+                        )}
+                        {spell.ritual && (
+                          <span className="px-xs py-0.5 rounded bg-accent-gold/20 border border-accent-gold/50 text-accent-gold text-label-sm font-bold">
+                            R
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-label-sm text-text-secondary">
+                        {beginnerMode
+                          ? `${levelLabel(spell.level)} · ${spell.school} · ${
+                              spell.level === 0
+                                ? 'No gasta espacio'
+                                : canCast || canCastRitual
+                                  ? canCast ? 'Usa un espacio' : 'Puede lanzarse como ritual'
+                                  : spellBlockMessage(castBlockReason)
+                            }${spell.conc ? ' · Concentración' : ''}${spell.ritual ? ' · Ritual' : ''}`
+                          : `${levelLabel(spell.level)} · ${spell.school} · ${spell.time}`}
                       </span>
-                      {spell.conc && (
-                        <span className="px-xs py-0.5 rounded bg-semantic-magic text-on-semantic-magic text-label-sm font-bold">
-                          C
-                        </span>
-                      )}
-                      {spell.ritual && (
-                        <span className="px-xs py-0.5 rounded bg-accent-gold/20 border border-accent-gold/50 text-accent-gold text-label-sm font-bold">
-                          R
-                        </span>
-                      )}
                     </div>
-                    <span className="text-label-sm text-text-secondary">
-                      {beginnerMode
-                        ? `${levelLabel(spell.level)} · ${spell.school} · ${
-                            spell.level === 0
-                              ? 'No gasta espacio'
-                              : availableCastingLevels.some((level) => level >= spell.level)
-                                ? 'Usa un espacio'
-                                : 'Sin espacios'
-                          }${spell.conc ? ' · Concentración' : ''}${spell.ritual ? ' · Ritual' : ''}`
-                        : `${levelLabel(spell.level)} · ${spell.school} · ${spell.time}`}
-                    </span>
+                    <div className="flex items-center gap-xs shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          togglePrepared(spell);
+                        }}
+                        aria-label={
+                          preparedIds.includes(spell.id)
+                            ? `Quitar ${spell.name} de preparados`
+                            : `Preparar ${spell.name}`
+                        }
+                        className={`w-8 h-8 rounded flex items-center justify-center border transition-colors ${
+                          preparedIds.includes(spell.id)
+                            ? 'bg-accent-gold/15 border-accent-gold text-accent-gold'
+                            : 'bg-surface-2 border-subtle text-text-muted hover:text-accent-gold'
+                        }`}
+                      >
+                        <Icon name={preparedIds.includes(spell.id) ? 'star' : 'star_border'} size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (beginnerMode || !canCast) openDetail(spell);
+                          else castSpell(spell);
+                        }}
+                        aria-label={
+                          !canCast
+                            ? `Ver opciones de ${spell.name}: ${spellBlockMessage(castBlockReason)}`
+                            : `${beginnerMode ? 'Ver y lanzar' : 'Lanzar'} ${spell.name}`
+                        }
+                        className="min-h-11 px-md py-xs rounded bg-surface-1 border border-accent-gold/40 text-accent-gold hover:bg-surface-hover text-label-sm font-semibold shrink-0"
+                      >
+                        {beginnerMode || !canCast
+                          ? canCast ? 'Ver y lanzar' : 'Ver opciones'
+                          : 'Lanzar'}
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-xs shrink-0">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        togglePrepared(spell.id);
-                      }}
-                      aria-label={
-                        preparedIds.includes(spell.id)
-                          ? `Quitar ${spell.name} de preparados`
-                          : `Preparar ${spell.name}`
-                      }
-                      className={`w-8 h-8 rounded flex items-center justify-center border transition-colors ${
-                        preparedIds.includes(spell.id)
-                          ? 'bg-accent-gold/15 border-accent-gold text-accent-gold'
-                          : 'bg-surface-2 border-subtle text-text-muted hover:text-accent-gold'
-                      }`}
-                    >
-                      <Icon name={preparedIds.includes(spell.id) ? 'star' : 'star_border'} size={16} />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (beginnerMode) openDetail(spell);
-                        else castSpell(spell);
-                      }}
-                      aria-label={beginnerMode && spell.level > 0 && !availableCastingLevels.some((level) => level >= spell.level)
-                        ? spell.ritual
-                          ? `Ver opciones de ${spell.name}`
-                          : `Ver detalles de ${spell.name}, sin espacios disponibles`
-                        : `${beginnerMode ? 'Ver y lanzar' : 'Lanzar'} ${spell.name}`}
-                      className="min-h-11 px-md py-xs rounded bg-surface-1 border border-accent-gold/40 text-accent-gold hover:bg-surface-hover text-label-sm font-semibold shrink-0"
-                    >
-                      {beginnerMode && spell.level > 0 && !availableCastingLevels.some((level) => level >= spell.level)
-                        ? spell.ritual ? 'Ver opciones' : 'Ver detalles'
-                        : beginnerMode ? 'Ver y lanzar' : 'Lanzar'}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
               {spells.length === 0 && (
                 <p className="text-body-sm text-text-secondary py-md">Sin conjuros que coincidan.</p>
               )}
@@ -696,6 +773,10 @@ export default function GrimorioPage() {
               key={selected.id}
               spell={selected}
               availableLevels={availableCastingLevels.filter((lvl) => lvl >= selected.level)}
+              castBlockReason={getSpellBlockReason(selected)}
+              ritualBlockReason={
+                selected.ritual ? getSpellBlockReason(selected, selected.level, true) : null
+              }
               onCast={(lvl) => castSpell(selected, lvl)}
               onRitual={() => castRitual(selected)}
               beginnerMode={beginnerMode}
@@ -736,6 +817,10 @@ export default function GrimorioPage() {
                   key={selected.id}
                   spell={selected}
                   availableLevels={availableCastingLevels.filter((lvl) => lvl >= selected.level)}
+                  castBlockReason={getSpellBlockReason(selected)}
+                  ritualBlockReason={
+                    selected.ritual ? getSpellBlockReason(selected, selected.level, true) : null
+                  }
                   onCast={(lvl) => {
                     castSpell(selected, lvl);
                     setDetailOpen(false);

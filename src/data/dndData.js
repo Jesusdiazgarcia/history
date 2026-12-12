@@ -326,7 +326,7 @@ const CLASSES_DEFS = [
     casting: 'car',
     caster: 'pact',
     skills: ['conArcano', 'engaño', 'historia', 'intimidación', 'investigación', 'naturaleza', 'religión'],
-    attacks: [{ name: 'Descarga Sobrenatural', bonus: 5, dmg: '1d10+3', type: 'Fuerza' }],
+    attacks: [{ name: 'Descarga Sobrenatural', bonus: 5, bonusSource: 'spell', dmg: '1d10+3', type: 'Fuerza' }],
   },
   {
     name: 'Clérigo',
@@ -367,7 +367,7 @@ const CLASSES_DEFS = [
     skills: ['conArcano', 'tratoAnimales', 'perspicacia', 'medicina', 'naturaleza', 'percepcion', 'religión', 'supervivencia'],
     attacks: [
       { name: 'Bastón', bonus: 4, dmg: '1d6+2', type: 'Contundente' },
-      { name: 'Producir Llama', bonus: 5, dmg: '1d8', type: 'Fuego' },
+      { name: 'Producir Llama', bonus: 5, bonusSource: 'spell', dmg: '1d8', type: 'Fuego' },
     ],
   },
   {
@@ -425,7 +425,7 @@ const CLASSES_DEFS = [
     skills: ['conArcano', 'engaño', 'perspicacia', 'intimidación', 'persuasión', 'religión'],
     attacks: [
       { name: 'Daga', bonus: 4, dmg: '1d4+2', type: 'Perforante' },
-      { name: 'Rayo de Escarcha', bonus: 5, dmg: '1d8', type: 'Frío' },
+      { name: 'Rayo de Escarcha', bonus: 5, bonusSource: 'spell', dmg: '1d8', type: 'Frío' },
     ],
   },
   {
@@ -446,7 +446,7 @@ const CLASSES_DEFS = [
     skills: ['conArcano', 'historia', 'perspicacia', 'investigación', 'medicina', 'religión'],
     attacks: [
       { name: 'Daga', bonus: 4, dmg: '1d4+2', type: 'Perforante' },
-      { name: 'Rayo de Escarcha', bonus: 5, dmg: '1d8', type: 'Frío' },
+      { name: 'Rayo de Escarcha', bonus: 5, bonusSource: 'spell', dmg: '1d8', type: 'Frío' },
     ],
   },
   {
@@ -554,6 +554,7 @@ export const SPELLS = [
   {
     id: 1,
     name: 'Descarga Sobrenatural',
+    classes: ['Brujo'],
     level: 0,
     school: 'Evocación',
     time: '1 Acción',
@@ -567,6 +568,7 @@ export const SPELLS = [
   {
     id: 2,
     name: 'Bendición (Bless)',
+    classes: ['Clérigo', 'Paladín'],
     level: 1,
     school: 'Encantamiento',
     time: '1 Acción',
@@ -580,6 +582,7 @@ export const SPELLS = [
   {
     id: 3,
     name: 'Armadura de Agathys',
+    classes: ['Brujo'],
     level: 1,
     school: 'Abjuración',
     time: '1 Acción',
@@ -593,6 +596,7 @@ export const SPELLS = [
   {
     id: 4,
     name: 'Castigo Abrasador',
+    classes: ['Paladín'],
     level: 1,
     school: 'Evocación',
     time: '1 Acción Adicional',
@@ -606,6 +610,7 @@ export const SPELLS = [
   {
     id: 5,
     name: 'Paso Brumoso',
+    classes: ['Bardo', 'Hechicero', 'Brujo', 'Mago'],
     level: 2,
     school: 'Conjuración',
     time: '1 Acción Adicional',
@@ -619,6 +624,7 @@ export const SPELLS = [
   {
     id: 6,
     name: 'Inmovilizar Persona',
+    classes: ['Bardo', 'Clérigo', 'Druida', 'Hechicero', 'Brujo', 'Mago'],
     level: 2,
     school: 'Encantamiento',
     time: '1 Acción',
@@ -632,6 +638,7 @@ export const SPELLS = [
   {
     id: 7,
     name: 'Curar Heridas',
+    classes: ['Bardo', 'Clérigo', 'Druida', 'Paladín', 'Explorador'],
     level: 1,
     school: 'Evocación',
     time: '1 Acción',
@@ -645,6 +652,7 @@ export const SPELLS = [
   {
     id: 8,
     name: 'Escudo (Shield)',
+    classes: ['Hechicero', 'Mago'],
     level: 1,
     school: 'Abjuración',
     time: '1 Reacción',
@@ -658,6 +666,7 @@ export const SPELLS = [
   {
     id: 9,
     name: 'Palabra de Curación',
+    classes: ['Bardo', 'Clérigo', 'Druida'],
     level: 1,
     school: 'Evocación',
     time: '1 Acción Adicional',
@@ -671,6 +680,7 @@ export const SPELLS = [
   {
     id: 10,
     name: 'Bola de Fuego',
+    classes: ['Hechicero', 'Mago'],
     level: 3,
     school: 'Evocación',
     time: '1 Acción',
@@ -684,6 +694,7 @@ export const SPELLS = [
   {
     id: 11,
     name: 'Contrafuego (Counterspell)',
+    classes: ['Hechicero', 'Brujo', 'Mago'],
     level: 3,
     school: 'Abjuración',
     time: '1 Reacción',
@@ -697,6 +708,7 @@ export const SPELLS = [
   {
     id: 12,
     name: 'Volar (Fly)',
+    classes: ['Hechicero', 'Brujo', 'Mago'],
     level: 3,
     school: 'Transmutación',
     time: '1 Acción',
@@ -710,6 +722,7 @@ export const SPELLS = [
   {
     id: 13,
     name: 'Detectar Magia',
+    classes: ['Bardo', 'Clérigo', 'Druida', 'Paladín', 'Explorador', 'Hechicero', 'Brujo', 'Mago'],
     level: 1,
     school: 'Adivinación',
     time: '1 Acción',
@@ -724,6 +737,7 @@ export const SPELLS = [
   {
     id: 14,
     name: 'Identificar',
+    classes: ['Bardo', 'Mago'],
     level: 1,
     school: 'Adivinación',
     time: '1 Minuto',
@@ -738,6 +752,7 @@ export const SPELLS = [
   {
     id: 15,
     name: 'Restauración Menor',
+    classes: ['Bardo', 'Clérigo', 'Druida', 'Paladín', 'Explorador'],
     level: 2,
     school: 'Abjuración',
     time: '1 Acción',
@@ -751,6 +766,7 @@ export const SPELLS = [
   {
     id: 16,
     name: 'Telaraña (Web)',
+    classes: ['Hechicero', 'Mago'],
     level: 2,
     school: 'Conjuración',
     time: '1 Acción',
@@ -764,6 +780,7 @@ export const SPELLS = [
   {
     id: 17,
     name: 'Revivificar',
+    classes: ['Clérigo', 'Paladín'],
     level: 3,
     school: 'Nigromancia',
     time: '1 Acción',
@@ -777,6 +794,7 @@ export const SPELLS = [
   {
     id: 18,
     name: 'Polimorfar',
+    classes: ['Bardo', 'Druida', 'Hechicero', 'Mago'],
     level: 4,
     school: 'Transmutación',
     time: '1 Acción',
@@ -790,6 +808,7 @@ export const SPELLS = [
   {
     id: 19,
     name: 'Puerta Dimensional',
+    classes: ['Bardo', 'Hechicero', 'Brujo', 'Mago'],
     level: 4,
     school: 'Conjuración',
     time: '1 Acción',
@@ -803,6 +822,7 @@ export const SPELLS = [
   {
     id: 20,
     name: 'Muro de Fuerza',
+    classes: ['Mago'],
     level: 5,
     school: 'Evocación',
     time: '1 Acción',
