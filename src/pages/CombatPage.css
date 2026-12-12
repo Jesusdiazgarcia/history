@@ -33,6 +33,18 @@
   animation: combatTurnArrival 460ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+.condition-card-perspective {
+  perspective: 900px;
+}
+
+.condition-card-face--animated[data-side="choices"] {
+  animation: conditionCardFlipToChoices 380ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.condition-card-face--animated[data-side="summary"] {
+  animation: conditionCardFlipToSummary 380ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
 @keyframes combatTurnArrival {
   from {
     opacity: 0.72;
@@ -44,6 +56,30 @@
     opacity: 1;
     transform: translateY(0) scale(1);
     box-shadow: 0 0 22px var(--accent-gold-glow);
+  }
+}
+
+@keyframes conditionCardFlipToChoices {
+  from {
+    opacity: 0.6;
+    transform: rotateY(-82deg);
+  }
+
+  to {
+    opacity: 1;
+    transform: rotateY(0);
+  }
+}
+
+@keyframes conditionCardFlipToSummary {
+  from {
+    opacity: 0.6;
+    transform: rotateY(82deg);
+  }
+
+  to {
+    opacity: 1;
+    transform: rotateY(0);
   }
 }
 
@@ -72,9 +108,14 @@
 
   .combat-turn-card,
   .combat-turn-card img,
-  .combat-turn-arrive {
+  .combat-turn-arrive,
+  .condition-card-face--animated {
     animation: none;
     transition: none;
+  }
+
+  .condition-card-face--animated[data-side] {
+    animation: none;
   }
 }
 

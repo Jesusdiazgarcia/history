@@ -230,6 +230,8 @@ export default function CombatPage() {
   const [turnSeconds, setTurnSeconds] = useState(60);
   const [timerRunning, setTimerRunning] = useState(false);
   const [playerView, setPlayerView] = useState(false);
+  const [editingConditionEntryId, setEditingConditionEntryId] = useState(null);
+  const [conditionCardAnimationEntryId, setConditionCardAnimationEntryId] = useState(null);
   const [sharingLiveTable, setSharingLiveTable] = useState(() => {
     try {
       return localStorage.getItem(`dd5e-share-live-table-${campaignId}`) === 'true';
@@ -2334,6 +2336,7 @@ export default function CombatPage() {
                   : 0;
                 const active = entry.id === activeEntry?.id;
                 const activeConditions = entry.conditions || [];
+                const showingConditionChoices = !playerView && editingConditionEntryId === entry.id;
                 const current = hero ? effectiveCurrentHp(hero) : entry.hp;
                 const max = hero ? effectiveMaxHp(hero) : entry.maxHp;
                 const pct = max ? Math.max(0, Math.min(100, Math.round((current / max) * 100))) : 0;
@@ -2557,65 +2560,48 @@ export default function CombatPage() {
                         {(!playerView || playerDisplaySettings.showConditions) && (
                           <section
                             aria-label={`Estados de ${playerView && entry.kind === 'npc' ? 'enemigo' : nameOf(entry)}`}
-                            className="rounded-lg border border-outline/30 bg-surface-2/30 p-sm"
+                            className="condition-card-perspective"
                           >
-                            <div className="flex items-center justify-between gap-sm">
-                              <div className="flex items-center gap-xs text-label-sm font-semibold text-text-primary">
-                                <Icon name="warning" size={15} className="text-semantic-warning" />
-                                <span>Estados activos</span>
-                              </div>
-                              <span className="rounded-full bg-surface-2 px-sm py-0.5 text-label-sm text-text-secondary">
-                                {activeConditions.length} activos
-                              </span>
-                            </div>
-                            <div className="mt-sm flex flex-wrap gap-xs">
-                              {activeConditions.length ? activeConditions.map((condition) => (
-                                playerView ? (
-                                  <button
-                                    key={condition}
-                                    type="button"
-                                    onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
-                                    className="inline-flex min-h-11 items-center gap-xs rounded-full border border-semantic-warning/50 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning"
+                            <div
+                              data-side={showingConditionChoices ? 'choices' : 'summary'}
+                              className={`condition-card-face rounded-lg border border-outline/30 bg-surface-2/30 p-sm ${
+                                conditionCardAnimationEntryId === entry.id ? 'condition-card-face--animated' : ''
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-sm">
+                                <div className="flex items-center gap-xs text-label-sm font-semibold text-text-primary">
+                                  <Icon
+                                    name={showingConditionChoices ? 'tune' : 'warning'}
+                                    size={15}
+                                    className="text-semantic-warning"
+                                  />
+                                  <span>{showingConditionChoices ? 'Elegir estados' : 'Estados activos'}</span>
+                                </div>
+                                <div className="flex items-center gap-xs">
+                                  <span
+                                    aria-live="polite"
+                                    className="rounded-full bg-surface-2 px-sm py-0.5 text-label-sm text-text-secondary"
                                   >
-                                    <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
-                                    {condition}
-                                    <Icon name="info_outline" size={14} />
-                                  </button>
-                                ) : (
-                                  <span key={condition} className="inline-flex items-center gap-0.5">
+                                    {activeConditions.length} activos
+                                  </span>
+                                  {!playerView && (
                                     <button
                                       type="button"
-                                      onClick={() => toggleCondition(entry.id, condition)}
-                                      aria-pressed="true"
-                                      aria-label={`Quitar estado ${condition}`}
-                                      className="inline-flex min-h-11 items-center gap-xs rounded-full border border-semantic-warning/50 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning hover:bg-semantic-warning/20"
+                                      onClick={() => {
+                                        setConditionCardAnimationEntryId(entry.id);
+                                        setEditingConditionEntryId(showingConditionChoices ? null : entry.id);
+                                      }}
+                                      aria-pressed={showingConditionChoices}
+                                      aria-label={showingConditionChoices ? 'Volver a estados activos' : 'Elegir estados'}
+                                      className="inline-flex min-h-11 items-center gap-xs rounded border border-accent-gold/40 bg-accent-gold/10 px-sm text-label-sm font-semibold text-accent-gold hover:bg-accent-gold/20"
                                     >
-                                      <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
-                                      {condition}
+                                      <Icon name="flip" size={16} />
+                                      <span>{showingConditionChoices ? 'Ver activos' : 'Elegir'}</span>
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
-                                      aria-label={`Ver regla de ${condition}`}
-                                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-text-muted hover:text-accent-gold"
-                                    >
-                                      <Icon name="info_outline" size={14} />
-                                    </button>
-                                  </span>
-                                )
-                              )) : (
-                                <span className="text-label-sm text-text-muted">Sin estados activos</span>
-                              )}
-                            </div>
-                            {!playerView && (
-                              <details className="group mt-sm border-t border-outline/30 pt-xs">
-                                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm text-label-sm font-semibold text-accent-gold">
-                                  <span>Gestionar estados</span>
-                                  <span className="flex items-center gap-xs text-text-secondary">
-                                    {CONDITIONS.length} disponibles
-                                    <Icon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
-                                  </span>
-                                </summary>
+                                  )}
+                                </div>
+                              </div>
+                              {showingConditionChoices ? (
                                 <div className="mt-sm grid gap-sm sm:grid-cols-2">
                                   {CONDITION_GROUPS.map((group) => (
                                     <div key={group.label} className="rounded-md border border-outline/20 bg-surface-1/60 p-sm">
@@ -2656,8 +2642,48 @@ export default function CombatPage() {
                                     </div>
                                   ))}
                                 </div>
-                              </details>
-                            )}
+                              ) : (
+                                <div className="mt-sm flex flex-wrap gap-xs">
+                                  {activeConditions.length ? activeConditions.map((condition) => (
+                                    playerView ? (
+                                      <button
+                                        key={condition}
+                                        type="button"
+                                        onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
+                                        className="inline-flex min-h-11 items-center gap-xs rounded-full border border-semantic-warning/50 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning"
+                                      >
+                                        <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
+                                        {condition}
+                                        <Icon name="info_outline" size={14} />
+                                      </button>
+                                    ) : (
+                                      <span key={condition} className="inline-flex items-center gap-0.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => toggleCondition(entry.id, condition)}
+                                          aria-pressed="true"
+                                          aria-label={`Quitar estado ${condition}`}
+                                          className="inline-flex min-h-11 items-center gap-xs rounded-full border border-semantic-warning/50 bg-semantic-warning/10 px-sm text-label-sm font-semibold text-semantic-warning hover:bg-semantic-warning/20"
+                                        >
+                                          <Icon name={CONDITION_ICONS[condition] || 'warning'} size={14} />
+                                          {condition}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => { setRulesQuery(condition); setRulesOpen(true); }}
+                                          aria-label={`Ver regla de ${condition}`}
+                                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-text-muted hover:text-accent-gold"
+                                        >
+                                          <Icon name="info_outline" size={14} />
+                                        </button>
+                                      </span>
+                                    )
+                                  )) : (
+                                    <span className="text-label-sm text-text-muted">Sin estados activos</span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           </section>
                         )}
                       </div>
