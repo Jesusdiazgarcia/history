@@ -1522,7 +1522,10 @@ export default function SheetPage() {
                 ['Velocidad', `${effectiveSpeedMeters(char)} m`],
               ].map(([label, value]) => (
                 <div key={label} className="rounded bg-surface-2 p-sm">
-                  <p className="text-label-sm text-text-muted">{label}</p>
+                  <p className="inline-flex items-center gap-1 text-label-sm text-text-muted">
+                    {label === 'Clase de armadura' && <Icon name="shield" size={14} className="text-accent-gold" />}
+                    {label}
+                  </p>
                   <p className="mt-xs text-body-md font-semibold text-text-primary tabular-data">{value}</p>
                 </div>
               ))}
@@ -2036,7 +2039,8 @@ export default function SheetPage() {
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-sm">
                 <div className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col items-center justify-center">
                   <div className="heraldic-shield bg-surface-2 border border-accent-gold/60 w-14 h-16 flex flex-col items-center justify-center">
-                    <span className="text-label-sm text-accent-gold uppercase tracking-wider leading-none">
+                    <span className="inline-flex items-center gap-1 text-label-sm text-accent-gold uppercase tracking-wider leading-none">
+                      <Icon name="shield" size={14} />
                       CA
                     </span>
                     <span className="font-stat text-stat-xl text-text-primary tabular-data leading-tight">
@@ -3048,7 +3052,10 @@ export default function SheetPage() {
                 />
                 <div className="grid grid-cols-3 gap-xs">
                   <label className="flex flex-col gap-0.5">
-                    <span className="text-label-sm text-text-secondary">CA</span>
+                    <span className="inline-flex items-center gap-1 text-label-sm text-text-secondary">
+                      <Icon name="shield" size={14} className="text-accent-gold" />
+                      CA
+                    </span>
                     <input
                       type="number"
                       value={char.companion?.ac ?? 11}

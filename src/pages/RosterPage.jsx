@@ -35,11 +35,6 @@ import { SKILLS } from '../data/skills';
 import { normalizeCharacter, decodeCharacterCode } from '../utils/importCharacter';
 import { separateCampaignData } from '../utils/campaignState';
 import { createCampaignBackup, normalizeCampaignBackup } from '../utils/campaignBackup';
-import {
-  filterAndSortCharacters,
-  rosterClassOptions,
-  rosterRaceOptions,
-} from '../utils/roster';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 import campaignBanner800 from '../assets/art/campaign-banner-800.webp';
@@ -49,7 +44,6 @@ import { portraitFocusStyle } from '../utils/portraitFocus';
 
 const NOTES_KEY = 'dd5e-campaign-notes-v1';
 const WELCOME_TUTORIAL_KEY = 'dd5e-welcome-tutorial-v2';
-const ROSTER_VIEW_KEY = 'dd5e-roster-view-v1';
 const DASHBOARD_ROLE_KEY = 'dd5e-dashboard-role-v1';
 const RECENT_CHARACTERS_KEY = 'dd5e-recent-characters-v1';
 const ROSTER_FAVORITES_KEY = 'dd5e-roster-favorites-v1';
@@ -129,16 +123,6 @@ export default function RosterPage() {
   const syncTitle = lastSyncedLabel
     ? `Última sincronización: ${lastSyncedLabel} · ${onlineCount} en línea`
     : 'Esta campaña todavía no se ha sincronizado';
-  const [filter, setFilter] = useState('');
-  const [classFilter, setClassFilter] = useState('all');
-  const [raceFilter, setRaceFilter] = useState('all');
-  const [levelFilter, setLevelFilter] = useState('all');
-  const [healthFilter, setHealthFilter] = useState('all');
-  const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [sortBy, setSortBy] = useState('default');
-  const [compactView, setCompactView] = useState(() =>
-    Boolean(readLocalValue(ROSTER_VIEW_KEY, {}).compact),
-  );
   const [dashboardRole, setDashboardRole] = useState(readDashboardRole);
   const [dragonRun, setDragonRun] = useState(0);
   const [favoriteIdsByCampaign, setFavoriteIdsByCampaign] = useState(() =>
@@ -221,7 +205,6 @@ export default function RosterPage() {
   }));
   const setCampaignNotes = (notes) => updateCampaignState({ sharedNotes: notes });
   const importRef = useRef(null);
-  const searchRef = useRef(null);
   const campaignMenuRef = useRef(null);
   const moreMenuRef = useRef(null);
   const inviteOpenedFromLinkRef = useRef(Boolean(readIncomingInviteCode()));
@@ -251,14 +234,6 @@ export default function RosterPage() {
     updateCampaignState({ sharedCampaignCover: null });
     toast('Se restauró la portada original.', 'gold');
   };
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(ROSTER_VIEW_KEY, JSON.stringify({ compact: compactView }));
-    } catch (error) {
-      console.error('No se pudo guardar la preferencia de vista compacta.', error);
-    }
-  }, [compactView]);
 
   useEffect(() => {
     try {
@@ -397,20 +372,6 @@ export default function RosterPage() {
       /* storage unavailable */
     }
   }, [campaignNotes, journalEntries, journalKey, lootKey, notesKey, partyLoot]);
-
-  useEffect(() => {
-    const onKey = (e) => {
-      if (
-        e.key === '/' &&
-        !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
-      ) {
-        e.preventDefault();
-        searchRef.current?.focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   const exportCharacters = () => {
     const blob = new Blob([JSON.stringify(characters, null, 2)], { type: 'application/json' });
@@ -561,24 +522,7 @@ export default function RosterPage() {
     })),
     [characters, favoriteCharacterIds],
   );
-  const heroes = useMemo(
-    () => filterAndSortCharacters(rosterCharacters, {
-      query: filter,
-      classFilter,
-      raceFilter,
-      levelFilter,
-      healthFilter,
-      favoritesOnly,
-      sortBy,
-    }),
-    [rosterCharacters, classFilter, favoritesOnly, filter, healthFilter, levelFilter, raceFilter, sortBy],
-  );
-  const hasRosterFilters = Boolean(
-    filter || classFilter !== 'all' || raceFilter !== 'all' ||
-      levelFilter !== 'all' || healthFilter !== 'all' || favoritesOnly,
-  );
-  const classOptions = useMemo(() => rosterClassOptions(characters), [characters]);
-  const raceOptions = useMemo(() => rosterRaceOptions(characters), [characters]);
+  const heroes = rosterCharacters;
   const recentByCampaign = readLocalValue(RECENT_CHARACTERS_KEY, {});
   const recentCharacterId = recentByCampaign && typeof recentByCampaign === 'object'
     ? recentByCampaign[campaignId]
@@ -1333,129 +1277,11 @@ export default function RosterPage() {
         )}
 
         <section id="personajes" aria-labelledby="roster-heading" className="scroll-mt-24 flex flex-col gap-md">
-          <div className="flex flex-col gap-sm lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex items-center justify-between gap-sm">
             <h2 id="roster-heading" className="epic-heading text-headline-lg text-accent-gold">
-              Personajes ({heroes.length}{hasRosterFilters ? ` de ${characters.length}` : ''})
+              Personajes ({heroes.length})
             </h2>
-            {characters.length > 0 && (
-              <div className="flex w-full flex-col gap-xs lg:max-w-3xl">
-                <div className="flex flex-col gap-xs sm:flex-row">
-                  <input
-                    ref={searchRef}
-                    type="search"
-                    value={filter}
-                    onChange={(e) => setFilter(e.target.value)}
-                    placeholder="Buscar nombre o clase... (/)"
-                    aria-label="Buscar personajes por nombre, clase o raza"
-                    className="min-h-11 min-w-0 w-full rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-xs md:grid-cols-5">
-                  <select
-                    value={classFilter}
-                    onChange={(event) => setClassFilter(event.target.value)}
-                    aria-label="Filtrar por clase"
-                    className="min-h-11 min-w-0 rounded-md border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary"
-                  >
-                    <option value="all">Todas las clases</option>
-                    {classOptions.map((className) => (
-                      <option key={className} value={className}>{className}</option>
-                    ))}
-                  </select>
-                  <select
-                    value={raceFilter}
-                    onChange={(event) => setRaceFilter(event.target.value)}
-                    aria-label="Filtrar por raza"
-                    className="min-h-11 min-w-0 rounded-md border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary"
-                  >
-                    <option value="all">Todas las razas</option>
-                    {raceOptions.map((race) => (
-                      <option key={race} value={race}>{race}</option>
-                    ))}
-                  </select>
-                  <select
-                    value={levelFilter}
-                    onChange={(event) => setLevelFilter(event.target.value)}
-                    aria-label="Filtrar por nivel"
-                    className="min-h-11 min-w-0 rounded-md border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary"
-                  >
-                    <option value="all">Todos los niveles</option>
-                    <option value="1-4">Nivel 1-4</option>
-                    <option value="5-10">Nivel 5-10</option>
-                    <option value="11-20">Nivel 11-20</option>
-                  </select>
-                  <select
-                    value={healthFilter}
-                    onChange={(event) => setHealthFilter(event.target.value)}
-                    aria-label="Filtrar por estado de salud"
-                    className="min-h-11 min-w-0 rounded-md border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary"
-                  >
-                    <option value="all">Todos los estados</option>
-                    <option value="low">Poca vida</option>
-                  </select>
-                  <select
-                    value={sortBy}
-                    onChange={(event) => setSortBy(event.target.value)}
-                    aria-label="Ordenar personajes"
-                    className="min-h-11 min-w-0 rounded-md border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary"
-                  >
-                    <option value="default">Orden original</option>
-                    <option value="name">Orden: nombre</option>
-                    <option value="level-desc">Nivel: mayor</option>
-                    <option value="level-asc">Nivel: menor</option>
-                    <option value="health-asc">Vida: menor</option>
-                    <option value="favorites">Favoritos primero</option>
-                  </select>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-xs">
-                  <div className="flex flex-wrap gap-xs">
-                    <button
-                      type="button"
-                      aria-pressed={favoritesOnly}
-                      onClick={() => setFavoritesOnly((value) => !value)}
-                      className={`inline-flex min-h-11 items-center gap-xs rounded-md border px-sm text-label-sm transition-colors ${
-                        favoritesOnly
-                          ? 'border-accent-gold/60 bg-accent-gold/10 text-accent-gold'
-                          : 'border-outline/40 bg-surface-2 text-text-secondary hover:border-accent-gold/40 hover:text-accent-gold'
-                      }`}
-                    >
-                      <Icon name={favoritesOnly ? 'star' : 'star_border'} size={16} />
-                      Favoritos
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={compactView}
-                      onClick={() => setCompactView((value) => !value)}
-                      className="inline-flex min-h-11 items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-sm text-label-sm text-text-secondary transition-colors hover:border-accent-gold/40 hover:text-accent-gold"
-                    >
-                      <Icon name={compactView ? 'view_agenda' : 'grid_view'} size={16} />
-                      {compactView ? 'Vista amplia' : 'Vista compacta'}
-                    </button>
-                  </div>
-                  {hasRosterFilters && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFilter('');
-                        setClassFilter('all');
-                        setRaceFilter('all');
-                        setLevelFilter('all');
-                        setHealthFilter('all');
-                        setFavoritesOnly(false);
-                      }}
-                      className="min-h-11 rounded px-sm text-label-sm text-text-secondary underline-offset-2 hover:text-accent-gold hover:underline"
-                    >
-                      Limpiar filtros
-                    </button>
-                  )}
-                </div>
-                <span className="text-label-sm text-text-secondary">
-                  {hasRosterFilters
-                    ? `${heroes.length} de ${characters.length} personajes`
-                    : 'Selecciona una ficha para abrirla'}
-                </span>
-              </div>
-            )}
+            <span className="text-label-sm text-text-secondary">Selecciona una ficha para abrirla</span>
           </div>
 
           {characters.length === 0 ? (
@@ -1484,31 +1310,8 @@ export default function RosterPage() {
                 </div>
               </div>
             </div>
-          ) : heroes.length === 0 ? (
-            <div className="flex flex-col gap-sm rounded-lg border border-dashed border-outline/60 bg-surface-1 p-lg sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-body-sm text-text-secondary">
-                No hay personajes que coincidan con la búsqueda y los filtros seleccionados.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setFilter('');
-                  setClassFilter('all');
-                  setRaceFilter('all');
-                  setLevelFilter('all');
-                  setHealthFilter('all');
-                  setFavoritesOnly(false);
-                }}
-                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-label-sm text-text-primary hover:border-accent-gold/50 hover:text-accent-gold"
-              >
-                <Icon name="filter_alt_off" size={16} />
-                Limpiar filtros
-              </button>
-            </div>
           ) : (
-          <div className={`grid grid-cols-1 items-stretch gap-lg ${
-            compactView ? 'md:grid-cols-2 xl:grid-cols-4' : 'md:grid-cols-2 lg:grid-cols-3'
-          }`}>
+          <div className="grid grid-cols-1 items-stretch gap-lg md:grid-cols-2 lg:grid-cols-3">
             {heroes.map((hero) => (
               <article
                 key={hero.id}
@@ -1518,7 +1321,7 @@ export default function RosterPage() {
                 onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && navigate(`/hoja/${hero.id}`)}
                 className="group relative bg-surface-1 border-subtle rounded-lg flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:border-accent-gold/50 hover:shadow-[0_16px_40px_rgba(0,0,0,0.5)] focus-visible:border-accent-gold"
               >
-                <div className={`relative shrink-0 rounded-t-lg ${compactView ? 'h-36' : 'h-48 md:h-56'}`}>
+                <div className="relative h-48 shrink-0 rounded-t-lg md:h-56">
                   <div className="absolute inset-0 overflow-hidden rounded-t-lg">
                     {hero.portrait ? (
                       <img
@@ -1585,9 +1388,7 @@ export default function RosterPage() {
                   </div>
                 </div>
 
-                <div className={`flex flex-1 flex-col justify-between ${
-                  compactView ? 'gap-sm p-md pt-sm' : 'gap-md p-lg pt-sm'
-                }`}>
+                <div className="flex flex-1 flex-col justify-between gap-md p-lg pt-sm">
                   <div className="flex flex-col gap-md">
                     <div className="grid grid-cols-3 gap-sm text-center">
                       <div className="bg-surface-2 border-subtle rounded p-sm">
@@ -1596,9 +1397,26 @@ export default function RosterPage() {
                           {effectiveCurrentHp(hero)}/{effectiveMaxHp(hero)}
                         </span>
                       </div>
-                      <div className="bg-surface-2 border-subtle rounded p-sm">
-                        <span className="text-label-sm text-text-secondary block">CA</span>
-                        <span className="font-stat text-stat-lg text-accent-gold tabular-data">{hero.ac}</span>
+                      <div className="flex items-center justify-center bg-surface-2 border-subtle rounded p-sm">
+                        <div className="relative h-[3.4rem] w-11 text-text-secondary" title={`Clase de armadura: ${hero.ac}`}>
+                          <svg
+                            viewBox="0 0 48 58"
+                            className="absolute inset-0 h-full w-full"
+                            aria-hidden="true"
+                          >
+                            <path
+                              d="M24 2 42 7v31c0 7.5-6 13.7-18 18C12 51.7 6 45.5 6 38V7L24 2Z"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.25"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                          <span className="absolute inset-0 z-10 flex -translate-y-1 flex-col items-center justify-center leading-none text-text-primary">
+                            <span className="text-[9px] font-bold tracking-[0.06em]">CA</span>
+                            <span className="mt-px font-stat text-[1.2rem] tabular-data">{hero.ac}</span>
+                          </span>
+                        </div>
                       </div>
                       <div className="bg-surface-2 border-subtle rounded p-sm">
                         <span className="text-label-sm text-text-secondary block">Inic.</span>
@@ -1810,7 +1628,12 @@ export default function RosterPage() {
                 <thead>
                   <tr className="border-b border-outline/40 text-label-sm text-text-secondary uppercase">
                     <th className="py-xs pr-sm font-semibold">Héroe</th>
-                    <th className="py-xs px-sm font-semibold text-center">CA</th>
+                    <th className="py-xs px-sm font-semibold text-center">
+                      <span className="inline-flex items-center justify-center gap-1">
+                        <Icon name="shield" size={14} className="text-accent-gold" />
+                        CA
+                      </span>
+                    </th>
                     <th className="py-xs px-sm font-semibold text-center">PG</th>
                     <th className="py-xs px-sm font-semibold text-center">Perc.</th>
                     <th className="py-xs px-sm font-semibold text-center">Inv.</th>

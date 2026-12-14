@@ -961,7 +961,10 @@ export default function BuilderPage() {
                 </span>
               </div>
               <div className="bg-surface-2 border-subtle rounded p-sm">
-                <span className="text-label-sm text-text-secondary block">CA Base</span>
+                <span className="inline-flex items-center gap-1 text-label-sm text-text-secondary">
+                  <Icon name="shield" size={14} className="text-accent-gold" />
+                  CA Base
+                </span>
                 <span className="font-stat text-stat-lg text-accent-gold tabular-data">
                   {finalAc}
                 </span>

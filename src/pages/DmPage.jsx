@@ -1959,7 +1959,7 @@ export default function DmPage() {
                             {hero.name}
                           </h3>
                           <p className="text-label-sm text-text-secondary truncate">
-                            {hero.classLine} · CA <strong className="text-accent-gold">{hero.ac}</strong> ·{' '}
+                            {hero.classLine} · <span className="inline-flex items-center gap-1"><Icon name="shield" size={14} className="text-accent-gold" />CA <strong className="text-accent-gold">{hero.ac}</strong></span> ·{' '}
                             {effectiveSpeedMeters(hero).toLocaleString('es-ES')} m
                           </p>
                         </div>

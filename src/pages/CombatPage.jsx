@@ -2299,7 +2299,7 @@ export default function CombatPage() {
                 return (
                   <article
                     key={entry.id}
-                    className={`combatant-card-perspective combat-card bg-surface-1 rounded-lg p-md border transition-colors ${
+                    className={`combatant-card-perspective combat-card relative overflow-hidden bg-surface-1 rounded-lg p-sm sm:p-md border transition-colors ${
                       active ? 'border-accent-gold turn-pulse' : 'border-subtle'
                     }${isFallen ? ' is-fallen' : ''}`}
                   >
@@ -2718,7 +2718,7 @@ export default function CombatPage() {
                                 <option value="">Selecciona un personaje</option>
                                 {presentCharacters.map((character) => (
                                   <option key={character.id} value={character.id}>
-                                    {character.name} · CA {character.ac}
+                                    {character.name} · 🛡 CA {character.ac}
                                   </option>
                                 ))}
                               </select>
@@ -2838,8 +2838,8 @@ export default function CombatPage() {
                         combatantCardAnimationId === entry.id ? 'combatant-card-face--animated' : ''
                       }`}
                     >
-                      <div className="flex flex-col gap-md sm:flex-row sm:items-stretch">
-                        <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-xl border border-accent-gold/25 bg-surface-2/50 sm:aspect-square sm:w-52 sm:shrink-0">
+                      <div className="grid gap-md sm:grid-cols-[15rem_minmax(0,1fr)] sm:items-stretch">
+                        <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg border border-accent-gold/35 bg-surface-2/50 shadow-[inset_0_0_36px_var(--panel-shadow)] sm:aspect-square sm:w-60 sm:shrink-0">
                           <CombatantPortrait
                             entry={entry}
                             hero={hero}
@@ -2847,7 +2847,7 @@ export default function CombatPage() {
                             size="fill"
                             concealed={playerView}
                           />
-                          <span className="absolute left-sm top-sm rounded bg-surface-1/90 px-sm py-0.5 font-stat text-label-sm text-accent-gold">
+                          <span className="absolute left-sm top-sm rounded-md border border-accent-gold/35 bg-surface-1/95 px-sm py-0.5 font-stat text-label-sm text-accent-gold">
                             {playerView && !playerDisplaySettings.showInitiative ? '·' : `#${index + 1}`}
                           </span>
                           {!playerView && (
@@ -2883,6 +2883,11 @@ export default function CombatPage() {
                                 isNext={entry.id === nextEntry?.id}
                                 fallen={current === 0}
                               />
+                              {!playerView && (
+                                <span className="rounded-full border border-outline/40 bg-surface-2 px-sm py-0.5 text-label-sm text-text-secondary">
+                                  <span className="text-text-muted">Inic.</span> <strong className="font-stat text-accent-gold">{entry.init}</strong>
+                                </span>
+                              )}
                             </div>
                             <p className="text-label-sm text-text-secondary">
                               {[
@@ -2890,26 +2895,20 @@ export default function CombatPage() {
                                   ? 'Enemigo'
                                   : entry.kind === 'hero' ? hero.classLine : 'Monstruo / PNJ',
                                 !(playerView && entry.kind === 'npc')
-                                  ? `CA ${(entry.kind === 'hero' ? hero.ac : entry.ac) + (entry.cover || 0)}`
+                                  ? `🛡 CA ${(entry.kind === 'hero' ? hero.ac : entry.ac) + (entry.cover || 0)}`
                                   : null,
                               ].filter(Boolean).join(' · ')}
                             </p>
                           </div>
 
-                          <div className="flex items-end gap-md">
-                            {(!playerView || playerDisplaySettings.showInitiative) && (
-                              <div className="shrink-0">
-                                <span className="block text-label-sm text-text-muted">Inic</span>
-                                <span className="font-stat text-stat-lg text-accent-gold tabular-data">{entry.init}</span>
-                              </div>
-                            )}
-                            <div className="min-w-0 flex-1">
+                          <div className="rounded-md border border-outline/30 bg-surface-2/55 p-sm">
+                            <div className="min-w-0">
                               {playerView && entry.kind === 'npc' && !playerDisplaySettings.showHealth ? (
                                 <p className="text-label-sm text-text-secondary">Vitalidad oculta</p>
                               ) : (
                                 <>
                                   <div className="mb-xs flex items-center justify-between gap-xs text-label-sm">
-                                    <span className="text-text-secondary">PG</span>
+                                    <span className="inline-flex items-center gap-xs text-text-secondary"><Icon name="favorite" size={14} className="text-semantic-hp" />PG</span>
                                     {entry.kind === 'npc' && playerView ? (
                                       <span className="font-semibold text-text-primary">
                                         {pct === 0 ? 'Caído' : pct < 25 ? 'Crítico' : pct < 50 ? 'Malherido' : pct < 100 ? 'Herido' : 'Ileso'}
@@ -2943,7 +2942,7 @@ export default function CombatPage() {
                             </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-xs">
+                          <div className="flex flex-wrap items-center gap-xs border-t border-outline/20 pt-sm">
                             {hero?.concentration && (!playerView || playerDisplaySettings.showConditions) && (
                               <span className="inline-flex items-center gap-xs rounded-full border border-semantic-magic/50 bg-semantic-magic/15 px-sm py-0.5 text-label-sm font-semibold text-semantic-magic">
                                 <Icon name="psychology" size={14} />
@@ -3020,7 +3019,7 @@ export default function CombatPage() {
                         <span className="combatant-name">{nameOf(activeEntry)}</span>
                       </h3>
                       <p className="truncate text-label-sm text-text-secondary">
-                        {activeHero?.classLine || 'Monstruo o PNJ'} · CA {activeHero?.ac ?? activeEntry.ac}
+                        {activeHero?.classLine || 'Monstruo o PNJ'} · 🛡 CA {activeHero?.ac ?? activeEntry.ac}
                       </p>
                     </div>
                   </div>
@@ -3334,7 +3333,7 @@ export default function CombatPage() {
                         Objetivo
                         <select required value={quickCheckForm.targetId} onChange={(e) => setQuickCheckForm((form) => ({ ...form, targetId: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
                           <option value="">Selecciona un objetivo</option>
-                          {sorted.filter((entry) => entry.kind !== 'hero' || entry.charId !== quickActorId).map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)} · CA {entry.kind === 'hero' ? heroById[entry.charId]?.ac : entry.ac}</option>)}
+                          {sorted.filter((entry) => entry.kind !== 'hero' || entry.charId !== quickActorId).map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)} · 🛡 CA {entry.kind === 'hero' ? heroById[entry.charId]?.ac : entry.ac}</option>)}
                         </select>
                       </label>
                       <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
@@ -3651,7 +3650,10 @@ export default function CombatPage() {
                     />
                   </label>
                   <label className="flex flex-col gap-xs">
-                    <span className="text-label-sm text-text-secondary">CA</span>
+                    <span className="inline-flex items-center gap-1 text-label-sm text-text-secondary">
+                      <Icon name="shield" size={14} className="text-accent-gold" />
+                      CA
+                    </span>
                     <input
                       type="number"
                       min="0"
