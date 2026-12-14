@@ -440,6 +440,11 @@ export default function BuilderPage() {
           </nav>
 
           <div className="flex items-center gap-sm">
+            {beginnerMode && (
+              <BeginnerTip compact title={`Guía rápida · ${STEPS[step - 1]}`}>
+                {STEP_TIPS[step - 1]}
+              </BeginnerTip>
+            )}
             <button
               type="button"
               onClick={inspireCharacter}
@@ -455,13 +460,6 @@ export default function BuilderPage() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-28 lg:pb-lg">
-        {beginnerMode && (
-          <div className="mb-md">
-            <BeginnerTip title={`Guía rápida · ${STEPS[step - 1]}`}>
-              {STEP_TIPS[step - 1]}
-            </BeginnerTip>
-          </div>
-        )}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
           <div
             className={

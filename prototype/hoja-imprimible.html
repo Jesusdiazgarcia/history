@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Death &amp; Plays · Hoja de encuentro (prototipo)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --ink: #1b1a17;
+    --ink-soft: #4a463d;
+    --ink-faint: #8b8577;
+    --paper: #fffdf7;
+    --rule: #cfc7b6;
+    --rule-strong: #9d9483;
+    --accent: #8a6428;
+    --serif: "Cinzel", "Trajan Pro", Georgia, serif;
+    --book: "EB Garamond", Georgia, "Times New Roman", serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #14110d;
+    font-family: var(--book);
+    color: var(--ink);
+    padding: 28px 16px 48px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .toolbar {
+    width: 210mm; max-width: 100%;
+    display: flex; align-items: baseline; gap: 14px;
+    color: #b9ac93; font-size: 0.85rem;
+  }
+  .toolbar b { font-family: var(--serif); letter-spacing: 0.16em; font-size: 0.72rem; text-transform: uppercase; color: #e0c089; }
+  .toolbar button {
+    margin-left: auto; cursor: pointer; padding: 7px 16px; border-radius: 3px;
+    background: linear-gradient(180deg, #fae6bc, #d5a54e); color: #100a03;
+    border: 1px solid rgba(255,236,196,0.6); font-family: var(--book); font-size: 0.9rem;
+  }
+  .toolbar button:hover { filter: brightness(1.06); }
+
+  /* ---------- la hoja ---------- */
+  .sheet {
+    width: 210mm;
+    min-height: 297mm;
+    padding: 11mm 12mm 10mm;
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 30px 60px -30px #000, 0 0 0 1px rgba(0,0,0,0.4);
+    position: relative;
+    display: flex; flex-direction: column;
+  }
+  .sheet::before {
+    content: ""; position: absolute; inset: 5mm; border: 0.3mm solid rgba(138,100,40,0.22);
+    pointer-events: none;
+  }
+
+  /* cabecera */
+  .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8mm; padding-bottom: 2.4mm; border-bottom: 0.5mm solid var(--rule-strong); }
+  .head .brand { font-family: var(--serif); font-size: 9pt; letter-spacing: 0.34em; text-transform: uppercase; color: var(--ink); }
+  .head .brand span { font-family: var(--book); font-style: italic; letter-spacing: 0.06em; text-transform: none; color: var(--ink-faint); margin-left: 4mm; }
+  .head .meta { font-size: 8.6pt; color: var(--ink-faint); text-align: right; line-height: 1.5; }
+  .head .meta b { color: var(--ink); font-weight: 600; }
+
+  .title { margin: 3mm 0 1mm; font-family: var(--serif); font-size: 15pt; letter-spacing: 0.03em; }
+  .subtitle { font-style: italic; font-size: 9pt; color: var(--ink-faint); margin: 0 0 3.4mm; }
+
+  h2 {
+    font-family: var(--serif); font-size: 7.4pt; letter-spacing: 0.26em; text-transform: uppercase;
+    color: var(--accent); margin: 0 0 1.6mm; padding-bottom: 1mm; border-bottom: 0.3mm solid var(--rule);
+    display: flex; align-items: baseline; gap: 3mm;
+  }
+  h2 em { font-family: var(--book); font-style: italic; letter-spacing: 0.02em; text-transform: none; color: var(--ink-faint); font-size: 8pt; margin-left: auto; }
+
+  /* tabla de iniciativa */
+  table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+  thead th {
+    text-align: left; font-family: var(--serif); font-weight: 400; font-size: 6.4pt;
+    letter-spacing: 0.16em; text-transform: uppercase; color: var(--ink-faint);
+    padding: 0 1.6mm 1mm; border-bottom: 0.4mm solid var(--rule-strong);
+  }
+  tbody td { padding: 2.1mm 1.6mm; border-bottom: 0.2mm solid var(--rule); vertical-align: middle; }
+  tbody tr:nth-child(even) td { background: rgba(138,100,40,0.04); }
+  td.c { text-align: center; }
+  td.num { font-family: var(--serif); font-size: 9.5pt; }
+  td.who { font-weight: 600; }
+  td.who .kind { font-weight: 400; font-style: italic; font-size: 7.6pt; color: var(--ink-faint); margin-left: 2mm; }
+  td.hpcell { white-space: nowrap; }
+  .hpnum { font-family: var(--serif); font-size: 9pt; }
+  .hpbar { display: inline-flex; gap: 0.5mm; margin-left: 2mm; vertical-align: middle; }
+  .hpbar i { width: 1.6mm; height: 2.6mm; border: 0.2mm solid var(--rule-strong); display: block; }
+  .blank { display: inline-block; min-width: 22mm; border-bottom: 0.2mm dotted var(--rule-strong); }
+  .line { display: inline-block; width: 100%; border-bottom: 0.2mm dotted var(--rule-strong); height: 3.6mm; }
+
+  /* personajes */
+  .party { margin-top: 4mm; flex: 1; align-content: space-between; display: grid; grid-template-columns: 1fr 1fr; gap: 3mm 6mm; }
+  .pc { border-top: 0.3mm solid var(--rule-strong); padding-top: 1.4mm; break-inside: avoid; }
+  .pc h3 { margin: 0; font-family: var(--serif); font-size: 10.5pt; font-weight: 600; letter-spacing: 0.01em; display: flex; align-items: baseline; gap: 2mm; }
+  .pc h3 span { font-family: var(--book); font-style: italic; font-weight: 400; font-size: 8pt; color: var(--ink-faint); }
+  .pc .core { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2mm; margin: 1.6mm 0 1.6mm; }
+  .pc .core > span { display: block; white-space: nowrap; }
+  .pc .core > span > span { display: block; font-size: 6.2pt; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); margin: 0; }
+  .pc .core > span > b { display: block; font-family: var(--serif); font-weight: 600; font-size: 10pt; line-height: 1.15; color: var(--ink); }
+  .pc .core > span > b span { font-size: 7.4pt; font-weight: 400; color: var(--ink-faint); margin-left: 0.3mm; }
+  .pc .track { display: flex; gap: 0.6mm; margin: 1mm 0 1.4mm; }
+  .pc .track i { flex: 1; height: 1.8mm; border: 0.2mm solid var(--rule-strong); }
+  .pc dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 0.8mm 2.4mm; font-size: 8.6pt; line-height: 1.4; }
+  .pc dt { font-family: var(--serif); font-size: 6.4pt; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-faint); padding-top: 0.4mm; }
+  .pc dd { margin: 0; color: var(--ink-soft); }
+  .pc dd b { color: var(--ink); font-weight: 600; }
+  .dots { letter-spacing: 1.2mm; color: var(--ink-soft); }
+
+  /* estados y notas */
+  .extras {
+    display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 0 6mm;
+    margin-top: 3.5mm; padding-top: 3mm; border-top: 0.3mm solid var(--rule);
+  }
+  .extras > div { display: flex; align-items: baseline; gap: 2mm; }
+  .extras .lbl {
+    font-family: var(--serif); font-size: 6.4pt; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--ink-faint); white-space: nowrap;
+  }
+  .extras .line { flex: 1; width: auto; }
+
+  .bottom { margin-top: 0; padding-top: 5mm; display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+  .chips { display: flex; flex-wrap: wrap; gap: 1.4mm 2.4mm; font-size: 8.4pt; }
+  .chips span { border: 0.2mm solid var(--rule); border-radius: 0.6mm; padding: 0.6mm 1.6mm; color: var(--ink-soft); }
+  .chips span::before { content: "▢ "; color: var(--rule-strong); }
+  .notes { }
+  .notes ol { list-style: none; margin: 0; padding: 0; }
+  .notes li { border-bottom: 0.2mm solid var(--rule); height: 6.2mm; }
+
+  .foot { position: absolute; left: 12mm; right: 12mm; bottom: 7mm; display: flex; justify-content: space-between; font-size: 7.4pt; font-style: italic; color: var(--ink-faint); border-top: 0.2mm solid var(--rule); padding-top: 1.4mm; }
+  .foot b { font-family: var(--serif); font-style: normal; letter-spacing: 0.1em; color: var(--accent); font-weight: 400; }
+
+  @page { size: A4 portrait; margin: 0; }
+
+  @media print {
+    body { background: #fff; padding: 0; display: block; }
+    .toolbar { display: none !important; }
+    .sheet { box-shadow: none; width: 210mm; height: 297mm; margin: 0; overflow: hidden; }
+    .sheet, .pc, .bottom { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <b>Hoja de encuentro</b>
+    <span id="pageInfo">A4 · una carilla</span>
+    <button type="button" onclick="window.print()">Imprimir</button>
+  </div>
+
+  <main class="sheet" id="sheet">
+    <header class="head">
+      <div class="brand">Death &amp; Plays <span>hoja del DM</span></div>
+      <div class="meta">
+        <b>Ronda III</b> · turno 2 de 7<br />
+        13 de diciembre · campaña Baldur
+      </div>
+    </header>
+
+    <h1 class="title">El paso de la grieta</h1>
+    <p class="subtitle">Encuentro en curso · anotá con lápiz: las casillas son para tachar</p>
+
+    <section>
+      <h2>Orden de iniciativa <em>de mayor a menor</em></h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:8mm">#</th>
+            <th style="width:10mm" class="c">Inic.</th>
+            <th>Combatiente</th>
+            <th style="width:9mm" class="c">CA</th>
+            <th style="width:38mm">PG</th>
+            <th style="width:30mm">Estados</th>
+            <th style="width:34mm">Notas</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="num c">1</td><td class="c num">19</td>
+            <td class="who">Aria Velmora <span class="kind">barda 5</span></td>
+            <td class="c num">15</td>
+            <td class="hpcell"><b class="hpnum">24</b>/38 <span class="hpbar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></td>
+            <td>Bendición · 2</td>
+            <td><span class="line"></span></td>
+          </tr>
+          <tr>
+            <td class="num c">2</td><td class="c num">16</td>
+            <td class="who">Capitán Hobgoblin <span class="kind">monstruo</span></td>
+            <td class="c num">17</td>
+            <td class="hpcell"><b class="hpnum">45</b>/65 <span class="hpbar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></td>
+            <td>—</td>
+            <td><span class="line"></span></td>
+          </tr>
+          <tr>
+            <td class="num c">3</td><td class="c num">15</td>
+            <td class="who">Kael Dorn <span class="kind">guerrero 5</span></td>
+            <td class="c num">18</td>
+            <td class="hpcell"><b class="hpnum">41</b>/52 <span class="hpbar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></td>
+            <td>—</td>
+            <td><span class="line"></span></td>
+          </tr>
+          <tr>
+            <td class="num c">4</td><td class="c num">14</td>
+            <td class="who">Goblin #1 <span class="kind">monstruo</span></td>
+            <td class="c num">15</td>
+            <td class="hpcell"><b class="hpnum">7</b>/7 <span class="hpbar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></td>
+            <td>—</td>
+            <td><span class="line"></span></td>
+          </tr>
+          <tr>
+            <td class="num c">5</td><td class="c num">12</td>
+            <td class="who">Hermano Vex <span class="kind">clérigo 5</span></td>
+            <td class="c num">16</td>
+            <td class="hpcell"><b class="hpnum">29</b>/36 <span class="hpbar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></td>
+            <td>Cegado · 1</td>
+            <td><span class="line"></span></td>
+          </tr>
+          <tr>
+            <td class="num c">6</td><td class="c num">9</td>
+            <td class="who">Goblin #2 <span class="kind">monstruo</span></td>
+            <td class="c num">15</td>
+            <td class="hpcell"><b class="hpnum">4</b>/7 <span class="hpbar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></td>
+            <td>—</td>
+            <td><span class="line"></span></td>
+          </tr>
+          <tr>
+            <td class="num c">7</td><td class="c num">7</td>
+            <td class="who">Sombra <span class="kind">pícara 5</span></td>
+            <td class="c num">14</td>
+            <td class="hpcell"><b class="hpnum">18</b>/31 <span class="hpbar"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></td>
+            <td>Derribada · 2</td>
+            <td><span class="line"></span></td>
+          </tr>
+          <tr>
+            <td class="num c">8</td><td class="c num"><span class="blank" style="min-width:7mm"></span></td>
+            <td class="who" style="color:var(--ink-faint)">— agregar —</td>
+            <td class="c"><span class="blank" style="min-width:6mm"></span></td>
+            <td><span class="blank" style="min-width:18mm"></span></td>
+            <td><span class="blank" style="min-width:20mm"></span></td>
+            <td><span class="line"></span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="party">
+      <article class="pc">
+        <h3>Aria Velmora <span>barda 5 · humana</span></h3>
+        <div class="core">
+          <span><span>CA</span> <b>15</b></span>
+          <span><span>PG</span> <b>24<span>/38</span></b></span>
+          <span><span>Vel</span> <b>9 m</b></span>
+          <span><span>Inic</span> <b>+4</b></span>
+          <span><span>Perc. pasiva</span> <b>13</b></span>
+        </div>
+        <div class="track"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <dl>
+          <dt>Salvaciones</dt><dd>Fue <b>−1</b> · Des <b>+6</b> · Con <b>+2</b> · Int <b>+1</b> · Sab <b>+2</b> · Car <b>+7</b></dd>
+          <dt>Ataque</dt><dd>Daga <b>+6</b> (1d4+4) · Inspiración <b>1d8</b>, 4 usos</dd>
+          <dt>Conjuros</dt><dd>CD <b>14</b> · espacios <span class="dots">▢▢▢▢</span> · 1.º <span class="dots">▢▢▢▢</span></dd>
+        </dl>
+      </article>
+
+      <article class="pc">
+        <h3>Kael Dorn <span>guerrero 5 · enano</span></h3>
+        <div class="core">
+          <span><span>CA</span> <b>18</b></span>
+          <span><span>PG</span> <b>41<span>/52</span></b></span>
+          <span><span>Vel</span> <b>7,5 m</b></span>
+          <span><span>Inic</span> <b>+1</b></span>
+          <span><span>Perc. pasiva</span> <b>11</b></span>
+        </div>
+        <div class="track"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <dl>
+          <dt>Salvaciones</dt><dd>Fue <b>+7</b> · Des <b>+1</b> · Con <b>+6</b> · Int <b>0</b> · Sab <b>+1</b> · Car <b>−1</b></dd>
+          <dt>Ataque</dt><dd>Espada larga <b>+7</b> (1d8+4) · Segundo aliento <b>1d10+5</b></dd>
+          <dt>Recursos</dt><dd>Acción surge <span class="dots">▢</span> · Dados de superioridad <span class="dots">▢▢▢▢</span></dd>
+        </dl>
+      </article>
+
+      <article class="pc">
+        <h3>Hermano Vex <span>clérigo 5 · mediano</span></h3>
+        <div class="core">
+          <span><span>CA</span> <b>16</b></span>
+          <span><span>PG</span> <b>29<span>/36</span></b></span>
+          <span><span>Vel</span> <b>7,5 m</b></span>
+          <span><span>Inic</span> <b>+1</b></span>
+          <span><span>Perc. pasiva</span> <b>15</b></span>
+        </div>
+        <div class="track"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <dl>
+          <dt>Salvaciones</dt><dd>Fue <b>+2</b> · Des <b>+1</b> · Con <b>+3</b> · Int <b>0</b> · Sab <b>+6</b> · Car <b>+2</b></dd>
+          <dt>Ataque</dt><dd>Maza <b>+5</b> (1d6+2) · Llama sagrada <b>2d8</b>, CD 14</dd>
+          <dt>Conjuros</dt><dd>CD <b>14</b> · Canalizar <span class="dots">▢</span> · 1.º <span class="dots">▢▢▢▢</span> · 2.º <span class="dots">▢▢▢</span></dd>
+        </dl>
+      </article>
+
+      <article class="pc">
+        <h3>Sombra <span>pícara 5 · semiorca</span></h3>
+        <div class="core">
+          <span><span>CA</span> <b>14</b></span>
+          <span><span>PG</span> <b>18<span>/31</span></b></span>
+          <span><span>Vel</span> <b>9 m</b></span>
+          <span><span>Inic</span> <b>+4</b></span>
+          <span><span>Perc. pasiva</span> <b>16</b></span>
+        </div>
+        <div class="track"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <dl>
+          <dt>Salvaciones</dt><dd>Fue <b>+1</b> · Des <b>+7</b> · Con <b>+2</b> · Int <b>+4</b> · Sab <b>+2</b> · Car <b>0</b></dd>
+          <dt>Ataque</dt><dd>Estoque <b>+7</b> (1d8+4) · Ataque furtivo <b>3d6</b></dd>
+          <dt>Recursos</dt><dd>Esquiva asombrosa <span class="dots">▢</span> · Acción astuta, sin límite</dd>
+        </dl>
+      </article>
+    </section>
+
+    <section class="extras">
+      <div><span class="lbl">Cayeron</span><span class="line"></span></div>
+      <div><span class="lbl">Tesoro</span><span class="line"></span></div>
+      <div><span class="lbl">Pendiente</span><span class="line"></span></div>
+    </section>
+
+    <div class="bottom">
+      <section>
+        <h2>Estados <em>marcá los que están activos</em></h2>
+        <div class="chips">
+          <span>Cegado</span><span>Derribado</span><span>Apresado</span><span>Asustado</span>
+          <span>Envenenado</span><span>Hechizado</span><span>Aturdido</span><span>Paralizado</span>
+          <span>Inconsciente</span><span>Concentración</span><span>Bendición</span><span>Oculto</span>
+        </div>
+      </section>
+      <section class="notes">
+        <h2>Notas de la ronda <em>una línea por cosa que importa</em></h2>
+        <ol>
+          <li></li><li></li><li></li><li></li><li></li><li></li>
+        </ol>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <span>Death &amp; Plays · esta hoja se imprime sin fondo, en A4 vertical</span>
+      <b>folio III</b>
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      var sheet = document.getElementById("sheet");
+      function report() {
+        var a4 = 297; // mm
+        var h = sheet.getBoundingClientRect().height;
+        var mm = h / 3.7795;
+        document.getElementById("pageInfo").textContent =
+          "A4 · " + (mm <= a4 + 1 ? "entra en una carilla" : "se pasa por " + Math.round(mm - a4) + " mm");
+      }
+      window.addEventListener("load", report);
+      window.addEventListener("resize", report);
+    })();
+  </script>
+</body>
+</html>

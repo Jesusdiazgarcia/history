@@ -12,6 +12,7 @@ import {
   hpTextClass,
   effectiveCurrentHp,
   effectiveMaxHp,
+  effectiveRollMode,
 } from '../utils/character';
 import {
   countPlayerPollVotes,
@@ -23,9 +24,33 @@ import {
   toggleCharacterQuestProgress,
   toggleLootInterest,
 } from '../utils/campaignInteractions';
+import {
+  TABLE_CALL_OPTIONS,
+  clearTableCall,
+  normalizeTableCalls,
+  setTableCall,
+  tableCallLabel,
+} from '../utils/tableCalls';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 
 const CONDITION_LIMIT = 3;
+
+// Qué le toca hacer a un héroe ahora, sea o no su turno.
+// «No puede actuar» sale de las mismas reglas que usa el combate.
+const heroNextStep = ({ hero, hp, isTurn, concentrating }) => {
+  if (hero?.dead) return 'Muerto: no vuelve sin resurrección';
+  if (hp <= 0) {
+    return hero?.deathSaves?.stable ? 'Estable a 0 PG' : 'Salvación contra muerte · CD 10';
+  }
+  if (effectiveRollMode(hero, 'attack').cannotAct) return 'Sin acción este turno';
+  if (isTurn) return 'Es tu turno';
+  if (concentrating || (hero?.conditions || []).includes('Concentración')) {
+    return 'Salvación de Constitución · CD 10 si recibe daño';
+  }
+  if ((hero?.conditions || []).includes('Derribado')) return 'Levantarse cuesta la mitad del movimiento';
+  if ((hero?.conditions || []).includes('Cegado')) return 'Ataca con desventaja';
+  return 'En espera';
+};
 const DEFAULT_ALERT_SETTINGS = { turnAlerts: true, haptics: false };
 
 const readSelectedCharacterId = (campaignId) => {
@@ -67,6 +92,13 @@ const normalizeLiveCombatant = (turn, index, liveTable) => {
     effects: kind === 'hero' && liveTable.showHeroEffects !== false && Array.isArray(turn.effects)
       ? turn.effects.filter((effect) => effect && typeof effect.name === 'string')
       : [],
+    lastHit: kind === 'hero' && turn.lastHit && Number.isFinite(Number(turn.lastHit.amount))
+      ? {
+          amount: Number(turn.lastHit.amount),
+          by: typeof turn.lastHit.by === 'string' && turn.lastHit.by ? turn.lastHit.by : 'la mesa',
+          round: Number.isFinite(Number(turn.lastHit.round)) ? Number(turn.lastHit.round) : 0,
+        }
+      : null,
   };
 };
 
@@ -185,6 +217,8 @@ export default function TablePage() {
     : [];
   const activeCharacterTurn =
     activeLiveTurn?.kind === 'hero' && activeLiveTurn.characterId === selectedCharacter?.id;
+  const tableCalls = normalizeTableCalls(campaignState.tableCalls);
+  const myTableCall = selectedCharacter ? tableCalls[selectedCharacter.id] || null : null;
 
   useEffect(() => {
     markTableVisited();
@@ -328,6 +362,22 @@ export default function TablePage() {
 
   const updateSharedNotes = (notes) =>
     !previewMode && updateCampaignState({ sharedNotes: notes });
+
+  const sendTableCall = (kind) => {
+    if (previewMode || !selectedCharacter) return;
+    const isSame = myTableCall?.kind === kind;
+    const option = TABLE_CALL_OPTIONS.find((item) => item.kind === kind);
+    updateCampaignState((current) => ({
+      tableCalls: isSame
+        ? clearTableCall(current.tableCalls, selectedCharacter.id)
+        : setTableCall(current.tableCalls, selectedCharacter.id, kind, selectedCharacter.name),
+      campaignActivity: appendCampaignActivity(current.campaignActivity, {
+        actor: selectedCharacter.name,
+        action: isSame ? 'retiró su aviso al DM' : option?.action || 'envió un aviso al DM',
+      }),
+    }));
+    toast(isSame ? 'Aviso retirado.' : 'Aviso enviado al DM.', 'gold');
+  };
 
   const updateSessionReadiness = (patch) => {
     if (previewMode || !selectedCharacter) return;
@@ -599,6 +649,43 @@ export default function TablePage() {
           </label>
         )}
 
+        {selectedCharacter && (
+          <section className="rounded-lg border-subtle bg-surface-1 p-md">
+            <h2 className="epic-heading text-title-sm text-accent-gold">Avisos al DM</h2>
+            <p className="mt-xs text-body-sm text-text-secondary">
+              {previewMode
+                ? 'La vista previa no envía avisos.'
+                : 'Toca un aviso para enviarlo. Tócalo otra vez para retirarlo.'}
+            </p>
+            <div className="mt-sm grid grid-cols-1 gap-xs sm:grid-cols-3">
+              {TABLE_CALL_OPTIONS.map((option) => {
+                const pressed = myTableCall?.kind === option.kind;
+                return (
+                  <button
+                    key={option.kind}
+                    type="button"
+                    onClick={() => sendTableCall(option.kind)}
+                    aria-pressed={pressed}
+                    disabled={previewMode}
+                    className={`min-h-11 rounded border px-sm text-label-lg font-semibold disabled:opacity-50 ${
+                      pressed
+                        ? 'border-accent-gold bg-accent-gold/15 text-accent-gold'
+                        : 'border-outline/30 bg-surface-2 text-text-primary'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            {myTableCall && (
+              <p className="mt-xs text-label-sm text-semantic-warning">
+                Enviado: {tableCallLabel(myTableCall.kind)}.
+              </p>
+            )}
+          </section>
+        )}
+
         {selectedCharacter && !previewMode && (
           <details className="group rounded-lg border-subtle bg-surface-1 px-md">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm text-label-sm font-semibold text-text-secondary">
@@ -857,6 +944,76 @@ export default function TablePage() {
             <p className="mt-xs text-body-sm text-text-secondary">
               Cuando el DM inicie el combate, aquí aparecerán la ronda y el orden de turnos.
             </p>
+          </section>
+        )}
+
+        {presentCharacters.length > 0 && (
+          <section
+            aria-labelledby="hero-aftermath-title"
+            className="rounded-lg border border-accent-gold/25 bg-surface-1 p-md"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-xs">
+              <h2 id="hero-aftermath-title" className="epic-heading text-title-md text-accent-gold">
+                Lo que me pasó a mí
+              </h2>
+              <span className="text-label-sm text-text-muted">Estado y último golpe de cada héroe</span>
+            </div>
+            <ul className="mt-sm grid grid-cols-1 gap-xs sm:grid-cols-2">
+              {presentCharacters.map((hero) => {
+                const current = effectiveCurrentHp(hero);
+                const max = effectiveMaxHp(hero);
+                const conditions = Array.isArray(hero.conditions) ? hero.conditions : [];
+                const live = liveCombatants.find((combatant) => combatant.characterId === hero.id);
+                const isTurn = Boolean(live?.active);
+                const isMe = hero.id === selectedCharacter?.id;
+                return (
+                  <li
+                    key={hero.id}
+                    className={`rounded-lg border p-sm ${
+                      isTurn ? 'border-accent-gold/50 bg-accent-gold/10' : 'border-outline/30 bg-surface-2'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-sm">
+                      <p className="min-w-0 text-body-sm font-semibold text-text-primary">
+                        {hero.name}
+                        {isMe && (
+                          <span className="ml-xs rounded-full bg-accent-gold/20 px-xs py-0.5 text-label-sm text-accent-gold">
+                            Tú
+                          </span>
+                        )}
+                      </p>
+                      {isTurn && (
+                        <span className="shrink-0 rounded-full bg-accent-gold/20 px-xs py-0.5 text-label-sm text-accent-gold">
+                          Actuando
+                        </span>
+                      )}
+                    </div>
+                    <p className={`mt-xs text-label-sm font-semibold ${hpTextClass(hero)}`}>
+                      {current} / {max} PG
+                    </p>
+                    {conditions.length > 0 && (
+                      <p className="mt-xs text-label-sm text-text-secondary">
+                        {conditions.join(' · ')}
+                      </p>
+                    )}
+                    {live?.lastHit && (
+                      <p className="mt-xs text-label-sm text-text-secondary">
+                        Último golpe: {live.lastHit.amount} de daño de {live.lastHit.by}
+                        {live.lastHit.round ? ` · ronda ${live.lastHit.round}` : ''}
+                      </p>
+                    )}
+                    <p className="mt-xs text-label-sm text-semantic-magic">
+                      {heroNextStep({
+                        hero,
+                        hp: current,
+                        isTurn,
+                        concentrating: Boolean(hero.concentration),
+                      })}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
           </section>
         )}
 

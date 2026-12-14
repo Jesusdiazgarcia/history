@@ -29,6 +29,7 @@ export function resetEncounterEntries(entries) {
     bonusActionUsed: false,
     movementUsed: false,
     reactionUsed: false,
+    lastHit: null,
     ...(entry.kind === 'npc'
       ? {
           hp: entry.maxHp,

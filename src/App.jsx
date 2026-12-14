@@ -13,6 +13,7 @@ const CombatPage = lazy(() => import('./pages/CombatPage'));
 const DmPage = lazy(() => import('./pages/DmPage'));
 const TablePage = lazy(() => import('./pages/TablePage'));
 const PracticePage = lazy(() => import('./pages/PracticePage'));
+const VisualMockupPage = lazy(() => import('./pages/VisualMockupPage'));
 
 const TOAST_BORDER = {
   gold: 'border-accent-gold',
@@ -421,35 +422,63 @@ function ToastViewport() {
 
 function OfflineBanner() {
   const location = useLocation();
-  const { activeCampaign, isCloudSync, isOnline, syncStatus, syncNotice, retrySync } = useGame();
+  const {
+    activeCampaign,
+    isCloudSync,
+    isOnline,
+    syncStatus,
+    syncNotice,
+    retrySync,
+    keepLocalConflictVersion,
+    useRemoteConflictVersion,
+  } = useGame();
   const fixedBarBottom = getFixedBarBottom(location);
   const hasRemoteSync = isCloudSync && activeCampaign?.isRemote;
   const hasSyncError = hasRemoteSync && syncStatus === 'error';
+  const hasMergeConflict = hasSyncError && syncNotice?.startsWith('Se detectaron cambios simultáneos');
   if (isOnline && !hasSyncError && !syncNotice) return null;
   const message = !isOnline
     ? hasRemoteSync
       ? 'Sin conexión. Los cambios se guardan en este dispositivo y quedan pendientes para sincronizar al reconectarte.'
       : 'Sin conexión. Los cambios se guardan en este dispositivo.'
     : hasSyncError
-      ? `${syncNotice ? `${syncNotice} ` : ''}No se pudo sincronizar. Tus cambios siguen guardados en este dispositivo.`
+      ? syncNotice || 'No se pudo sincronizar. Tus cambios siguen guardados en este dispositivo.'
       : syncNotice;
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`fixed ${fixedBarBottom} left-1/2 z-[80] flex w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 flex-col gap-sm rounded-lg border ${
+      style={{ width: 'min(32rem, calc(100vw - 2rem))' }}
+      className={`sync-notice fixed ${fixedBarBottom} left-1/2 z-[80] flex -translate-x-1/2 flex-col gap-sm rounded-lg border ${
         hasSyncError ? 'border-semantic-danger/50' : 'border-semantic-warning/50'
       } bg-surface-1 px-md py-sm text-body-sm text-text-primary shadow-xl sm:flex-row sm:items-center sm:justify-between`}
     >
-      <div className="flex items-start gap-sm">
+      <div className="flex min-w-0 flex-1 items-start gap-sm">
         <Icon
           name={!isOnline ? 'cloud_off' : hasSyncError ? 'cloud_sync' : 'cloud_upload'}
           size={18}
           className={`mt-0.5 shrink-0 ${hasSyncError ? 'text-semantic-danger' : 'text-semantic-warning'}`}
         />
-        <span>{message}</span>
+        <span className="sync-notice__message min-w-0 break-words">{message}</span>
       </div>
-      {hasSyncError && isOnline && (
+      {hasMergeConflict && isOnline ? (
+        <div className="flex shrink-0 flex-wrap gap-xs">
+          <button
+            type="button"
+            onClick={useRemoteConflictVersion}
+            className="min-h-11 rounded bg-surface-2 px-sm text-label-sm font-semibold text-text-primary hover:bg-surface-hover"
+          >
+            Usar remota
+          </button>
+          <button
+            type="button"
+            onClick={keepLocalConflictVersion}
+            className="min-h-11 rounded bg-accent-gold px-sm text-label-sm font-semibold text-on-accent-gold hover:brightness-110"
+          >
+            Conservar mi copia
+          </button>
+        </div>
+      ) : hasSyncError && isOnline && (
         <button
           type="button"
           onClick={retrySync}
@@ -466,6 +495,16 @@ export default function App() {
   const location = useLocation();
   const isProjector = location.pathname === '/mesa' &&
     new URLSearchParams(location.search).get('projector') === '1';
+
+  if (location.pathname === '/maqueta-visual') {
+    return (
+      <GameProvider>
+        <Suspense fallback={<PageSkeleton />}>
+          <VisualMockupPage />
+        </Suspense>
+      </GameProvider>
+    );
+  }
 
   return (
     <GameProvider>

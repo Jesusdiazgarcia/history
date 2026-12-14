@@ -76,6 +76,50 @@ import {
   jumpDistances,
 } from '../utils/character';
 
+function GuidedDropdown({ value, options, onChange, ariaLabel, descriptions = {} }) {
+  const selected = options.find((option) => option.value === value) || options[0];
+
+  return (
+    <details className="group relative">
+      <summary
+        aria-label={ariaLabel}
+        className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm rounded border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary hover:border-accent-gold/50 [&::-webkit-details-marker]:hidden"
+      >
+        <span className="truncate">{selected.label}</span>
+        <Icon name="expand_more" size={18} className="shrink-0 text-accent-gold transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="absolute z-30 mt-xs max-h-72 w-full overflow-y-auto rounded-lg border border-outline/60 bg-surface-1 p-xxs shadow-xl">
+        {options.map((option) => {
+          const isSelected = option.value === value;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              onClick={(event) => {
+                onChange(option.value);
+                event.currentTarget.closest('details')?.removeAttribute('open');
+              }}
+              className={`flex w-full items-center justify-between gap-sm rounded px-sm py-xs text-left text-body-sm transition-colors ${
+                isSelected
+                  ? 'bg-accent-gold/15 text-accent-gold'
+                  : 'text-text-primary hover:bg-surface-2'
+              }`}
+            >
+              <span className="min-w-0">
+                <span className="block font-semibold">{option.label}</span>
+                {descriptions[option.value] && (
+                  <span className="block text-label-sm text-text-secondary">{descriptions[option.value]}</span>
+                )}
+              </span>
+              {isSelected && <Icon name="check" size={16} className="shrink-0" />}
+            </button>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
 export default function SheetPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -1680,25 +1724,28 @@ export default function SheetPage() {
           </section>
         )}
         {beginnerMode && !readingMode && (
-          <div className="mb-md">
-            <BeginnerTip
-              title="Cómo leer tu hoja"
-              action={{ label: 'Practicar una tirada', onClick: () => navigate('/aprender') }}
-            >
-              Los números junto al dado ya incluyen tus bonificadores. Toca uno cuando el DM te pida
-              esa tirada; si no sabes cuál elegir, dile primero qué intenta hacer tu personaje.
+          <section className="mb-md rounded-lg border border-semantic-magic/35 bg-surface-1 p-sm sm:p-md">
+            <div className="mb-sm flex flex-wrap items-center justify-between gap-sm">
+              <div>
+                <h2 className="text-label-lg font-semibold text-accent-gold">Guía de tirada</h2>
+                <p className="text-label-sm text-text-secondary">Describe tu intento y te sugeriremos la habilidad adecuada.</p>
+              </div>
+              <BeginnerTip
+                compact
+                title="Cómo elegir una tirada"
+                action={{ label: 'Practicar una tirada', onClick: () => navigate('/aprender') }}
+              >
+                Los números junto al dado ya incluyen tus bonificadores. Primero explica qué intenta hacer tu personaje; el DM decide si hace falta una tirada.
+              </BeginnerTip>
               <button
                 type="button"
-                onClick={() => openRulesFor('tirar')}
-                className="ml-xs inline-flex min-h-11 items-center gap-1 font-semibold text-accent-gold underline-offset-2 hover:underline"
+                onClick={() => navigate('/aprender')}
+                className="inline-flex min-h-11 items-center gap-xs text-label-sm font-semibold text-accent-gold underline-offset-2 hover:underline"
               >
-                Ver cómo funcionan las tiradas
+                Practicar una tirada
+                <Icon name="arrow_forward" size={15} />
               </button>
-            </BeginnerTip>
-          </div>
-        )}
-        {beginnerMode && !readingMode && (
-          <section className="mb-md rounded-lg border border-semantic-magic/35 bg-surface-1 p-sm sm:p-md">
+            </div>
             <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
               ¿Qué intenta hacer tu personaje?
               <textarea
@@ -1770,46 +1817,46 @@ export default function SheetPage() {
             <form onSubmit={rollGuidedCheck} className="mt-sm grid grid-cols-1 gap-sm sm:grid-cols-2">
               <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                 Qué tiras
-                <select
+                <GuidedDropdown
                   value={guidedRoll.kind}
-                  onChange={(event) => {
-                    setGuidedRoll((current) => ({ ...current, kind: event.target.value }));
+                  ariaLabel="Qué tirada realizar"
+                  options={[
+                    { value: 'skill', label: 'Habilidad' },
+                    { value: 'save', label: 'Salvación' },
+                  ]}
+                  onChange={(value) => {
+                    setGuidedRoll((current) => ({ ...current, kind: value }));
                     setGuidedRollResult(null);
                   }}
-                  className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
-                >
-                  <option value="skill">Habilidad</option>
-                  <option value="save">Salvación</option>
-                </select>
+                />
               </label>
               {guidedRoll.kind === 'skill' ? (
                 <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                   Habilidad
-                  <select
+                  <GuidedDropdown
                     value={guidedRoll.skill}
-                    onChange={(event) => {
-                      setGuidedRoll((current) => ({ ...current, skill: event.target.value }));
+                    ariaLabel="Habilidad para la tirada"
+                    options={SKILLS.map((skill) => ({ value: skill.key, label: skill.name }))}
+                    descriptions={SKILL_HINTS}
+                    onChange={(value) => {
+                      setGuidedRoll((current) => ({ ...current, skill: value }));
                       setGuidedRollResult(null);
                     }}
-                    className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
-                  >
-                    {SKILLS.map((skill) => <option key={skill.key} value={skill.key}>{skill.name}</option>)}
-                  </select>
+                  />
                   <span>{SKILL_HINTS[guidedRoll.skill] || 'El DM puede ayudarte a elegirla según lo que intentas.'}</span>
                 </label>
               ) : (
                 <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                   Atributo de la salvación
-                  <select
+                  <GuidedDropdown
                     value={guidedRoll.ability}
-                    onChange={(event) => {
-                      setGuidedRoll((current) => ({ ...current, ability: event.target.value }));
+                    ariaLabel="Atributo de la salvación"
+                    options={ATTRS.map((ability) => ({ value: ability.key, label: ability.name }))}
+                    onChange={(value) => {
+                      setGuidedRoll((current) => ({ ...current, ability: value }));
                       setGuidedRollResult(null);
                     }}
-                    className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
-                  >
-                    {ATTRS.map((ability) => <option key={ability.key} value={ability.key}>{ability.name}</option>)}
-                  </select>
+                  />
                 </label>
               )}
               <div className="flex items-end gap-xs">
@@ -1830,18 +1877,19 @@ export default function SheetPage() {
               </div>
               <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                 Ventaja o desventaja
-                <select
+                <GuidedDropdown
                   value={guidedRoll.mode}
-                  onChange={(event) => {
-                    setGuidedRoll((current) => ({ ...current, mode: event.target.value }));
+                  ariaLabel="Ventaja o desventaja"
+                  options={[
+                    { value: 'normal', label: 'Tirada normal' },
+                    { value: 'adv', label: 'Ventaja · dado más alto' },
+                    { value: 'dis', label: 'Desventaja · dado más bajo' },
+                  ]}
+                  onChange={(value) => {
+                    setGuidedRoll((current) => ({ ...current, mode: value }));
                     setGuidedRollResult(null);
                   }}
-                  className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
-                >
-                  <option value="normal">Tirada normal</option>
-                  <option value="adv">Ventaja: usa el dado más alto</option>
-                  <option value="dis">Desventaja: usa el dado más bajo</option>
-                </select>
+                />
               </label>
               <button type="submit" className="min-h-11 rounded bg-accent-gold px-md font-semibold text-on-accent-gold sm:col-span-2">
                 Tirar y comparar con la CD

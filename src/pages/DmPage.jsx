@@ -13,6 +13,7 @@ import { countPlayerPollVotes, normalizePlayerPoll, revealPendingClue } from '..
 import { buildSessionArchiveDraft } from '../utils/sessionWrapUp';
 import { buildSessionContinuityNotices } from '../utils/sessionContinuity';
 import { appendCampaignActivity, assignLootOffer } from '../utils/campaignInteractions';
+import { clearTableCall as removeTableCall, normalizeTableCalls, tableCallLabel } from '../utils/tableCalls';
 import { buildCampaignModuleLoadPatch, buildChapterSessionPrepPatch } from '../utils/campaignModuleLoad';
 import { splitDmTopics } from '../utils/dmTopicState';
 import { readImageFile } from '../utils/imageFile';
@@ -457,6 +458,12 @@ export default function DmPage() {
     (character) => topics.attendance[character.id] !== false,
   );
   const readinessByCharacter = campaignState.sessionReadiness || {};
+  const pendingTableCalls = Object.values(normalizeTableCalls(campaignState.tableCalls))
+    .sort((a, b) => (a.at < b.at ? 1 : -1));
+  const dismissTableCall = (characterId) => updateCampaignState((current) => ({
+    tableCalls: removeTableCall(current.tableCalls, characterId),
+  }));
+  const dismissAllTableCalls = () => updateCampaignState({ tableCalls: {} });
   const readyCharacterCount = sessionParticipants.filter((character) => {
     const readiness = readinessByCharacter[character.id] || {};
     return readiness.sheetReady && readiness.resourcesReady && !readiness.needsHelp;
@@ -1360,6 +1367,52 @@ export default function DmPage() {
             </button>
           ))}
         </nav>
+
+        {pendingTableCalls.length > 0 && (
+          <section
+            aria-live="polite"
+            aria-label="Avisos de la mesa"
+            className="rounded-lg border border-semantic-warning/40 bg-semantic-warning/10 p-md"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-sm">
+              <h2 className="flex items-center gap-xs text-label-lg font-semibold text-semantic-warning">
+                <Icon name="notifications_active" size={18} />
+                Avisos de la mesa · {pendingTableCalls.length}
+              </h2>
+              <button
+                type="button"
+                onClick={dismissAllTableCalls}
+                className="min-h-11 rounded bg-surface-2 px-sm text-label-sm font-semibold text-text-secondary hover:text-text-primary"
+              >
+                Atender todos
+              </button>
+            </div>
+            <ul className="mt-sm flex flex-col gap-xs">
+              {pendingTableCalls.map((call) => (
+                <li
+                  key={call.characterId}
+                  className="flex flex-wrap items-center justify-between gap-sm rounded bg-surface-1 px-sm py-xs"
+                >
+                  <span className="text-body-sm text-text-primary">
+                    <strong>{call.name}</strong> · {tableCallLabel(call.kind)}
+                    {call.at && Number.isFinite(Date.parse(call.at)) && (
+                      <span className="ml-xs text-label-sm text-text-muted">
+                        {new Date(call.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => dismissTableCall(call.characterId)}
+                    className="min-h-11 rounded bg-surface-2 px-sm text-label-sm font-semibold text-accent-gold"
+                  >
+                    Atendido
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {dmArea === 'mesa' && (
           <section

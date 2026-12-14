@@ -1,0 +1,52 @@
+{
+ "url": "http://127.0.0.1:5300/.probe.html",
+ "views": {
+  "desktop": {
+   "width": 1440,
+   "height": 900,
+   "navH": 0,
+   "scrollHeight": 915,
+   "screens": 1.02,
+   "sections": [
+    {
+     "n": 1,
+     "tag": "section",
+     "id": "",
+     "cls": "stage",
+     "top": 97,
+     "h": 747,
+     "hScreens": 0.83,
+     "offGrid": 747,
+     "tiles": [
+      {
+       "file": "desktop-sec-01-a.jpg",
+       "scrollY": 15,
+       "cutTop": 82,
+       "height": 747
+      }
+     ]
+    },
+    {
+     "n": 2,
+     "tag": "aside",
+     "id": "",
+     "cls": "rail-wrap",
+     "top": 97,
+     "h": 747,
+     "hScreens": 0.83,
+     "offGrid": 747,
+     "tiles": [
+      {
+       "file": "desktop-sec-02-a.jpg",
+       "scrollY": 15,
+       "cutTop": 82,
+       "height": 747
+      }
+     ]
+    }
+   ],
+   "consoleErrors": []
+  }
+ },
+ "at": "2026-12-13T18:26:44.528Z"
+}

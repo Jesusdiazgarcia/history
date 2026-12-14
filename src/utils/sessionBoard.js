@@ -30,6 +30,23 @@ export function createLiveTableSnapshot({
   entries.forEach((entry) => {
     if (entry.kind !== 'hero') enemyLabels.set(entry.id, `Enemigo ${++enemyCount}`);
   });
+  // El golpe se guarda con el id del atacante. Los enemigos se muestran con
+  // su etiqueta pública para no revelar el nombre real.
+  const lastHitFor = (entry) => {
+    if (entry.kind !== 'hero' || !entry.lastHit) return null;
+    const amount = Number(entry.lastHit.amount);
+    if (!Number.isFinite(amount) || amount <= 0) return null;
+    const byId = typeof entry.lastHit.byId === 'string' ? entry.lastHit.byId : null;
+    const attacker = byId ? entries.find((candidate) => candidate.id === byId) : null;
+    const by = attacker
+      ? attacker.kind === 'hero' ? nameOf(attacker) : enemyLabels.get(attacker.id) || 'un enemigo'
+      : 'la mesa';
+    return {
+      amount,
+      by,
+      round: Math.max(1, Number(entry.lastHit.round) || 1),
+    };
+  };
   const publicEntry = (entry) => ({
     id: entry.id,
     kind: entry.kind === 'hero' ? 'hero' : 'enemy',
@@ -49,6 +66,7 @@ export function createLiveTableSnapshot({
         }))
       : [],
     healthStatus: getEnemyHealthStatus(entry, showHealth),
+    lastHit: lastHitFor(entry),
   });
   const combatants = entries.map(publicEntry);
   const turns = activeIndex < 0

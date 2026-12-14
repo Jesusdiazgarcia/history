@@ -499,6 +499,11 @@ export default function GrimorioPage() {
 
           <div className="flex flex-wrap items-center gap-md">
             <BeginnerModeToggle />
+            {beginnerMode && (
+              <BeginnerTip compact title="Usar el grimorio">
+                Elige conjuros por el efecto que buscas. Abre «Ver y lanzar» para revisar alcance, concentración y el coste antes de confirmar.
+              </BeginnerTip>
+            )}
             <div className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm">
               <span className="text-label-sm text-text-secondary uppercase">CD Salvación</span>
               <RuleHint term="CD" label="?" />
@@ -531,12 +536,6 @@ export default function GrimorioPage() {
       </header>
 
       <main className="relative z-10 max-w-[1440px] mx-auto px-lg py-lg pb-24 flex flex-col gap-lg page-enter">
-        {beginnerMode && (
-          <BeginnerTip title="Elige un conjuro por lo que quieres lograr">
-            Revisa el alcance, el tiempo y si requiere concentración. Al lanzarlo, tendrás una última
-            confirmación antes de gastar un espacio.
-          </BeginnerTip>
-        )}
         <section className="grid grid-cols-1 md:grid-cols-3 gap-md">
           {slotSummary.length > 0 && (
             <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-sm">

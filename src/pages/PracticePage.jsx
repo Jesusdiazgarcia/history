@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import Icon from '../components/Icon';
 import { useGame } from '../context/GameContext';
+import { MINI_TUTORIALS } from '../data/miniTutorials';
 
 const STEPS = [
   {
@@ -178,6 +179,61 @@ export default function PracticePage() {
             </div>
           </section>
         )}
+
+        <section
+          aria-labelledby="mini-tutorials-title"
+          className="rounded-xl border border-outline/35 bg-surface-1 p-md sm:p-lg"
+        >
+          <h2 id="mini-tutorials-title" className="epic-heading text-title-md text-accent-gold">
+            Minitutoriales
+          </h2>
+          <p className="mt-sm text-body-sm leading-relaxed text-text-secondary">
+            Reglas cortas, resumidas de los manuales. Toca una para abrirla.
+          </p>
+          <div className="mt-md flex flex-col gap-sm">
+            {MINI_TUTORIALS.map((tutorial) => (
+              <details
+                key={tutorial.id}
+                className="group overflow-hidden rounded-lg border border-outline/30 bg-surface-2 transition-colors open:border-accent-gold/40"
+              >
+                <summary className="flex min-h-12 cursor-pointer list-none items-center gap-sm px-md py-sm transition-colors hover:bg-surface-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent-gold">
+                  <span className="flex min-w-0 flex-1 items-start gap-sm">
+                    <Icon
+                      name={tutorial.icon}
+                      size={20}
+                      className="mt-0.5 shrink-0 text-accent-gold"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-body-sm font-semibold leading-snug text-text-primary">
+                        {tutorial.title}
+                      </span>
+                      <span className="mt-0.5 block text-label-sm font-normal leading-snug text-text-secondary">
+                        {tutorial.summary}
+                      </span>
+                    </span>
+                  </span>
+                  <Icon
+                    name="expand_more"
+                    size={20}
+                    className="shrink-0 text-text-muted transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <div className="border-t border-outline/20 px-md py-sm">
+                  <ol className="flex list-decimal flex-col gap-xs pl-md text-body-sm leading-relaxed text-text-primary marker:font-semibold marker:text-accent-gold">
+                    {tutorial.steps.map((step) => (
+                      <li key={step} className="pl-xs">
+                        {step}
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="mt-sm border-t border-outline/20 pt-xs text-label-sm font-normal text-text-muted">
+                    {tutorial.source}
+                  </p>
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
       </main>
     </div>
   );

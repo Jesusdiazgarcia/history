@@ -452,20 +452,71 @@ export function GameProvider({ children }) {
     setSyncStatus('error');
     if (lastCloudError.current === message) return;
     lastCloudError.current = message;
-    toastRef.current?.(message, 'danger');
+    setSyncNotice(message);
   }, []);
 
   const reportSyncConflict = useCallback((paths) => {
-    const fields = paths.slice(0, 3).join(', ');
-    const message = fields
-      ? `Hay cambios simultáneos en ${fields}. No se sobrescribió la versión remota; tus cambios siguen guardados en este dispositivo.`
-      : 'La campaña cambió simultáneamente en otro dispositivo. No se sobrescribió la versión remota; tus cambios siguen guardados aquí.';
+    const affectedArea = paths.some((path) => path.includes('preparedSpells'))
+      ? 'los conjuros preparados'
+      : paths.some((path) => path.includes('characters'))
+        ? 'las fichas de personaje'
+        : 'la campaña';
+    const message = `Se detectaron cambios simultáneos en ${affectedArea}. Tu copia quedó guardada en este dispositivo para evitar sobrescribir la versión remota.`;
     setSyncNotice(message);
     setSyncStatus('error');
     if (lastCloudError.current === message) return;
     lastCloudError.current = message;
-    toastRef.current?.(message, 'danger');
   }, []);
+
+  const keepLocalConflictVersion = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase || !activeCampaign?.isRemote || !navigator.onLine) return;
+    const pendingKey = pendingCampaignStateKeyFor(activeCampaignId);
+    const pending = readPendingState(pendingKey);
+    if (!pending) return;
+
+    const { data: remote, error } = await supabase
+      .from('campaigns')
+      .select('characters, state, updated_at')
+      .eq('id', activeCampaignId)
+      .maybeSingle();
+    if (error || !remote) {
+      reportCloudError(error || new Error('No se encontró la campaña para sincronizar.'));
+      return;
+    }
+
+    const baseSnapshot = {
+      characters: Array.isArray(remote.characters)
+        ? remote.characters.map(toMetricCharacter)
+        : [],
+      state: stripPrivateCampaignData(remote.state || {}),
+    };
+    try {
+      localStorage.setItem(pendingKey, JSON.stringify({
+        ...pending,
+        baseUpdatedAt: remote.updated_at,
+        baseSnapshot,
+      }));
+    } catch (storageError) {
+      reportCloudError(storageError);
+      return;
+    }
+    setSyncNotice('');
+    setSyncStatus('syncing');
+    setSyncRetryCount((count) => count + 1);
+  }, [activeCampaign?.isRemote, activeCampaignId, reportCloudError]);
+
+  const useRemoteConflictVersion = useCallback(() => {
+    if (!activeCampaign?.isRemote) return;
+    const pendingCampaign = readPendingState(pendingCampaignStateKeyFor(activeCampaignId));
+    const pendingPrivate = readPendingState(pendingPrivateStateKeyFor(activeCampaignId));
+    if (pendingCampaign) clearPendingState(pendingCampaignStateKeyFor(activeCampaignId), pendingCampaign.version);
+    if (pendingPrivate) clearPendingState(pendingPrivateStateKeyFor(activeCampaignId), pendingPrivate.version);
+    skipRemotePush.current = true;
+    skipRemotePrivatePush.current = true;
+    setSyncNotice('');
+    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+    setSyncRetryCount((count) => count + 1);
+  }, [activeCampaign?.isRemote, activeCampaignId]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return undefined;
@@ -1563,6 +1614,8 @@ export function GameProvider({ children }) {
     syncStatus,
     syncNotice,
     retrySync,
+    keepLocalConflictVersion,
+    useRemoteConflictVersion,
     lastSyncedAt,
     isCampaignLoading: Boolean(
       activeCampaign?.isRemote &&

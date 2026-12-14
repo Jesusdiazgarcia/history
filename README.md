@@ -1,64 +1,135 @@
 # Crónicas de Obsidiana
 
-Aplicación mobile-first para gestionar personajes y dirigir una campaña de D&D. Puede usarse en modo local o sincronizar una mesa entre teléfonos mediante Supabase.
+Aplicación para jugar D&D con el grupo. Sirve para crear héroes, dirigir la campaña y llevar el combate en la mesa.
 
-## Desarrollo local
+Funciona en el teléfono y en la computadora. Puede usarse sola, guardando todo en ese navegador, o compartir una campaña entre varios teléfonos con Supabase.
+
+## Empezar
 
 1. Instala las dependencias con `npm install`.
-2. Copia `.env.example` como `.env` y completa `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` desde la configuración de API de tu proyecto Supabase. La clave publicable (o la antigua clave `anon`) puede estar en el cliente; nunca uses `service_role`.
+2. Copia `.env.example` como `.env` y completa `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`. Usa la clave publicable (o la antigua `anon`), nunca la `service_role`.
 3. En Supabase Auth, activa **Allow anonymous sign-ins**.
 4. Ejecuta `supabase_schema.sql` en el SQL Editor de Supabase.
-5. Ejecuta `supabase_improvements.sql` después del esquema base para activar copias, actividad e invitaciones renovables.
-6. Inicia la aplicación con `npm run dev`.
+5. Ejecuta `supabase_improvements.sql` después del esquema base.
+6. Arranca con `npm run dev`.
 
-Si no configuras Supabase, las campañas se guardan solo en ese navegador.
+Si no configuras Supabase, la campaña queda guardada solo en ese navegador.
 
-La aplicación se puede instalar desde el navegador compatible y conserva la interfaz sin conexión. Los cambios de campañas remotas se guardan localmente y se vuelven a enviar al recuperar internet. `supabase_improvements.sql` mantiene hasta 168 copias por campaña, como máximo una por hora; el DM puede restaurarlas desde **Historial de campaña**. Los enlaces nuevos vencen en 30 días y pueden renovarse desde el selector de campaña.
+## Qué se puede hacer
 
-## Herramientas para jugadores y DM
+### Grupo (pantalla de inicio)
 
-- La ficha ofrece un panel de turno rápido, objetivos del personaje y un bloc privado guardado solo en el dispositivo.
-- El historial local de tiradas recoge las tiradas de la ficha durante la campaña; no se sincroniza con Supabase.
-- Las pantallas de grupo, mesa del jugador y DM explican qué hacer cuando aún no hay personajes, notas, botín o campañas compartidas; los datos remotos muestran un estado de carga mientras llegan.
-- Los errores al importar fichas, unirse a una campaña o crearla aparecen junto al flujo correspondiente; el texto ingresado se conserva para corregirlo o reintentar.
-- El DM puede previsualizar la mesa pública, revelar pistas privadas una por una y preparar un cierre de sesión con asistencia, diario y botín para revisarlo antes de archivarlo.
-- Las plantillas de encuentro reutilizan los enemigos guardados y también recuerdan el entorno elegido.
-- Desde el móvil, el DM puede asignar y publicar misiones, compartir tarjetas de PNJ sin revelar sus notas privadas, ofrecer botín, registrar decisiones y publicar consecuencias del mundo.
-- En la mesa, cada jugador puede reportar avances de misión e interés por objetos, consultar resúmenes anteriores y confirmar si su ficha está lista o necesita ayuda.
-- La ficha incluye un modo de lectura que despeja la vista para consultar la pestaña activa; el turno rápido permite consumir objetos marcados como consumibles y deshacer el último uso.
-- Cada campaña puede usar tema Obsidiana, Pergamino o Bosque; el jugador también puede elegir sus habilidades favoritas para el panel de tiradas rápidas. Las preferencias de tema y atajos se guardan en el dispositivo.
-- La ficha reúne condiciones, concentración y agotamiento en el panel de turno rápido. Los controles responden al tacto y respetan la preferencia del sistema para reducir movimiento.
-- El combate comparte efectos de héroes solo si el DM activa **Compartir efectos de héroes**; nunca publica los efectos de enemigos.
-- El modo principiante orienta sobre posibles habilidades según la acción descrita, sin reemplazar el criterio del DM. El control de accesibilidad permite ampliar texto y aumentar el contraste en toda la aplicación.
-- Estas funciones se guardan en los campos JSON de campaña ya existentes; no requieren columnas SQL nuevas.
-- Las tiradas muestran el dado, el bonificador aplicado y el total; el temporizador del DM admite duraciones predefinidas o personalizadas.
-- Las preparaciones de sesión guardan escenas, PNJ, pistas y encuentros con una lista reutilizable; el tablero privado del DM también permite anotar vínculos entre PNJ y facciones.
-- El constructor de encuentros estima dificultad con los personajes presentes y guarda el resultado en la biblioteca de combate. La sección de continuidad destaca misiones activas, pistas pendientes y notas sin resolver.
-- El DM puede ensayar escenas y encuentros en un espacio temporal aislado: las pistas, turnos y puntos de golpe de prueba se descartan al cerrar y no alteran la campaña.
-- La biblioteca del DM incluye cinco campañas originales recomendadas por nivel, con premisa desarrollada, texto de apertura y tres capítulos con decisiones y desenlaces. Al cargarlas, la guía completa queda guardada en las notas privadas junto con sus misiones, PNJ y lugares; no requiere cambios SQL.
-- Antes de cargar una campaña, el DM puede revisar las listas y elegir entre añadir sin duplicados o reemplazarlas. Cada capítulo puede completar los campos vacíos de preparación sin tocar notas existentes; **Iniciar sesión** captura asistencia y escena, y enlaza seguimiento, temporizador, iniciativa y cierre.
-- **Respaldo Campaña** exporta el estado compartido y privado completo como JSON. Importar un respaldo pide confirmación y reemplaza los datos de la campaña activa; los respaldos anteriores siguen siendo compatibles.
-- La búsqueda global se abre desde el botón flotante o con `Ctrl+K`; el contenido privado solo se incorpora a los resultados dentro de la página del DM.
-- En las pantallas de jugador, la navegación inferior móvil da acceso a Mesa, Ficha, Grimorio y Combate. El inventario se mantiene compacto y sus controles aparecen al expandir cada objeto.
-- Los jugadores pueden activar avisos de turno y vibración opcional; las preferencias se guardan por campaña. Los cambios de voto, avance e interés por botín permiten deshacer durante unos segundos.
-- El DM abre el **Centro de mando** en modo simple o avanzado. En avanzado puede ordenar escenas con notas privadas y publicar solo su título y descripción al proyector.
-- La vista de proyector muestra únicamente la escena y los datos públicos del tablero; el estado de sincronización y la actividad reciente permiten revisar qué jugador hizo cada cambio.
+- Crear una ficha nueva desde cero.
+- Importar fichas y exportarlas.
+- Marcar personajes como favoritos y ordenarlos por clase, nivel o nombre.
+- Filtrar la lista y buscar personajes.
+- Cambiar la portada de la campaña (solo el DM propietario).
+- Crear una campaña, unirse a una con un código y compartir el enlace de invitación.
+- Elegir el tema de la campaña: Obsidiana, Pergamino o Bosque.
+- Ver el diario de campaña y el historial de versiones guardadas.
+- Exportar un respaldo completo de la campaña e importarlo en otro dispositivo.
+- Abrir la búsqueda global con `Ctrl+K`.
 
-## Sincronizar una party
+### Forja (crear personaje)
 
-- El DM crea una campaña compartida y copia el código de invitación para enviarlo a los jugadores.
-- Cada jugador abre la aplicación en su teléfono y elige **Unirse a campaña** para introducir el código.
-- La aplicación crea una identidad anónima en cada dispositivo: no pide email ni contraseña.
-- Los datos publicados para jugadores se sincronizan en `campaigns`. Las notas, tramas, herramientas y secretos del DM se guardan por separado en `campaign_private_state`, cuya política permite leerlos y modificarlos solo a la identidad propietaria.
-- El indicador diferencia guardado local, cambios pendientes, sincronización y errores; al guardar muestra la hora de la última sincronización. Si falla mientras hay conexión, permite reintentar.
-- Si no hay conexión, los cambios quedan guardados en el dispositivo y se reintentan al volver internet. Si la campaña también cambió en otro dispositivo, se conserva la versión local, se avisa y se prioriza al sincronizar.
+- Seguir una creación guiada paso por paso: raza, clase, trasfondo, atributos, habilidades y equipo.
+- Ver un consejo corto en cada paso.
+- Cambiar de paso sin perder lo escrito.
 
-Una identidad anónima vive en el almacenamiento local del navegador. Si se borran sus datos o se cambia de dispositivo, ese dispositivo obtiene otra identidad y debe volver a unirse con la invitación. El DM debe conservar el navegador original y exportar periódicamente un respaldo completo: sin una cuenta recuperable, perder la identidad propietaria también impide volver a abrir sus notas privadas.
+### Hoja de personaje
 
-El esquema nuevo cierra el acceso público que usaba el sistema anterior. Si ya hay campañas remotas creadas con el esquema antiguo, expórtalas antes de migrar; los registros antiguos sin miembros no se asignan automáticamente a una identidad y quedarán inaccesibles desde la app hasta una recuperación manual.
+- Ver y editar puntos de golpe, clase de armadura, atributos, salvaciones y habilidades.
+- Administrar ataques, conjuros, inventario y monedas.
+- Llevar condiciones, concentración y agotamiento en el panel de turno rápido.
+- Anotar objetivos del personaje y un bloc privado que solo queda en el dispositivo.
+- Tirar dados desde la ficha y consultar el historial local de tiradas.
+- Usar descanso corto y descanso largo.
+- Cambiar a modo lectura para despejar la vista.
+- Elegir habilidades favoritas para las tiradas rápidas.
+- Confirmar si la ficha está lista para la sesión o si necesita ayuda.
+
+### Grimorio
+
+- Consultar conjuros por nivel y por clase.
+- Preparar conjuros y gastar ranuras.
+- Buscar un conjuro por lo que quieres lograr.
+
+### Combate
+
+- Armar un encuentro y tirar iniciativa.
+- Llevar el orden de turnos con la tarjeta del turno actual y el carrusel de próximos.
+- Anotar acción, acción adicional, movimiento y reacción de cada combatiente.
+- Aplicar daño y curación, con crítico, y ver el resultado en el registro.
+- Agregar estados y controlar la concentración con su salvación.
+- Resolver salvaciones contra muerte cuando un héroe llega a 0 PG.
+- Ver la ceremonia del caído: tarjeta apagada, nombre tachado, sello "Cayó" y franja de caídos. Los PNJ caídos salen del orden de turnos.
+- Anotar el último golpe de cada héroe: cuánto, quién y en qué ronda.
+- Buscar enemigos en el bestiario SRD, agregar PNJ propios y duplicarlos.
+- Guardar y reutilizar plantillas de encuentro.
+- Pedir una tirada a toda la party.
+- Compartir la mesa para que los jugadores vean turno, ronda y efectos de héroes.
+- Cambiar a la vista de jugadores.
+- Deshacer cambios y reiniciar el encuentro.
+
+### Mesa del DM
+
+- Trabajar en tres áreas: Resumen, Preparar y En mesa.
+- Ver alertas de continuidad: misiones activas, pistas pendientes y notas sin resolver.
+- Preparar la sesión: escenas, PNJ, pistas y encuentros.
+- Cargar campañas de ejemplo ya escritas, por nivel, con capítulos y desenlaces.
+- Publicar escenas al grupo y al proyector.
+- Anotar vínculos entre PNJ y facciones en un tablero privado.
+- Publicar votaciones, asignar misiones y ofrecer botín.
+- Registrar decisiones y consecuencias del mundo.
+- Ver quién está listo para jugar, quién pidió ayuda y quién falló la preparación.
+- Usar un temporizador de turno con duraciones predefinidas o propias.
+- Recibir **avisos de la mesa**: un jugador toca "Listo", "Pregunta" o "Ayuda" y aparece aquí con la hora.
+- Ensayar escenas y encuentros sin tocar la campaña.
+- Cerrar la sesión con asistencia, diario y botín, y archivarla.
+- Restaurar copias anteriores desde el historial de campaña.
+
+### Mesa del jugador
+
+- Elegir con qué personaje participas.
+- Ver el combate en curso: ronda, turno actual, siguientes turnos y todos los combatientes.
+- Marcar a un enemigo como objetivo; el DM ve a quién elegiste.
+- Enviar avisos al DM con un toque: **Listo**, **Pregunta** o **Ayuda**. Tocar de nuevo retira el aviso.
+- Ver **"Lo que me pasó a mí"**: una fila por héroe con sus PG, sus condiciones, su último golpe y qué le toca hacer, sea o no su turno.
+- Activar avisos de turno y vibración.
+- Votar en la decisión del grupo.
+- Reportar avance de misiones y marcar interés en el botín.
+- Leer el diario, las notas compartidas, el botín y las pistas conocidas.
+- Abrir el modo proyector, que muestra solo la escena y los datos públicos.
+
+### Aprender
+
+- Practicar las tres tiradas básicas: prueba, ataque y daño. Nada de lo que hagas ahí cambia la campaña.
+- Leer nueve minitutoriales cortos sacados de los manuales: turno, acciones, ataques, 0 PG, concentración, descansos, dificultad, presupuesto de encuentro y bloque de estadísticas.
+
+### En toda la app
+
+- Instalar la app en el navegador y usarla sin conexión. Los cambios se guardan y se reenvían al volver internet.
+- Aumentar el texto y el contraste desde las opciones de accesibilidad.
+- Respetar la preferencia del sistema de reducir movimiento.
+- Navegar desde el teléfono con la barra inferior: Mesa, Ficha, Grimorio y Combate.
+
+## Campaña compartida
+
+- El DM crea la campaña y comparte el código de invitación.
+- Cada jugador elige **Unirse a campaña** y pega el código. No hace falta email ni contraseña: cada dispositivo crea una identidad anónima.
+- Lo público se sincroniza en `campaigns`. Las notas, tramas y secretos del DM se guardan aparte, en `campaign_private_state`.
+- El indicador muestra si está guardado, pendiente de envío, sincronizando o con error. Si hay conflicto, se conserva la versión local y se avisa.
+- Los enlaces nuevos vencen en 30 días y se pueden renovar desde el selector de campaña.
+
+Una identidad anónima vive en el navegador. Si se borran los datos o se cambia de dispositivo, hay que volver a unirse con la invitación. Exporta un respaldo completo de vez en cuando.
 
 ## Comprobaciones
 
 - `npm run lint`
 - `npm test`
 - `npm run build`
+
+## Otros archivos del proyecto
+
+- `prototype/`: maquetas y capturas, aparte de la app. No se usan en producción.
+- `supabase_schema.sql` y `supabase_improvements.sql`: base de datos.

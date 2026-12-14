@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
+import AppSelect from '../components/AppSelect';
 import PlayerMobileNav from '../components/PlayerMobileNav';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
@@ -55,6 +56,40 @@ import {
   resetTurnActions,
 } from './combat/combatData';
 import './CombatPage.css';
+
+function CombatDropdown({ value, options, onChange, ariaLabel }) {
+  const selected = options.find((option) => String(option.value) === String(value)) || options[0];
+  return (
+    <details className="group relative">
+      <summary
+        aria-label={ariaLabel}
+        className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm rounded border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary hover:border-accent-gold/50 [&::-webkit-details-marker]:hidden"
+      >
+        <span className="truncate">{selected?.label}</span>
+        <Icon name="expand_more" size={18} className="shrink-0 text-accent-gold transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="absolute z-40 mt-xs max-h-72 w-full overflow-y-auto rounded-lg border border-outline/60 bg-surface-1 p-xxs shadow-xl">
+        {options.map((option) => {
+          const isSelected = String(option.value) === String(value);
+          return (
+            <button
+              key={option.value}
+              type="button"
+              onClick={(event) => {
+                onChange(option.value);
+                event.currentTarget.closest('details')?.removeAttribute('open');
+              }}
+              className={`flex min-h-10 w-full items-center justify-between gap-sm rounded px-sm text-left text-body-sm transition-colors ${isSelected ? 'bg-accent-gold/15 text-accent-gold' : 'text-text-primary hover:bg-surface-2'}`}
+            >
+              <span>{option.label}</span>
+              {isSelected && <Icon name="check" size={16} className="shrink-0" />}
+            </button>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
 
 export default function CombatPage() {
   const navigate = useNavigate();
@@ -346,6 +381,17 @@ export default function CombatPage() {
   );
   const activeIndex = turnOrder.findIndex((entry) => entry.id === encounter.activeId);
   const activeEntry = activeIndex >= 0 ? turnOrder[activeIndex] : null;
+  // Un combatiente sale del orden cuando cae: los PNJ a 0 PG y los héroes muertos.
+  // Un héroe a 0 PG sigue en iniciativa: tira salvación contra muerte.
+  const isOutOfTurn = (entry) => {
+    if (!entry) return false;
+    if (entry.kind === 'hero') {
+      const hero = heroById[entry.charId];
+      return Boolean(hero?.dead);
+    }
+    return (entry.hp ?? 0) <= 0;
+  };
+  const fallenEntries = sorted.filter(isOutOfTurn);
 
   const liveTableSnapshot = useMemo(() => createLiveTableSnapshot({
     entries: sorted,
@@ -834,7 +880,7 @@ export default function CombatPage() {
       const tag = critical ? ' ¡CRÍTICO!' : d20 === 1 ? ' ¡PIFIA!' : '';
 
       recordUndo('ataque de enemigo');
-      if (hit && dmgRes) changeHp(targetEntry, -dmgRes.total, false, critical);
+      if (hit && dmgRes) changeHp(targetEntry, -dmgRes.total, false, critical, attackerEntry?.id || null);
       toast(
         `${attackerName} (${atkName}) → ${targetHero.name}: ${total} vs CA ${targetArmorClass}, ${hit ? 'impacto' : 'fallo'}${tag}${dmgText}`,
         hit ? 'danger' : 'gold',
@@ -1125,7 +1171,7 @@ export default function CombatPage() {
       log: [`R${prev.round} · ${text}`, ...(prev.log || [])].slice(0, 35),
     }));
 
-  const changeHp = (entry, amount, shouldRecord = true, critical = false) => {
+  const changeHp = (entry, amount, shouldRecord = true, critical = false, sourceId = null) => {
     if (entry.kind === 'hero') {
       const hero = heroById[entry.charId];
       if (!hero) return;
@@ -1144,6 +1190,27 @@ export default function CombatPage() {
             ),
           }));
         updateCharacter(hero.id, () => damageResult.character);
+        // El golpe queda anotado en la entrada del héroe para mostrarlo en la mesa.
+        const attackerEntry = sourceId
+          ? encounter.entries.find((item) => item.id === sourceId)
+          : activeEntry && activeEntry.id !== entry.id ? activeEntry : null;
+        const targetEntryId = entry.id || encounter.entries.find(
+          (item) => item.kind === 'hero' && item.charId === entry.charId,
+        )?.id;
+        if (targetEntryId) {
+          const lastHit = {
+            amount: dmg,
+            byId: attackerEntry?.id || null,
+            byName: attackerEntry ? nameOf(attackerEntry) : '',
+            round: encounter.round,
+          };
+          setEncounter((prev) => ({
+            ...prev,
+            entries: prev.entries.map((item) => (
+              item.id === targetEntryId ? { ...item, lastHit } : item
+            )),
+          }));
+        }
         addCombatLog(`${hero.name} recibió ${dmg} de daño (${damageResult.current}/${effectiveMaxHp(hero)} PG)`);
         if (damageResult.dead) {
           clearEncounterConcentration();
@@ -1639,7 +1706,7 @@ export default function CombatPage() {
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
-        <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
+        <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-col gap-md 2xl:flex-row 2xl:items-center 2xl:justify-between">
           <button onClick={() => { if (!playerView) navigate('/'); }} aria-disabled={playerView} className="flex min-h-11 items-center gap-md text-left min-w-0 disabled:cursor-default">
             <div className="h-11 w-11 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
               <Icon name="swords" size={22} />
@@ -1654,79 +1721,56 @@ export default function CombatPage() {
             </div>
           </button>
 
-          <div className="flex flex-wrap items-center gap-sm">
-            {!playerView && <button
-              type="button"
-              onClick={() => setFocusMode((v) => !v)}
-              className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-xs px-md py-sm rounded border text-label-lg transition-colors ${
-                focusMode
-                  ? 'bg-accent-gold/20 border-accent-gold text-accent-gold'
-                  : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <Icon name="fullscreen" size={16} />
-              <span className="hidden sm:inline">{focusMode ? 'Salir Enfoque' : 'Enfoque'}</span>
-            </button>}
-            {!playerView && <button
-              type="button"
-              onClick={togglePlayerView}
-              className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-xs px-md py-sm rounded border text-label-lg transition-colors ${
-                playerView
-                  ? 'bg-semantic-magic/20 border-semantic-magic text-semantic-magic'
-                  : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
-              }`}
-            >
-              <Icon name={playerView ? 'visibility_off' : 'visibility'} size={16} />
-              <span className="hidden sm:inline">{playerView ? 'Vista Jugadores' : 'Vista DM'}</span>
-            </button>}
-            {!playerView && <button
-              type="button"
-              onClick={toggleLiveTableSharing}
-              aria-pressed={sharingForActiveCampaign}
-              className={`inline-flex min-h-11 items-center gap-xs rounded border px-md text-label-sm font-semibold ${
-                sharingForActiveCampaign
-                  ? 'border-semantic-hp/50 bg-semantic-hp/10 text-semantic-hp'
-                  : 'border-subtle bg-surface-2 text-text-secondary'
-              }`}
-            >
-              <Icon name="cast" size={16} />
-              <span>{sharingForActiveCampaign ? 'Mesa compartida' : 'Compartir mesa'}</span>
-            </button>}
-            <button
-              type="button"
-              onClick={() => {
-                setRulesQuery('');
-                setRulesOpen(true);
-              }}
-              aria-label="Compendio de reglas 5e"
-              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold"
-            >
-              <Icon name="menu_book" size={18} />
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/mesa')}
-              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border-subtle px-sm text-label-sm text-text-secondary hover:text-accent-gold"
-            >
-              <Icon name="groups" size={16} />
-              <span className="hidden sm:inline">Mesa compartida</span>
-            </button>
+          <div className="flex w-full flex-wrap items-center gap-xs 2xl:w-auto 2xl:justify-end">
+            <details className="group relative">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-xs rounded border border-subtle bg-surface-2 px-md text-label-sm font-semibold text-text-secondary hover:text-text-primary [&::-webkit-details-marker]:hidden">
+                <Icon name="tune" size={16} />
+                <span>Herramientas de mesa</span>
+                <Icon name="expand_more" size={16} />
+              </summary>
+              <div className="absolute right-0 top-full z-40 mt-xs grid w-64 gap-xxs rounded-lg border border-outline/50 bg-surface-1 p-xs shadow-xl">
+                {!playerView && <>
+                  <button type="button" onClick={() => setFocusMode((v) => !v)} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-secondary hover:bg-surface-2 hover:text-text-primary">
+                    <Icon name="fullscreen" size={16} />
+                    <span>{focusMode ? 'Salir del modo enfoque' : 'Activar modo enfoque'}</span>
+                  </button>
+                  <button type="button" onClick={togglePlayerView} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-secondary hover:bg-surface-2 hover:text-text-primary">
+                    <Icon name="visibility" size={16} />
+                    <span>Vista para jugadores</span>
+                  </button>
+                  <button type="button" onClick={toggleLiveTableSharing} aria-pressed={sharingForActiveCampaign} className={`flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-2 ${sharingForActiveCampaign ? 'text-semantic-hp' : 'text-text-secondary hover:text-text-primary'}`}>
+                    <Icon name="cast" size={16} />
+                    <span>{sharingForActiveCampaign ? 'Dejar de compartir combate' : 'Compartir combate'}</span>
+                  </button>
+                  <div className="mx-sm border-t border-outline/30" />
+                </>}
+                <button type="button" onClick={() => { setRulesQuery(''); setRulesOpen(true); }} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-secondary hover:bg-surface-2 hover:text-accent-gold">
+                  <Icon name="menu_book" size={16} />
+                  <span>Compendio de reglas 5e</span>
+                </button>
+                <button type="button" onClick={() => navigate('/mesa')} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-secondary hover:bg-surface-2 hover:text-accent-gold">
+                  <Icon name="groups" size={16} />
+                  <span>Abrir mesa compartida</span>
+                </button>
+              </div>
+            </details>
             {!playerView && <button
               type="button"
               onClick={undoLastAction}
               disabled={!undoCount}
               aria-label={`Deshacer última acción${undoCount ? ` (${undoCount} disponibles)` : ''}`}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold disabled:opacity-40 text-label-lg"
+              title="Deshacer última acción"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold disabled:opacity-40"
             >
               <Icon name="undo" size={16} />
-              <span className="hidden sm:inline">Deshacer{undoCount ? ` · ${undoCount}` : ''}</span>
             </button>}
             {!playerView && <button
               onClick={resetEncounter}
-              className="inline-flex min-h-11 min-w-11 items-center justify-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
+              title="Reiniciar encuentro"
+              aria-label="Reiniciar encuentro"
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary"
             >
               <Icon name="restart_alt" size={16} />
-              <span className="hidden sm:inline">Reiniciar</span>
             </button>}
             {!playerView && <button
               onClick={rollInitiative}
@@ -1855,15 +1899,6 @@ export default function CombatPage() {
             )}
           </section>
         )}
-        {!playerView && beginnerMode && (
-          <div className="mb-md">
-            <BeginnerTip title="Flujo rápido para dirigir el encuentro">
-              Tira iniciativa para ordenar los turnos, añade PNJ desde el bestiario y usa «Siguiente
-              turno» para avanzar. «Deshacer» revierte una acción reciente; «Reiniciar» prepara el
-              encuentro otra vez.
-            </BeginnerTip>
-          </div>
-        )}
         {playerView && (
           <section className="mb-md rounded-lg border border-accent-gold/40 bg-surface-1 p-md">
             {partyCheck?.request ? (
@@ -1903,7 +1938,14 @@ export default function CombatPage() {
           <section className="mb-md rounded-lg border border-outline/30 bg-surface-1 p-sm sm:p-md" aria-label="Próximos turnos" aria-live="polite">
             <div className="mb-xs flex items-center justify-between gap-sm">
               <h2 className="text-label-lg font-semibold text-accent-gold">Orden de turnos</h2>
-              <span className="text-label-sm text-text-muted">{turnOrder.length} combatientes con turno</span>
+              <div className="flex items-center gap-xs">
+                {!playerView && beginnerMode && (
+                  <BeginnerTip compact title="Cómo dirigir los turnos">
+                    Este orden marca quién actúa. Tira iniciativa para ordenarlo y, tras resolver una acción, usa «Siguiente turno» para continuar.
+                  </BeginnerTip>
+                )}
+                <span className="text-label-sm text-text-muted">{turnOrder.length} combatientes con turno</span>
+              </div>
             </div>
             <div className="turn-carousel" role="group" aria-label="Carrusel de turnos">
               {turnOrder.map((entry, index) => {
@@ -1962,6 +2004,19 @@ export default function CombatPage() {
                 );
               })}
             </div>
+            {!playerView && fallenEntries.length > 0 && (
+              <div className="fallen-strip" role="group" aria-label="Caídos en el combate">
+                <span className="fallen-strip-title">Caídos</span>
+                <ul className="fallen-strip-list">
+                  {fallenEntries.map((entry) => (
+                    <li key={entry.id}>
+                      <span className="fallen-mark" aria-hidden="true">†</span>
+                      <span className="fallen-name">{nameOf(entry)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {!playerView && favoriteChecks.length > 0 && (
               <details className="mt-xs rounded bg-surface-2 border-subtle p-sm lg:hidden">
                 <summary className="min-h-11 flex items-center justify-between gap-xs text-label-sm text-accent-gold font-semibold">
@@ -2239,14 +2294,16 @@ export default function CombatPage() {
                 const current = hero ? effectiveCurrentHp(hero) : entry.hp;
                 const max = hero ? effectiveMaxHp(hero) : entry.maxHp;
                 const pct = max ? Math.max(0, Math.min(100, Math.round((current / max) * 100))) : 0;
+                const isFallen = current === 0;
 
                 return (
                   <article
                     key={entry.id}
                     className={`combatant-card-perspective combat-card bg-surface-1 rounded-lg p-md border transition-colors ${
                       active ? 'border-accent-gold turn-pulse' : 'border-subtle'
-                    }`}
+                    }${isFallen ? ' is-fallen' : ''}`}
                   >
+                    {isFallen && <span className="fallen-stamp" aria-hidden="true">Cayó</span>}
                     {(!playerView || playerDisplaySettings.showConditions) && (
                       <div className="mb-sm flex justify-end">
                         <button
@@ -2316,7 +2373,7 @@ export default function CombatPage() {
                         className="min-w-0 flex-1 text-left"
                       >
                         <span className="flex items-center gap-sm flex-wrap">
-                          <span className="epic-heading text-title-md text-text-primary truncate">
+                          <span className="combatant-name epic-heading text-title-md text-text-primary truncate">
                             {playerView && entry.kind === 'npc' ? 'Enemigo' : nameOf(entry)}
                           </span>
                           <CombatantStatusPill
@@ -2817,7 +2874,7 @@ export default function CombatPage() {
                               <button
                                 type="button"
                                 onClick={() => { if (!playerView) setActive(entry.id); }}
-                                className="epic-heading min-w-0 text-left text-title-md text-text-primary sm:text-title-lg"
+                                className="combatant-name epic-heading min-w-0 text-left text-title-md text-text-primary sm:text-title-lg"
                               >
                                 {cardName}
                               </button>
@@ -2936,30 +2993,40 @@ export default function CombatPage() {
               {activeEntry ? (
                 <div
                   key={`${encounter.round}:${activeEntry.id}`}
-                  className="combat-turn-arrive rounded-lg border border-accent-gold/45 bg-surface-2 p-sm"
+                  className={`combat-turn-arrive relative overflow-hidden rounded-lg border border-accent-gold/45 bg-surface-2 p-sm shadow-[inset_0_1px_0_var(--surface-sheen)] ${
+                    activeHp === 0 ? 'is-fallen' : ''
+                  }`}
                 >
-                  <div className="flex items-center gap-sm">
-                    <CombatantPortrait
-                      entry={activeEntry}
-                      hero={activeHero}
-                      name={nameOf(activeEntry)}
-                      size="lg"
-                    />
+                  <div className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-transparent via-accent-gold/80 to-transparent" />
+                  {activeHp === 0 && (
+                    <span className="fallen-stamp combat-turn-stamp" aria-hidden="true">Cayó</span>
+                  )}
+                  <div className="flex items-center gap-sm pt-xs">
+                    <div className="relative shrink-0 rounded-lg border border-accent-gold/30 bg-surface-1 p-xs shadow-inner">
+                      <CombatantPortrait
+                        entry={activeEntry}
+                        hero={activeHero}
+                        name={nameOf(activeEntry)}
+                        size="lg"
+                      />
+                      <span className="absolute -left-2 -top-2 rounded-full border border-accent-gold/35 bg-surface-1 px-xs py-0.5 text-label-sm font-bold text-accent-gold">#{activeIndex + 1}</span>
+                    </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">
-                        En turno · Iniciativa {activeEntry.init}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-xs">
+                        <span className="rounded-full bg-semantic-hp/15 px-sm py-0.5 text-label-sm font-semibold text-semantic-hp">Actuando</span>
+                        <span className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">Inic. {activeEntry.init}</span>
+                      </div>
                       <h3 className="truncate text-title-md font-semibold text-text-primary">
-                        {nameOf(activeEntry)}
+                        <span className="combatant-name">{nameOf(activeEntry)}</span>
                       </h3>
                       <p className="truncate text-label-sm text-text-secondary">
                         {activeHero?.classLine || 'Monstruo o PNJ'} · CA {activeHero?.ac ?? activeEntry.ac}
                       </p>
                     </div>
                   </div>
-                  <div className="mt-sm">
+                  <div className="mt-md rounded-md border border-outline/30 bg-surface-1/70 p-sm">
                     <div className="mb-xs flex items-center justify-between gap-xs text-label-sm">
-                      <span className="text-text-secondary">Puntos de golpe</span>
+                      <span className="inline-flex items-center gap-xs text-text-secondary"><Icon name="favorite" size={14} className="text-semantic-hp" />Puntos de golpe</span>
                       <span className={`tabular-data font-semibold ${activeHp === 0 ? 'text-semantic-danger' : 'text-text-primary'}`}>
                         {activeHp} / {activeMaxHp}
                       </span>
@@ -3104,10 +3171,11 @@ export default function CombatPage() {
                 </div>
               )}
 
-              <div className="pt-sm border-t border-outline/30 flex flex-wrap items-end gap-xs">
+              <div className="rounded-lg border border-outline/30 bg-surface-2/45 p-sm">
+                <div className="flex flex-wrap items-center gap-sm">
                 <label className="flex-1 min-w-24 flex flex-col gap-xs">
-                  <span className="text-label-sm text-text-secondary">Objetivos</span>
-                  <span className="text-label-sm text-accent-gold font-semibold">{selectedTargets.length} seleccionados</span>
+                  <span className="text-label-sm text-text-secondary">Aplicación masiva</span>
+                  <span className="inline-flex items-center gap-xs text-label-sm font-semibold text-accent-gold"><Icon name="groups" size={15} />{selectedTargets.length} seleccionados</span>
                 </label>
                 <input
                   type="number"
@@ -3115,25 +3183,26 @@ export default function CombatPage() {
                   value={massAmount}
                   onChange={(e) => setMassAmount(Math.max(1, Number(e.target.value) || 1))}
                   aria-label="Cantidad masiva de puntos de golpe"
-                  className="w-16 px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary tabular-data"
+                  className="w-16 min-h-11 px-xs rounded bg-surface-1 border border-outline/40 text-center text-label-sm text-text-primary tabular-data"
                 />
-                <button type="button" onClick={() => applyMassHp(-massAmount)} className="min-h-11 px-sm rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold">
-                  Dañar
+                <button type="button" onClick={() => applyMassHp(-massAmount)} className="inline-flex min-h-11 items-center gap-xs px-sm rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold hover:bg-semantic-danger/25">
+                  <Icon name="heart_broken" size={16} />−{massAmount} PG
                 </button>
-                <button type="button" onClick={() => applyMassHp(massAmount)} className="min-h-11 px-sm rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold">
-                  Curar
+                <button type="button" onClick={() => applyMassHp(massAmount)} className="inline-flex min-h-11 items-center gap-xs px-sm rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold hover:bg-semantic-hp/25">
+                  <Icon name="favorite" size={16} />+{massAmount} PG
                 </button>
-                <select
+                <div className="min-w-40 flex-1">
+                <AppSelect
                   value={massCondition}
-                  onChange={(e) => setMassCondition(e.target.value)}
                   aria-label="Estado masivo"
-                  className="px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
-                >
-                  {CONDITIONS.map((condition) => <option key={condition}>{condition}</option>)}
-                </select>
+                  options={CONDITIONS}
+                  onChange={setMassCondition}
+                />
+                </div>
                 <button type="button" onClick={applyMassCondition} className="min-h-11 px-sm rounded bg-semantic-warning/15 border border-semantic-warning/40 text-semantic-warning text-label-sm font-semibold">
                   Aplicar
                 </button>
+                </div>
               </div>
 
               <p className="text-label-sm text-text-secondary">
@@ -3215,29 +3284,41 @@ export default function CombatPage() {
                 <form onSubmit={rollQuickCheck} className="grid grid-cols-2 gap-xs">
                   <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
                     Personaje
-                    <select value={quickActorId} onChange={(e) => setQuickCheckForm((form) => ({ ...form, actorId: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
-                      {presentCharacters.map((hero) => <option key={hero.id} value={hero.id}>{hero.name}</option>)}
-                    </select>
+                    <CombatDropdown
+                      value={quickActorId}
+                      ariaLabel="Personaje que realiza la tirada"
+                      options={presentCharacters.map((hero) => ({ value: hero.id, label: hero.name }))}
+                      onChange={(value) => setQuickCheckForm((form) => ({ ...form, actorId: value }))}
+                    />
                   </label>
                   <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                     Tirada
-                    <select value={quickCheckForm.kind} onChange={(e) => setQuickCheckForm((form) => ({ ...form, kind: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
-                      <option value="skill">Habilidad</option><option value="save">Salvación</option><option value="attack">Ataque</option>
-                    </select>
+                    <CombatDropdown
+                      value={quickCheckForm.kind}
+                      ariaLabel="Tipo de tirada"
+                      options={[{ value: 'skill', label: 'Habilidad' }, { value: 'save', label: 'Salvación' }, { value: 'attack', label: 'Ataque' }]}
+                      onChange={(value) => setQuickCheckForm((form) => ({ ...form, kind: value }))}
+                    />
                   </label>
                   {quickCheckForm.kind === 'skill' ? (
                     <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                       Habilidad
-                      <select value={quickCheckForm.skill} onChange={(e) => setQuickCheckForm((form) => ({ ...form, skill: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
-                        {SKILLS.map((skill) => <option key={skill.key} value={skill.key}>{skill.name}</option>)}
-                      </select>
+                      <CombatDropdown
+                        value={quickCheckForm.skill}
+                        ariaLabel="Habilidad para la tirada"
+                        options={SKILLS.map((skill) => ({ value: skill.key, label: skill.name }))}
+                        onChange={(value) => setQuickCheckForm((form) => ({ ...form, skill: value }))}
+                      />
                     </label>
                   ) : (
                     <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                       Atributo
-                      <select value={quickCheckForm.ability} onChange={(e) => setQuickCheckForm((form) => ({ ...form, ability: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
-                        {ATTRS.map((attr) => <option key={attr.key} value={attr.key}>{attr.name}</option>)}
-                      </select>
+                      <CombatDropdown
+                        value={quickCheckForm.ability}
+                        ariaLabel="Atributo de la salvación"
+                        options={ATTRS.map((attr) => ({ value: attr.key, label: attr.name }))}
+                        onChange={(value) => setQuickCheckForm((form) => ({ ...form, ability: value }))}
+                      />
                     </label>
                   )}
                   {quickCheckForm.kind === 'attack' && (
@@ -3337,36 +3418,32 @@ export default function CombatPage() {
                 <form onSubmit={startGroupCheck} className="grid grid-cols-2 gap-xs">
                   <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
                     Tirada
-                    <select
+                    <AppSelect
                       value={groupCheckForm.kind}
-                      onChange={(event) => setGroupCheckForm((form) => ({ ...form, kind: event.target.value }))}
-                      className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
-                    >
-                      <option value="skill">Habilidad</option>
-                      <option value="save">Salvación</option>
-                    </select>
+                      ariaLabel="Tipo de tirada grupal"
+                      options={[{ value: 'skill', label: 'Habilidad' }, { value: 'save', label: 'Salvación' }]}
+                      onChange={(value) => setGroupCheckForm((form) => ({ ...form, kind: value }))}
+                    />
                   </label>
                   {groupCheckForm.kind === 'skill' ? (
                     <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
                       Habilidad
-                      <select
+                      <AppSelect
                         value={groupCheckForm.skill}
-                        onChange={(event) => setGroupCheckForm((form) => ({ ...form, skill: event.target.value }))}
-                        className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
-                      >
-                        {SKILLS.map((skill) => <option key={skill.key} value={skill.key}>{skill.name}</option>)}
-                      </select>
+                        ariaLabel="Habilidad para la tirada grupal"
+                        options={SKILLS.map((skill) => ({ value: skill.key, label: skill.name }))}
+                        onChange={(value) => setGroupCheckForm((form) => ({ ...form, skill: value }))}
+                      />
                     </label>
                   ) : (
                     <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
                       Atributo
-                      <select
+                      <AppSelect
                         value={groupCheckForm.ability}
-                        onChange={(event) => setGroupCheckForm((form) => ({ ...form, ability: event.target.value }))}
-                        className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
-                      >
-                        {ATTRS.map((attr) => <option key={attr.key} value={attr.key}>{attr.name}</option>)}
-                      </select>
+                        ariaLabel="Atributo para la tirada grupal"
+                        options={ATTRS.map((attr) => ({ value: attr.key, label: attr.name }))}
+                        onChange={(value) => setGroupCheckForm((form) => ({ ...form, ability: value }))}
+                      />
                     </label>
                   )}
                   <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
@@ -3633,13 +3710,15 @@ export default function CombatPage() {
               </form>
             </section>
 
-            <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
-              <div className="flex items-center justify-between">
+            <details className="group rounded-lg border-subtle bg-surface-1">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-sm px-md [&::-webkit-details-marker]:hidden">
                 <h2 className="epic-heading text-title-md text-accent-gold">Reloj y Área</h2>
-                <span className="text-label-sm text-text-primary tabular-data font-semibold">
+                <span className="flex items-center gap-xs text-label-sm font-semibold tabular-data text-text-primary">
                   {Math.floor(explorationMins / 60)}h {explorationMins % 60}m
+                  <Icon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
                 </span>
-              </div>
+              </summary>
+              <div className="flex flex-col gap-sm border-t border-outline/30 px-md pb-md pt-sm">
               <div className="grid grid-cols-4 gap-xs">
                 {[
                   [1, '+1m'],
@@ -3708,19 +3787,22 @@ export default function CombatPage() {
                   Área
                 </button>
               </form>
-            </section>
+              </div>
+            </details>
 
-            <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
-              <div className="flex items-center justify-between">
+            <details className="group rounded-lg border-subtle bg-surface-1">
+              <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-sm px-md [&::-webkit-details-marker]:hidden">
                 <h2 className="epic-heading text-title-md text-accent-gold">Descanso y Botín</h2>
+                <Icon name="expand_more" size={18} className="text-text-secondary transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="flex flex-col gap-sm border-t border-outline/30 px-md pb-md pt-sm">
                 <button
                   type="button"
                   onClick={rollRandomLoot}
-                  className="text-label-sm text-accent-gold hover:underline"
+                  className="self-end text-label-sm text-accent-gold hover:underline"
                 >
                   Botín aleatorio
                 </button>
-              </div>
               <div className="grid grid-cols-2 gap-xs">
                 <button
                   type="button"
@@ -3783,11 +3865,16 @@ export default function CombatPage() {
                   Repartir
                 </button>
               </form>
-            </section>
+              </div>
+            </details>
 
             {!playerView && (
-              <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
-                <h2 className="epic-heading text-title-md text-accent-gold">Efectos temporales</h2>
+              <details className="group rounded-lg border-subtle bg-surface-1">
+                <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-sm px-md [&::-webkit-details-marker]:hidden">
+                  <h2 className="epic-heading text-title-md text-accent-gold">Efectos temporales</h2>
+                  <Icon name="expand_more" size={18} className="text-text-secondary transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="flex flex-col gap-sm border-t border-outline/30 px-md pb-md pt-sm">
                 <form onSubmit={addTemporaryEffect} className="grid grid-cols-2 gap-xs">
                   <select value={effectForm.targetId} onChange={(e) => setEffectForm((form) => ({ ...form, targetId: e.target.value }))} aria-label="Objetivo del efecto" className="col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
                     <option value="">Objetivo del turno actual</option>
@@ -3804,7 +3891,8 @@ export default function CombatPage() {
                     <button type="button" onClick={() => setEncounter((prev) => ({ ...prev, entries: prev.entries.map((item) => item.id === entry.id ? { ...item, effects: item.effects.filter((activeEffect) => activeEffect.id !== effect.id) } : item) }))} aria-label={`Quitar ${effect.name}`} className="text-text-muted hover:text-semantic-danger">×</button>
                   </div>
                 )))}
-              </section>
+                </div>
+              </details>
             )}
 
             <section className="bg-surface-1 border-subtle rounded-lg p-md text-body-sm text-text-secondary">
