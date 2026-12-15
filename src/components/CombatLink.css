@@ -1,0 +1,38 @@
+.battle-link {
+  display: grid;
+  gap: .65rem;
+  padding: 1rem;
+  margin-bottom: .75rem;
+  border: 1px solid var(--border-ornate);
+  border-radius: .8rem;
+  background: linear-gradient(110deg, var(--ambient-gold), transparent 55%), var(--bg-surface-1);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+.battle-link :where(header, label) {display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between}
+.battle-link :where(header > details) {min-width: 10rem}
+.battle-link :where(input:not([type=checkbox]), button) {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-2);
+  color: var(--text-primary);
+  border-radius: .45rem;
+  padding: .45rem .7rem;
+  min-height: 44px;
+}
+.battle-link :where(input[type=number]) {width: 5rem}
+.battle-link :where(button:enabled:hover, button[aria-pressed=true]) {border-color: var(--accent-gold); color: var(--accent-gold)}
+.battle-link button.primary {background:var(--accent-gold);color:var(--text-on-accent-gold);font-weight:700}
+.battle-link button:disabled {opacity:.5;cursor:not-allowed}
+.battle-link .call {display:grid;gap:.55rem;padding:.75rem;border-left:3px solid var(--accent-gold);background:var(--bg-surface-2);border-radius:.4rem}
+.battle-link .call > strong {color:var(--accent-gold)}
+.battle-link button, .battle-link summary, .battle-link .call {scroll-margin-top: 10rem}
+@media(max-width:640px){
+  .battle-link button, .battle-link summary, .battle-link .call {scroll-margin-top: 15rem}
+  .battle-link header > details {width:100%}
+}
+.battle-link :where(*:not(.material-symbols-outlined)) {min-width:0}
+@media(prefers-reduced-motion:no-preference){
+  .battle-link .call,.battle-link li:first-child {animation: combat-arrive .22s ease-out}
+  .battle-link button:active {transform:translateY(1px)}
+}
+@keyframes combat-arrive {from{opacity:.4;transform:translateY(-4px)}}

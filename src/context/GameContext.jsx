@@ -245,6 +245,25 @@ export function GameProvider({ children }) {
       return { ...current, [activeCampaignId]: next };
     });
   }, [activeCampaignId]);
+  // En campañas locales, la pantalla de combate y la mesa pueden estar en pestañas distintas.
+  useEffect(() => {
+    if (activeCampaign?.isRemote) return;
+    const receive = event => {
+      if (event.storageArea !== localStorage || !event.newValue ||
+          (event.key !== campaignStateKeyFor(activeCampaignId) && event.key !== storageKeyForCampaign(activeCampaignId)) ||
+          localStorage.getItem(event.key) !== event.newValue) return;
+      try {
+        const value = JSON.parse(event.newValue);
+        if (event.key === campaignStateKeyFor(activeCampaignId) && value && typeof value === 'object' && !Array.isArray(value)) {
+          setCampaignState(value);
+        } else if (event.key === storageKeyForCampaign(activeCampaignId) && Array.isArray(value)) {
+          setCharacters(value);
+        }
+      } catch { /* Se conserva la última copia válida. */ }
+    };
+    window.addEventListener('storage', receive);
+    return () => window.removeEventListener('storage', receive);
+  }, [activeCampaignId, activeCampaign?.isRemote, setCampaignState]);
   const [remoteLoadedCampaignId, setRemoteLoadedCampaignId] = useState(
     isSupabaseConfigured ? null : activeCampaignId,
   );
@@ -288,6 +307,16 @@ export function GameProvider({ children }) {
   );
   const [syncNotice, setSyncNotice] = useState('');
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
+  const [combatUserId, setCombatUserId] = useState('');
+  const [preferredRole, setDashboardRole] = useState(() => {
+    try { return localStorage.getItem('dd5e-dashboard-role-v1') === 'dm' ? 'dm' : 'player'; }
+    catch { return 'player'; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('dd5e-dashboard-role-v1', preferredRole); }
+    catch { /* Mantener la elección en memoria. */ }
+  }, [preferredRole]);
+  const [tableHeroIds, setTableHeroIds] = useState({});
   const [lastSyncedAt, setLastSyncedAt] = useState(null);
   const [syncRetryCount, setSyncRetryCount] = useState(0);
 
@@ -444,7 +473,9 @@ export function GameProvider({ children }) {
       return;
     }
     const message =
-      error?.code === '42501'
+      error?.message === 'combat_permission_denied'
+        ? 'La mesa rechazó el cambio. Verifica con el DM quién controla la ficha y revisa la versión remota.'
+        : error?.code === '42501'
         ? 'Supabase denegó el acceso. Ejecuta la versión actual de supabase_schema.sql en el SQL Editor.'
         : error?.code === 'anonymous_provider_disabled'
           ? 'Activa los inicios de sesión anónimos en Supabase Auth.'
@@ -528,15 +559,21 @@ export function GameProvider({ children }) {
         return;
       }
       if (data.session) {
-        if (!cancelled) setAuthReady(true);
+        if (!cancelled) {
+          setCombatUserId(data.session.user.id);
+          setAuthReady(true);
+        }
         return;
       }
-      const { error: signInError } = await supabase.auth.signInAnonymously();
+      const { data: login, error: signInError } = await supabase.auth.signInAnonymously();
       if (signInError) {
         reportCloudError(signInError);
         return;
       }
-      if (!cancelled) setAuthReady(true);
+      if (!cancelled) {
+        setCombatUserId(login.user.id);
+        setAuthReady(true);
+      }
     };
     initializeAnonymousSession();
     return () => {
@@ -591,17 +628,19 @@ export function GameProvider({ children }) {
     const syncCampaign = async () => {
       const pendingKey = pendingCampaignStateKeyFor(activeCampaignId);
       const latestPending = readPendingState(pendingKey);
-      if (latestPending && latestPending.version !== pending.version) return;
-      let pendingToSync = latestPending || pending;
+      if (latestPending?.version !== pending.version) return;
+      let pendingToSync = latestPending;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const currentPending = readPendingState(pendingKey);
-        if (currentPending && currentPending.version !== pending.version) return;
+        if (currentPending?.version !== pending.version) return;
 
         const { data: remote, error: readError } = await supabase
           .from('campaigns')
           .select('characters, state, updated_at')
           .eq('id', activeCampaignId)
           .maybeSingle();
+        // Una acción nueva puede haber reemplazado la copia mientras esperábamos la lectura.
+        if (readPendingState(pendingKey)?.version !== pending.version) return;
         if (readError) {
           reportCloudError(readError);
           return;
@@ -1533,10 +1572,21 @@ export function GameProvider({ children }) {
     setRollHistoryByCampaign((current) => ({ ...current, [activeCampaignId]: [] }));
   }, [activeCampaignId]);
 
+  const blockedCombatEdit = useCallback((id, ownerOnly = false) => {
+    const session = campaignState.combatSession;
+    if (activeCampaign?.role !== 'member' || !session || session.mode === 'manual') return false;
+    const blocked = campaignState.liveTable?.combatants?.some(entry =>
+      entry.characterId && (!id || entry.characterId === id) &&
+      (ownerOnly || !combatUserId || session.claims[entry.characterId] !== combatUserId));
+    if (blocked) toastRef.current?.(ownerOnly ? 'El DM gestiona las fichas en combate.' :
+      'Vincula tu ficha en Mesa antes de editarla durante el combate.', 'gold');
+    return blocked;
+  }, [activeCampaign?.role, campaignState.combatSession, campaignState.liveTable, combatUserId]);
   const updateCharacter = useCallback((id, updater) => {
+    if (blockedCombatEdit(id)) return;
     markSyncPending();
     setCharacters((list) => list.map((c) => (c.id === id ? updater(c) : c)));
-  }, [markSyncPending]);
+  }, [markSyncPending, blockedCombatEdit]);
 
   const addCharacter = useCallback((character) => {
     markSyncPending();
@@ -1544,6 +1594,7 @@ export function GameProvider({ children }) {
   }, [markSyncPending]);
 
   const removeCharacter = useCallback((id) => {
+    if (blockedCombatEdit(id, true)) return;
     const character = characters.find((item) => item.id === id);
     if (!character) return;
     const deletedCampaignId = activeCampaignId;
@@ -1563,17 +1614,19 @@ export function GameProvider({ children }) {
         toastRef.current?.(`Ficha de ${character.name} restaurada`, 'heal');
       },
     });
-  }, [activeCampaignId, characters, markSyncPending]);
+  }, [activeCampaignId, characters, markSyncPending, blockedCombatEdit]);
 
   const replaceCharacters = useCallback((list) => {
+    if (blockedCombatEdit(null, true)) return;
     markSyncPending();
     setCharacters(list);
-  }, [markSyncPending]);
+  }, [markSyncPending, blockedCombatEdit]);
 
   const restParty = useCallback((type) => {
+    if (blockedCombatEdit(null)) return;
     markSyncPending();
     setCharacters((list) => list.map((c) => applyRest(c, type)));
-  }, [markSyncPending]);
+  }, [markSyncPending, blockedCombatEdit]);
 
   const value = {
     characters,
@@ -1591,6 +1644,11 @@ export function GameProvider({ children }) {
     setBeginnerMode,
     campaigns,
     activeCampaign,
+    combatUserId,
+    dashboardRole: activeCampaign?.role === 'member' ? 'player' : preferredRole,
+    setDashboardRole,
+    tableHeroId: tableHeroIds[activeCampaignId],
+    setTableHeroIds,
     switchCampaign,
     createCampaign,
     joinCampaignByCode,

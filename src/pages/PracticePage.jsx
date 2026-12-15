@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useReturn } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import Icon from '../components/Icon';
 import { useGame } from '../context/GameContext';
@@ -25,6 +26,7 @@ const STEPS = [
 
 export default function PracticePage() {
   const navigate = useNavigate();
+  const goBack = useReturn();
   const { requestDiceRoll } = useGame();
   const [step, setStep] = useState(0);
   const [result, setResult] = useState(null);
@@ -71,11 +73,11 @@ export default function PracticePage() {
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-sm px-md py-sm">
           <button
             type="button"
-            onClick={() => navigate('/')}
+            onClick={goBack}
             className="inline-flex min-h-11 items-center gap-xs text-label-sm text-text-secondary hover:text-accent-gold"
           >
             <Icon name="arrow_back" size={18} />
-            Grupo
+            Volver
           </button>
           <BeginnerModeToggle />
         </div>

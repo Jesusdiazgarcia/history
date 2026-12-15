@@ -8,6 +8,18 @@ import {
 } from './sessionBoard';
 
 describe('createLiveTableSnapshot', () => {
+  it('saltan los enemigos caídos al volver al inicio de la ronda, incluso con salud oculta', () => {
+    const entries = [
+      {id:'fallen',kind:'npc',hp:0},
+      {id:'alive',kind:'npc',hp:3},
+      {id:'hero',kind:'hero',charId:'a',hp:0},
+    ];
+    const snapshot = createLiveTableSnapshot({entries,activeId:'hero',showHealth:false,nameOf:()=>'Elia'});
+    expect(snapshot.turns.map(t=>t.name)).toEqual(['Elia','Enemigo 2']);
+    expect(snapshot.combatants[0]).toMatchObject({name:'Enemigo 1',healthStatus:null});
+    expect(snapshot.combatants).toHaveLength(3);
+  });
+
   it('publishes the next turns without leaking enemy names', () => {
     const snapshot = createLiveTableSnapshot({
       entries: [

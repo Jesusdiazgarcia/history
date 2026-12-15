@@ -13,9 +13,11 @@ export default function MonsterPortrait({ name, size = 'md', className = '' }) {
 
   const isFill = size === 'fill';
   const frame = isFill
-    ? 'h-full w-full'
+    ? 'h-full w-full bg-[#e8dfcf]'
     : `rounded-lg border border-accent-gold/35 bg-surface-2 ${SIZE_CLASSES[size] || SIZE_CLASSES.md}`;
-  const imagePadding = isFill ? 'p-1' : 'p-3';
+  const imageClass = isFill
+    ? 'h-full w-full object-cover object-center'
+    : 'h-full w-full object-contain p-3';
 
   return (
     <span
@@ -28,7 +30,7 @@ export default function MonsterPortrait({ name, size = 'md', className = '' }) {
             src={artwork.layers[0]}
             alt=""
             loading="lazy"
-            className={`h-full w-full object-contain ${imagePadding}`}
+            className={imageClass}
           />
           <img
             src={artwork.layers[1]}
@@ -42,7 +44,12 @@ export default function MonsterPortrait({ name, size = 'md', className = '' }) {
           src={artwork.src}
           alt=""
           loading="lazy"
-          className={`h-full w-full object-contain ${imagePadding}`}
+          className={imageClass}
+        />
+      )}
+      {isFill && (
+        <span
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,rgba(104,72,40,0.10),rgba(245,237,216,0.18)_55%,rgba(76,48,27,0.12))] mix-blend-multiply"
         />
       )}
     </span>

@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { GameProvider, useGame } from './context/GameContext';
 import Icon from './components/Icon';
+import AdventureNav from './components/AdventureNav';
+import { useRouteMemory } from './utils/navigation';
 import PageSkeleton from './components/PageSkeleton';
 import { searchCampaign } from './utils/campaignSearch';
 
@@ -13,7 +15,6 @@ const CombatPage = lazy(() => import('./pages/CombatPage'));
 const DmPage = lazy(() => import('./pages/DmPage'));
 const TablePage = lazy(() => import('./pages/TablePage'));
 const PracticePage = lazy(() => import('./pages/PracticePage'));
-const VisualMockupPage = lazy(() => import('./pages/VisualMockupPage'));
 
 const TOAST_BORDER = {
   gold: 'border-accent-gold',
@@ -44,19 +45,8 @@ const THEMES = [
   { id: 'bosque', label: 'Bosque', swatches: ['#0d1712', '#16251b', '#c4a86d'] },
 ];
 
-const hasPlayerMobileNav = (location) => {
-  if (location.pathname === '/mesa') {
-    const params = new URLSearchParams(location.search);
-    return params.get('projector') !== '1' && params.get('preview') !== 'dm';
-  }
-  return /^\/(hoja|grimorio)\/[^/]+/.test(location.pathname) || location.pathname === '/combate';
-};
-
-const getFixedBarBottom = (location) => {
-  if (hasPlayerMobileNav(location)) return 'bottom-[calc(4.5rem_+_env(safe-area-inset-bottom))] md:bottom-md';
-  if (location.pathname === '/forja') return 'bottom-[calc(5rem_+_env(safe-area-inset-bottom))]';
-  return 'bottom-md';
-};
+const getFixedBarBottom = location => ['/combate','/forja'].includes(location.pathname)
+  ? 'bottom-24 lg:bottom-md' : 'bottom-md';
 
 function readCampaignTheme(key) {
   try {
@@ -131,10 +121,7 @@ function AccessibilityControls() {
   const { activeCampaign } = useGame();
   const isProjector = location.pathname === '/mesa' &&
     new URLSearchParams(location.search).get('projector') === '1';
-  const fixedBarBottom = getFixedBarBottom(location);
-  const positionClass = isProjector
-    ? 'hidden'
-    : `relative md:fixed ${fixedBarBottom} md:right-md`;
+  const positionClass = isProjector ? 'hidden' : 'relative';
   const [settings, setSettings] = useState(readAccessibilitySettings);
   const [isOpen, setIsOpen] = useState(false);
   const themeKey = `dd5e-theme-v1-${activeCampaign?.id || 'default'}`;
@@ -214,7 +201,6 @@ function GlobalSearch() {
   const location = useLocation();
   const isProjector = location.pathname === '/mesa' &&
     new URLSearchParams(location.search).get('projector') === '1';
-  const fixedBarBottom = getFixedBarBottom(location);
   const navigate = useNavigate();
   const inputRef = useRef(null);
   const searchTriggerRef = useRef(null);
@@ -291,7 +277,7 @@ function GlobalSearch() {
         aria-expanded={isOpen}
         aria-controls={isOpen ? 'global-search-dialog' : undefined}
         onClick={() => setIsOpen(true)}
-        className={`inline-flex min-h-11 items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-label-sm text-text-primary hover:border-accent-gold/50 md:fixed ${fixedBarBottom} md:left-md md:z-40 md:rounded-full md:border-outline/50 md:bg-surface-1 md:shadow-lg`}
+        className="inline-flex min-h-11 min-w-11 justify-center items-center gap-xs rounded-md px-sm text-label-sm text-text-secondary hover:text-accent-gold"
       >
         <Icon name="search" size={18} />
         <span>Buscar</span>
@@ -382,7 +368,7 @@ function ToastViewport() {
   return (
     <div
       aria-live="polite"
-      className="fixed top-lg right-lg z-50 flex flex-col gap-sm pointer-events-none max-w-[22rem] w-full"
+      className="fixed top-lg right-md z-50 flex flex-col gap-sm pointer-events-none max-w-[22rem] w-[calc(100vw-2rem)]"
     >
       {toasts.map((t) => (
         <div
@@ -491,44 +477,42 @@ function OfflineBanner() {
   );
 }
 
+function AdventureRoutes() {
+  useRouteMemory();
+  const location = useLocation();
+  return (
+    <Routes key={location.pathname}>
+      <Route path="/" element={<RosterPage />} />
+      <Route path="/hoja/:id" element={<SheetPage />} />
+      <Route path="/forja" element={<BuilderPage />} />
+      <Route path="/grimorio/:id" element={<GrimorioPage />} />
+      <Route path="/combate" element={<CombatPage />} />
+      <Route path="/dm" element={<DmPage />} />
+      <Route path="/mesa" element={<TablePage />} />
+      <Route path="/aprender" element={<PracticePage />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
 export default function App() {
   const location = useLocation();
   const isProjector = location.pathname === '/mesa' &&
     new URLSearchParams(location.search).get('projector') === '1';
 
-  if (location.pathname === '/maqueta-visual') {
-    return (
-      <GameProvider>
-        <Suspense fallback={<PageSkeleton />}>
-          <VisualMockupPage />
-        </Suspense>
-      </GameProvider>
-    );
-  }
-
   return (
     <GameProvider>
-      <div className="min-h-screen bg-canvas text-text-primary antialiased">
+      <div className={`min-h-screen bg-canvas text-text-primary antialiased ${isProjector ? '' : 'travel-shell'}`} data-screen={location.pathname.split('/')[1] || 'inicio'}>
         <ToastViewport />
         <OfflineBanner />
         {!isProjector && (
-          <div className="flex min-h-14 items-center justify-end gap-sm border-b border-outline/30 bg-surface-1 px-md md:contents">
+          <AdventureNav>
             <GlobalSearch />
-            <AccessibilityControls />
-          </div>
+            <AccessibilityControls key={location.key} />
+          </AdventureNav>
         )}
         <Suspense fallback={<PageSkeleton />}>
-          <Routes>
-            <Route path="/" element={<RosterPage />} />
-            <Route path="/hoja/:id" element={<SheetPage />} />
-            <Route path="/forja" element={<BuilderPage />} />
-            <Route path="/grimorio/:id" element={<GrimorioPage />} />
-            <Route path="/combate" element={<CombatPage />} />
-            <Route path="/dm" element={<DmPage />} />
-            <Route path="/mesa" element={<TablePage />} />
-            <Route path="/aprender" element={<PracticePage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <AdventureRoutes />
         </Suspense>
       </div>
     </GameProvider>

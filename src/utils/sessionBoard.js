@@ -13,7 +13,9 @@ const getEnemyHealthStatus = (entry, showHealth) => {
 };
 
 export function createLiveTableSnapshot({
+  turnId,
   entries,
+  turnOrder,
   activeId,
   round,
   nameOf,
@@ -23,7 +25,9 @@ export function createLiveTableSnapshot({
   showHeroEffects = false,
 }) {
   if (!Array.isArray(entries) || entries.length === 0) return null;
-  const activeIndex = entries.findIndex((entry) => entry.id === activeId);
+  // El listado de la escena conserva a los caídos y sus números públicos.
+  const order = turnOrder ?? entries.filter(entry => entry.kind !== 'npc' || entry.hp == null || entry.hp > 0);
+  const activeIndex = order.findIndex((entry) => entry.id === activeId);
 
   const enemyLabels = new Map();
   let enemyCount = 0;
@@ -51,9 +55,13 @@ export function createLiveTableSnapshot({
     id: entry.id,
     kind: entry.kind === 'hero' ? 'hero' : 'enemy',
     characterId: entry.kind === 'hero' ? entry.charId : null,
+    ...(entry.kind === 'hero' ? {
+      actionUsed: !!entry.actionUsed, movementUsed: !!entry.movementUsed,
+      reactionUsed: !!entry.reactionUsed, bonusActionUsed: !!entry.bonusActionUsed,
+    } : {}),
     name: entry.kind === 'hero' ? nameOf(entry) : enemyLabels.get(entry.id),
     initiative: showInitiative ? Number(entry.init) || 0 : null,
-    active: entry.id === activeId,
+    active: activeIndex >= 0 && entry.id === activeId,
     effects: entry.kind === 'hero' && showHeroEffects && Array.isArray(entry.effects)
       ? entry.effects
         .filter((effect) => effect && typeof effect.name === 'string')
@@ -71,14 +79,15 @@ export function createLiveTableSnapshot({
   const combatants = entries.map(publicEntry);
   const turns = activeIndex < 0
     ? []
-    : Array.from({ length: Math.min(entries.length, 3) }, (_, offset) =>
-      publicEntry(entries[(activeIndex + offset) % entries.length]),
+    : Array.from({ length: Math.min(order.length, 3) }, (_, offset) =>
+      publicEntry(order[(activeIndex + offset) % order.length]),
     );
   const active = turns[0] || null;
 
   return {
     round: Math.max(1, Number(round) || 1),
     activeCharacterId: active?.characterId || null,
+    turnId: turnId || '',
     activeName: active?.name || null,
     activeKind: active?.kind || null,
     turns,

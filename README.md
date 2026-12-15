@@ -11,7 +11,12 @@ Funciona en el teléfono y en la computadora. Puede usarse sola, guardando todo 
 3. En Supabase Auth, activa **Allow anonymous sign-ins**.
 4. Ejecuta `supabase_schema.sql` en el SQL Editor de Supabase.
 5. Ejecuta `supabase_improvements.sql` después del esquema base.
-6. Arranca con `npm run dev`.
+6. Ejecuta `supabase_combat.sql` para proteger las operaciones de la mesa compartida.
+7. Arranca con `npm run dev`.
+
+Si ya tienes una instalación actualizada, basta con ejecutar `supabase_combat.sql` en el SQL Editor. Actualiza primero los clientes y vuelve a compartir el combate entre sesiones para renovar los vínculos de las fichas. La migración usa el identificador de Supabase Auth, incluido el de las sesiones anónimas.
+
+En los modos Asistida y Automática, pulsa **Jugar como** antes de editar una ficha en combate. El primer jugador que vincule una ficha disponible la controla hasta liberarla o hasta que el DM la libere. El DM conserva los controles de turno, las aprobaciones y la crónica. Las propuestas, respuestas y planes se comparten con el grupo. Las tiradas físicas dependen de la honestidad de los jugadores.
 
 Si no configuras Supabase, la campaña queda guardada solo en ese navegador.
 
@@ -132,4 +137,4 @@ Una identidad anónima vive en el navegador. Si se borran los datos o se cambia 
 ## Otros archivos del proyecto
 
 - `prototype/`: maquetas y capturas, aparte de la app. No se usan en producción.
-- `supabase_schema.sql` y `supabase_improvements.sql`: base de datos.
+- La base de datos se configura con `supabase_schema.sql`, `supabase_improvements.sql` y `supabase_combat.sql`.

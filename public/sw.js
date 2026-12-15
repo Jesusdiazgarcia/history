@@ -1,5 +1,6 @@
-const CACHE_NAME = 'cronicas-shell-v1';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'cronicas-shell-v2';
+const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/arcane-64.png',
+  '/icons/arcane-apple.png', '/icons/arcane-192.png', '/icons/arcane-512.png', '/icons/arcane-maskable.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useReturn, useVisitState } from '../utils/navigation';
 import Icon from '../components/Icon';
+import ArmorShield from '../components/ArmorShield';
+import CampaignPdfPanel from '../components/CampaignPdfPanel';
+import { getCampaignGuide } from '../utils/pdfStore';
+import { groupStatBlocks } from '../utils/pdfText';
 import RulesModal from '../components/RulesModal';
 import DmToolsPanel from '../components/DmToolsPanel';
 import EmptyState from '../components/EmptyState';
@@ -15,7 +20,7 @@ import { buildSessionContinuityNotices } from '../utils/sessionContinuity';
 import { appendCampaignActivity, assignLootOffer } from '../utils/campaignInteractions';
 import { clearTableCall as removeTableCall, normalizeTableCalls, tableCallLabel } from '../utils/tableCalls';
 import { buildCampaignModuleLoadPatch, buildChapterSessionPrepPatch } from '../utils/campaignModuleLoad';
-import { splitDmTopics } from '../utils/dmTopicState';
+import { reconcileDmTopics, splitDmTopics } from '../utils/dmTopicState';
 import { readImageFile } from '../utils/imageFile';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
@@ -92,6 +97,7 @@ const DEFAULT_TOPICS = {
 const DM_AREAS = [
   { key: 'resumen', label: 'Resumen', description: 'Alertas y continuidad', icon: 'dashboard' },
   { key: 'preparar', label: 'Preparar', description: 'Sesión y aventuras', icon: 'edit_note' },
+  { key: 'director', label: 'Director', description: 'Escena y decisiones', icon: 'theater_comedy' },
   { key: 'mesa', label: 'En mesa', description: 'Party y herramientas', icon: 'groups' },
 ];
 
@@ -133,13 +139,171 @@ const loadDeferredTopics = (key) => {
   try {
     const parsed = JSON.parse(localStorage.getItem(`${key}-pending-sync`) || 'null');
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? normalizeTopics(parsed)
+      ? { status: 'pending', base: parsed.pendingVersion === 2 ? normalizeTopics(parsed.base) : null,
+          value: normalizeTopics(parsed.pendingVersion === 2 ? parsed.value : parsed) }
       : null;
   } catch (error) {
     console.error('No se pudieron recuperar los cambios de campaña pendientes.', error);
     return null;
   }
 };
+
+function DirectorMode({
+  topics,
+  sessionPrep,
+  prepClues,
+  activeLiveTurn,
+  liveTable,
+  decisionDraft,
+  setDecisionDraft,
+  library,
+  onDirect,
+  onSave,
+  onClear,
+  onPublishScene,
+  onRevealClue,
+  onAddDecision,
+  onOpenCombat,
+  onOpenPlayerView,
+}) {
+  const director = topics.director || {};
+  const book = library.find(pdf => pdf.id === director.bookId);
+  const bookId = book?.id;
+  const [source, setSource] = useState(null);
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    if (!bookId) return;
+    let active = true;
+    getCampaignGuide(bookId).then(record => {
+      if (active) setSource(record?.guide || false);
+    }).catch(() => { if (active) setSource(false); });
+    return () => { active = false; };
+  }, [bookId]);
+  if (book && !source) return (
+    <section id="director-mode-title" className="director-mode">
+      {source === null ? 'Cargando aventura…' : 'No se pudo leer la guía. Ábrela en el dispositivo donde la importaste.'}
+      <button className="director-mode__quiet-action" onClick={() => onDirect('')}>Volver al modo manual</button>
+    </section>
+  );
+  const scenes = source?.scenes || [];
+  const index = Math.max(0, scenes.findIndex(item => item.id === director.positions?.[book?.id]));
+  const scene = scenes[index];
+  const board = topics.playerBoard;
+  const sceneId = scene ? book.id + '/' + scene.id : 'manual-' + (topics.session.id || 'prep');
+  const draft = director.drafts?.[sceneId] || {};
+  const sceneTitle = draft.title ?? (scene?.title || board.sceneTitle || topics.session.sceneTitle || sessionPrep.startingPlace || '');
+  const sceneText = draft.text ?? (scene ? '' : board.sceneText || topics.session.openingScene || '');
+  const note = draft.note ?? (scene ? scene.notes.join('\n\n') : sessionPrep.obstacle || sessionPrep.climax || '');
+  const edit = patch => onSave({ drafts: { ...director.drafts, [sceneId]: { title: sceneTitle, text: sceneText, note, ...patch } } });
+  const published = board.sceneId === sceneId;
+  const unchanged = published && board.sceneText === sceneText && board.sceneTitle === sceneTitle;
+  const stats = groupStatBlocks(source?.statBlocks || []);
+  const visibleClues = prepClues;
+
+  return (
+    <section className="director-mode" aria-labelledby="director-mode-title">
+      <header className="director-mode__header">
+        <div>
+          <p className="director-mode__eyebrow"><Icon name="theater_comedy" size={16} /> Modo Director</p>
+          <h2 id="director-mode-title" className="epic-heading text-title-lg text-text-primary">Dirige la escena actual</h2>
+          <p className="text-body-sm text-text-secondary">Lo que narras, lo que ocultas y lo que ya decidió la mesa en un mismo lugar.</p>
+        </div>
+        <div className="director-mode__header-actions">
+          <button type="button" onClick={onOpenPlayerView} className="director-mode__quiet-action"><Icon name="visibility" size={17} /> Vista jugador</button>
+          {board.sceneId && <button type="button" className="director-mode__quiet-action" onClick={() => onClear({ id: board.sceneId, title: board.sceneTitle })}>Retirar escena pública</button>}
+        </div>
+      </header>
+
+      <div className="director-mode__layout">
+        <aside className="director-mode__rail" aria-label="Estado de la sesión">
+          <div className="director-mode__rail-head"><span>Sesión</span><strong>{topics.session?.status === 'active' ? 'En curso' : 'Preparada'}</strong></div>
+          <label className="block p-sm text-label-sm text-text-secondary">Aventura
+            <select className="mt-xs w-full rounded bg-surface-1 p-xs" value={book?.id || ''} onChange={event => onDirect(event.target.value)}>
+              <option value="">Escena manual</option>
+              {library.map(pdf => <option key={pdf.id} value={pdf.id}>{pdf.name}</option>)}
+            </select>
+          </label>
+          {scene ? <>
+            <p className="px-sm text-label-sm text-accent-gold">Escena {index + 1} de {scenes.length}</p>
+            <div className="max-h-64 overflow-auto">
+              {scenes.map((item, i) => (
+                <button key={item.id} type="button" aria-current={i === index ? 'step' : undefined}
+                  className={'director-mode__scene-status w-full text-left' + (i === index ? ' is-current' : '')}
+                  onClick={() => onDirect(book.id, item.id)}>
+                  <span>{i + 1}</span><b title={item.title}>{item.title}</b>
+                  {i === index && <Icon name="play_circle" size={18} />}
+                </button>
+              ))}
+            </div>
+          </> : <p className="p-sm text-body-sm text-text-secondary">{sessionPrep.nextLead || 'Importa una aventura en Preparar para navegar por sus escenas.'}</p>}
+          <div className="director-mode__rail-summary"><span><Icon name="groups" size={16} /> Mesa</span><b>{topics.session?.attendees?.filter((attendee) => attendee.present).length || 0} presentes</b></div>
+          <div className="director-mode__rail-summary"><span><Icon name="history" size={16} /> Decisiones</span><b>{topics.campaignDecisions?.length || 0} registradas</b></div>
+        </aside>
+
+        <section className="director-mode__stage">
+          <div className="director-mode__stage-topline"><span><Icon name="record_voice_over" size={17} /> Texto para narrar</span><span>{unchanged ? 'Publicado' : 'Borrador privado'}</span></div>
+          <input aria-label="Título de la escena" placeholder="Título de la escena" value={sceneTitle} onChange={e => edit({ title: e.target.value })} className="director-mode__title-input" />
+          {scene && <details key={sceneId} open className="mt-sm rounded bg-surface-1 p-sm text-body-sm">
+            <summary className="cursor-pointer text-accent-gold">PDF privado · selecciona qué narrar</summary>
+            <div className="max-h-64 overflow-auto">
+              {(scene.passages || [scene.narration]).map((part, i) => (
+                <div key={i} className="mt-sm border-b border-outline/30">
+                  <p>{part}</p>
+                  <button className="min-h-11 text-accent-gold" onClick={() => edit({ text: [sceneText, part].filter(Boolean).join('\n\n') })}>Añadir al borrador</button>
+                </div>
+              ))}
+            </div>
+          </details>}
+          <textarea aria-label="Texto para jugadores" value={sceneText} onChange={e => edit({ text: e.target.value })} placeholder="Escribe o añade un fragmento para el grupo…" className="director-mode__narration" rows={5} />
+          <div className="director-mode__narration-actions">
+            <span>{scene ? 'Revisa el extracto del PDF antes de compartirlo.' : 'Solo se comparte el título y la narración.'}</span>
+            <button type="button" disabled={unchanged || !sceneText.trim() || !sceneTitle.trim()} onClick={() => {
+              if (scene && !window.confirm('¿Compartir este título y texto con el grupo? Revisa que no haya secretos.\n\n' + sceneTitle + '\n\n' + sceneText)) return;
+              onPublishScene({ id: sceneId, title: sceneTitle, description: sceneText });
+            }}>
+              <Icon name="campaign" size={16} /> {published ? 'Actualizar escena' : 'Publicar escena'}
+            </button>
+          </div>
+          {board.sceneTitle && <details className="text-body-sm text-text-secondary">
+            <summary className="cursor-pointer py-sm">En la mesa · {board.sceneTitle}</summary>
+            <p className="whitespace-pre-wrap">{board.sceneText}</p>
+          </details>}
+          {scene && <div className="flex flex-wrap justify-between gap-xs mt-sm">
+            <button className="director-mode__quiet-action" disabled={!index} onClick={() => onDirect(book.id, scenes[index - 1].id)}>Anterior</button>
+            <button className="director-mode__quiet-action" disabled={index === scenes.length - 1} onClick={() => onDirect(book.id, scenes[index + 1].id)}>Siguiente escena</button>
+          </div>}
+
+          <div className="director-mode__scene-grid">
+            <article className="director-mode__private-note">
+              <div><span><Icon name="lock" size={16} /> Notas privadas del DM</span></div>
+              <textarea aria-label="Notas privadas de la escena" rows={5} className="mt-sm w-full rounded bg-surface-2 p-xs text-body-sm" value={note} onChange={e => edit({ note: e.target.value })} placeholder="Secretos, motivaciones y consecuencias…" />
+            </article>
+            <article className="director-mode__markers"><span><Icon name="bookmark" size={16} /> Pistas de la escena</span>{visibleClues.length ? <ul>{visibleClues.map((clue, index) => <li key={`${clue}-${index}`}><span>{clue}</span><button type="button" onClick={() => onRevealClue(index)}><Icon name="campaign" size={15} /> Revelar</button></li>)}</ul> : <p>Añade pistas en la preparación de sesión para revelarlas desde aquí.</p>}</article>
+          </div>
+        </section>
+
+        <aside className="director-mode__sidebar">
+          {!!stats.length && <article>
+            <h3 className="epic-heading text-accent-gold">Estadísticas · {stats.length}</h3>
+            {source.encounterNotes && <details className="text-body-sm">
+              <summary className="cursor-pointer py-sm">Preparación de encuentros</summary>
+              <p className="max-h-64 overflow-auto whitespace-pre-wrap">{source.encounterNotes}</p>
+            </details>}
+            <input type="search" aria-label="Buscar ficha" className="my-sm w-full rounded bg-surface-1 p-xs text-body-sm" placeholder="Buscar ficha…" value={query} onChange={e => setQuery(e.target.value)} />
+            <div className="max-h-80 overflow-auto text-body-sm">
+              {stats.filter(block => block.title.toLowerCase().includes(query.trim().toLowerCase())).map(block =>
+                <details key={block.id}><summary className="cursor-pointer py-sm">{block.title}</summary>
+                  {block.details.map((item, i) => <p key={i} className="mb-xs text-text-secondary">{item}</p>)}
+                </details>)}
+            </div>
+          </article>}
+          <article className="director-mode__encounter"><div><span><Icon name="swords" size={17} /> Combate</span><Icon name="bolt" size={17} /></div><h3>{activeLiveTurn ? 'Encuentro en curso' : 'Encuentro listo cuando lo necesites'}</h3><p>{activeLiveTurn ? `Ronda ${liveTable?.round || 1} · turno de ${activeLiveTurn.name}` : 'Abre el tablero táctico sin perder el contexto de la escena.'}</p><button type="button" onClick={onOpenCombat}><Icon name="play_arrow" size={16} /> {activeLiveTurn ? 'Volver al combate' : 'Abrir combate'}</button></article>
+          <article className="director-mode__decision"><span><Icon name="history" size={16} /> Registrar decisión</span><form onSubmit={onAddDecision}><input value={decisionDraft} onChange={(event) => setDecisionDraft(event.target.value)} placeholder="Ej. El grupo confía en Noke" aria-label="Nueva decisión de la mesa" /><button type="submit" disabled={!decisionDraft.trim()}><Icon name="add" size={17} /> Añadir a la crónica</button></form>{topics.campaignDecisions?.slice(0, 2).map((decision) => <p key={decision.id}><Icon name="check" size={14} /> {decision.text}</p>)}</article>
+        </aside>
+      </div>
+    </section>
+  );
+}
 
 function CampaignPrepBoard({
   campaignCover,
@@ -282,6 +446,7 @@ function CampaignPrepBoard({
 
 export default function DmPage() {
   const navigate = useNavigate();
+  const goBack = useReturn();
   const [searchParams] = useSearchParams();
   const requestedTool = searchParams.get('tool');
   const {
@@ -313,37 +478,32 @@ export default function DmPage() {
   const localTopics = topicsByCampaign[topicsKey] || loadTopics(topicsKey);
   const [deferredTopicsByCampaign, setDeferredTopicsByCampaign] = useState(() => {
     const pending = loadDeferredTopics(topicsKey);
-    return pending ? { [topicsKey]: { value: pending, status: 'pending' } } : {};
+    return pending ? { [topicsKey]: pending } : {};
   });
   const deferredEntry = deferredTopicsByCampaign[topicsKey];
-  const deferredTopics = deferredEntry?.status === 'pending' ? deferredEntry.value : null;
   const savedPrivateTopics = privateCampaignState.dmTopics;
-  const privateTopics = deferredTopics ||
-    (savedPrivateTopics && Object.keys(savedPrivateTopics).length > 0
-      ? savedPrivateTopics
-      : localTopics);
-  const topics = normalizeTopics({
-    ...privateTopics,
+  const remoteTopics = normalizeTopics({
+    ...(savedPrivateTopics && Object.keys(savedPrivateTopics).length ? savedPrivateTopics : deferredEntry?.base || localTopics),
     ...campaignState.playerInfo,
   });
-  const setTopics = useCallback((updater) => {
-    const storedPrivateTopics = privateCampaignState.dmTopics;
-    const storedTopics = deferredTopics ||
-      (storedPrivateTopics && Object.keys(storedPrivateTopics).length > 0
-        ? storedPrivateTopics
-        : topicsByCampaign[topicsKey] || loadTopics(topicsKey));
-    const previous = normalizeTopics({ ...storedTopics, ...campaignState.playerInfo });
+  const reconciliation = reconcileDmTopics(deferredEntry, remoteTopics);
+  const topics = reconciliation.value;
+  const hasConflict = reconciliation.conflicts.length > 0;
+  const setTopics = (updater, resolve = false) => {
+    const previous = topics;
     const next = normalizeTopics(typeof updater === 'function' ? updater(previous) : updater);
     setTopicsByCampaign((current) => ({ ...current, [topicsKey]: next }));
-    if (isCloudSync && syncStatus === 'syncing') {
+    if ((isCloudSync && syncStatus === 'syncing') || (hasConflict && !resolve)) {
+      const base = hasConflict && !resolve ? deferredEntry.base : remoteTopics;
+      const pending = { base, value: next, status: 'pending' };
       try {
-        localStorage.setItem(`${topicsKey}-pending-sync`, JSON.stringify(next));
+        localStorage.setItem(`${topicsKey}-pending-sync`, JSON.stringify(base ? { pendingVersion: 2, base, value: next } : next));
       } catch (error) {
         console.error('No se pudieron guardar localmente los cambios pendientes del DM.', error);
       }
       setDeferredTopicsByCampaign((current) => ({
         ...current,
-        [topicsKey]: { value: next, status: 'pending' },
+        [topicsKey]: pending,
       }));
     } else {
       const { privateTopics: nextPrivateTopics, publicTopics } = splitDmTopics(next);
@@ -363,19 +523,15 @@ export default function DmPage() {
         console.error('No se pudo limpiar la copia local de cambios pendientes del DM.', error);
       }
     }
-  }, [
-    campaignState.playerInfo,
-    deferredTopics,
-    isCloudSync,
-    privateCampaignState.dmTopics,
-    syncStatus,
-    topicsByCampaign,
-    topicsKey,
-    updateCampaignState,
-    updatePrivateCampaignState,
-  ]);
-  const [tab, setTab] = useState('quests');
-  const [dmArea, setDmArea] = useState('resumen');
+  };
+  const [tab, setTab] = useVisitState('dmTab', 'quests');
+  const [dmArea, setDmArea] = useVisitState('dmArea', searchParams.get('area') === 'director' ? 'director' : 'resumen');
+  const saveDirector = patch => setTopics(current => ({ ...current, director: { ...current.director, ...patch } }));
+  const direct = (bookId, sceneId) => {
+    saveDirector(sceneId ? { bookId, positions: { ...topics.director?.positions, [bookId]: sceneId } } : { bookId });
+    setDmArea('director');
+    window.requestAnimationFrame(() => document.getElementById('director-mode-title')?.scrollIntoView({ block: 'center' }));
+  };
   const [sessionFocus, setSessionFocus] = useState(false);
   const [prepStep, setPrepStep] = useState(0);
   const [sessionText, setSessionText] = useState({ objective: '', clue: '', npc: '' });
@@ -404,7 +560,7 @@ export default function DmPage() {
       });
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [requestedTool]);
+  }, [requestedTool, setDmArea]);
 
   const avgPartyLevel = characters.length
     ? Math.max(1, Math.round(characters.reduce((s, c) => s + c.level, 0) / characters.length))
@@ -543,12 +699,12 @@ export default function DmPage() {
 
   useEffect(() => {
     if (
-      !deferredTopics ||
+      hasConflict ||
       deferredEntry?.status !== 'pending' ||
       (isCloudSync && syncStatus === 'syncing')
     ) return;
     const timeoutId = window.setTimeout(() => {
-      const { privateTopics: nextPrivateTopics, publicTopics } = splitDmTopics(deferredTopics);
+      const { privateTopics: nextPrivateTopics, publicTopics } = splitDmTopics(topics);
       updatePrivateCampaignState({ dmTopics: nextPrivateTopics });
       updateCampaignState((current) => ({
         playerInfo: { ...(current.playerInfo || {}), ...publicTopics },
@@ -560,7 +716,8 @@ export default function DmPage() {
     }, 0);
     return () => window.clearTimeout(timeoutId);
   }, [
-    deferredTopics,
+    topics,
+    hasConflict,
     deferredEntry,
     isCloudSync,
     syncStatus,
@@ -577,7 +734,7 @@ export default function DmPage() {
       setDeferredTopicsByCampaign((current) =>
         current[topicsKey]
           ? current
-          : { ...current, [topicsKey]: { value: pending, status: 'pending' } },
+          : { ...current, [topicsKey]: pending },
       );
     }, 0);
     return () => window.clearTimeout(timeoutId);
@@ -1251,7 +1408,8 @@ export default function DmPage() {
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
-          <button onClick={() => navigate('/')} className="flex min-h-11 min-w-0 items-center gap-md text-left">
+          <button onClick={goBack} title="Volver" className="flex min-h-11 min-w-0 items-center gap-sm text-left">
+            <Icon name="arrow_back" className="text-accent-gold" />
             <div className="w-10 h-10 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
               <Icon name="shield_person" size={22} />
             </div>
@@ -1307,32 +1465,11 @@ export default function DmPage() {
             </button>
             <button
               type="button"
-              onClick={() => navigate('/mesa')}
-              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border-subtle px-md text-label-lg text-text-primary hover:text-accent-gold"
-            >
-              <Icon name="groups" size={16} />
-              <span>Mesa compartida</span>
-            </button>
-            <button
-              type="button"
               onClick={() => navigate('/mesa?preview=dm')}
               className="inline-flex min-h-11 items-center gap-xs rounded bg-semantic-magic/15 px-md text-label-lg text-semantic-magic hover:bg-semantic-magic/25"
             >
               <Icon name="visibility" size={16} />
               <span>Vista de jugador</span>
-            </button>
-            <button
-              onClick={() => navigate('/combate')}
-              className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 border border-accent-gold/50 px-md text-accent-gold hover:bg-surface-hover text-label-lg font-semibold"
-            >
-              <Icon name="swords" size={16} />
-              <span>Combate</span>
-            </button>
-            <button
-              onClick={() => navigate('/')}
-              className="min-h-11 px-md rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-lg"
-            >
-              Roster
             </button>
           </div>
         </div>
@@ -1341,7 +1478,7 @@ export default function DmPage() {
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter flex flex-col gap-lg">
         <nav
           aria-label="Secciones de la mesa del DM"
-          className="grid grid-cols-3 gap-xs rounded-lg border-subtle bg-surface-1 p-xs sm:gap-sm sm:p-sm"
+          className="grid grid-cols-2 gap-xs rounded-lg border-subtle bg-surface-1 p-xs sm:grid-cols-4 sm:gap-sm sm:p-sm"
         >
           {DM_AREAS.map((area) => (
             <button
@@ -1367,6 +1504,38 @@ export default function DmPage() {
             </button>
           ))}
         </nav>
+
+        {hasConflict && <section role="alert" className="rounded-lg border border-semantic-warning bg-surface-1 p-md">
+          <h2 className="text-semantic-warning">Cambios pendientes de la mesa</h2>
+          <p className="text-body-sm">{deferredEntry.base
+            ? 'Se editó la misma información en dos lugares. Elige qué versión conservar para los campos en conflicto.'
+            : 'Hay una copia local antigua. Elige qué versión completa de la mesa conservar.'}</p>
+          <div className="flex flex-wrap gap-sm">
+            <button disabled={syncStatus === 'syncing'} className="min-h-11 text-accent-gold" onClick={() => setTopics(topics, true)}>Conservar mi versión</button>
+            <button disabled={syncStatus === 'syncing'} className="min-h-11 text-text-secondary" onClick={() => setTopics(reconciliation.alternative, true)}>Usar versión sincronizada</button>
+          </div>
+        </section>}
+        {dmArea === 'director' && (
+          <DirectorMode
+            topics={topics}
+            sessionPrep={sessionPrep}
+            prepClues={prepClues}
+            activeLiveTurn={activeLiveTurn}
+            liveTable={liveTable}
+            decisionDraft={decisionDraft}
+            setDecisionDraft={setDecisionDraft}
+            key={topicsKey + (topics.director?.bookId || '')}
+            library={(campaignState.pdfLibrary || []).filter(pdf => pdf.kind === 'adventure-guide')}
+            onSave={saveDirector}
+            onDirect={direct}
+            onClear={clearPublishedScene}
+            onPublishScene={publishScene}
+            onRevealClue={revealSessionClue}
+            onAddDecision={addCampaignDecision}
+            onOpenCombat={() => navigate('/combate')}
+            onOpenPlayerView={() => window.open('/mesa?projector=1', 'dm-projector', 'popup=yes,width=1280,height=800')}
+          />
+        )}
 
         {pendingTableCalls.length > 0 && (
           <section
@@ -1958,9 +2127,12 @@ export default function DmPage() {
                           <h3 className="epic-heading text-title-md text-text-primary truncate">
                             {hero.name}
                           </h3>
-                          <p className="text-label-sm text-text-secondary truncate">
-                            {hero.classLine} · <span className="inline-flex items-center gap-1"><Icon name="shield" size={14} className="text-accent-gold" />CA <strong className="text-accent-gold">{hero.ac}</strong></span> ·{' '}
-                            {effectiveSpeedMeters(hero).toLocaleString('es-ES')} m
+                          <p className="flex flex-wrap items-center gap-1 text-label-sm text-text-secondary">
+                            <span className="truncate">{hero.classLine}</span>
+                            <span aria-hidden="true">·</span>
+                            <ArmorShield value={hero.ac} showLabel={false} className="h-7 w-[1.4rem]" />
+                            <span aria-hidden="true">·</span>
+                            <span>{effectiveSpeedMeters(hero).toLocaleString('es-ES')} m</span>
                           </p>
                         </div>
                         <div className="flex flex-col items-end gap-xs shrink-0">
@@ -3001,6 +3173,19 @@ export default function DmPage() {
               </div>
             )}
           </aside>
+
+          <section
+            hidden={dmArea !== 'preparar'}
+            className={dmArea === 'preparar' ? 'rounded-lg border-ornate bg-surface-1 p-md' : 'hidden'}
+          >
+            <CampaignPdfPanel
+              onDirect={direct}
+              campaignId={activeCampaign?.id || 'baldur'}
+              pdfs={Array.isArray(campaignState.pdfLibrary) ? campaignState.pdfLibrary : []}
+              onChange={(pdfLibrary) => updateCampaignState({ pdfLibrary })}
+              toast={toast}
+            />
+          </section>
         </div>
         <div hidden={dmArea !== 'mesa' || sessionFocus} className={dmArea === 'mesa' && !sessionFocus ? 'block' : 'hidden'}>
           <DmToolsPanel

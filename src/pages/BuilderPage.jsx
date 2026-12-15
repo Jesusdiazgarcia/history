@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useReturn, useVisitState } from '../utils/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import Icon from '../components/Icon';
+import ArmorShield from '../components/ArmorShield';
 import BeginnerTip from '../components/BeginnerTip';
 import { useGame } from '../context/GameContext';
 import {
@@ -30,6 +32,7 @@ import {
 } from '../utils/portraitFocus';
 
 const INITIAL_BASES = { fue: 15, des: 12, con: 14, int: 8, sab: 10, car: 13 };
+const originSelectionFor = (background) => ({ mode: 'twoOne', keys: background.abilityOptions.slice(0, 2) });
 const RECOMMENDED_ATTRS = {
   Guerrero: ['fue', 'con'],
   Paladín: ['fue', 'car'],
@@ -179,7 +182,7 @@ const buildSlots = (classDef, lvl, subclass) =>
       ? buildClassSlots(classDef.caster || 'full', lvl)
       : { slots: {} };
 
-const STEPS = ['Raza', 'Trasfondo', 'Clase', 'Atributos', 'Personaje'];
+const STEPS = ['Especie', 'Trasfondo', 'Clase', 'Atributos', 'Personaje'];
 const STEP_TIPS = [
   'Elige el linaje que te resulte interesante. Sus rasgos y velocidad se aplican automáticamente a la ficha.',
   'El trasfondo cuenta de dónde viene tu héroe y añade competencias. Puedes priorizar la historia sobre la optimización.',
@@ -189,38 +192,47 @@ const STEP_TIPS = [
 ];
 const LINEAGE_GLOWS = {
   Humano: 'rgba(86, 145, 172, 0.18)',
-  'Humano Variante': 'rgba(86, 145, 172, 0.18)',
-  'Alto Elfo': 'rgba(92, 163, 119, 0.2)',
-  'Elfo del Bosque': 'rgba(72, 143, 82, 0.22)',
-  'Drow (Elfo Oscuro)': 'rgba(70, 105, 166, 0.22)',
-  'Enano de las Colinas': 'rgba(180, 130, 73, 0.2)',
-  'Enano de la Montaña': 'rgba(168, 104, 60, 0.2)',
-  'Mediano Piesligeros': 'rgba(177, 154, 77, 0.18)',
-  'Mediano Fortachón': 'rgba(153, 113, 69, 0.18)',
+  Elfo: 'rgba(92, 163, 119, 0.2)',
+  Enano: 'rgba(168, 104, 60, 0.2)',
+  Mediano: 'rgba(177, 154, 77, 0.18)',
   Dragonborn: 'rgba(180, 79, 58, 0.2)',
-  'Gnomo del Bosque': 'rgba(73, 150, 125, 0.2)',
-  'Gnomo de las Rocas': 'rgba(79, 135, 157, 0.2)',
-  Semielfo: 'rgba(115, 145, 106, 0.18)',
-  Semiorco: 'rgba(104, 137, 65, 0.2)',
+  Gnomo: 'rgba(79, 135, 157, 0.2)',
+  Goliat: 'rgba(144, 126, 102, 0.2)',
+  Orco: 'rgba(104, 137, 65, 0.2)',
   Tiefling: 'rgba(166, 74, 84, 0.2)',
 };
 
 export default function BuilderPage() {
   const navigate = useNavigate();
+  const goBack = useReturn();
   const { addCharacter, toast, beginnerMode } = useGame();
 
-  const [step, setStep] = useState(1);
-  const [name, setName] = useState('Nuevo Héroe');
-  const [lineage, setLineage] = useState(LINEAGES[0]);
-  const [background, setBackground] = useState(BACKGROUNDS[0]);
-  const [alignment, setAlignment] = useState(ALIGNMENTS[0]);
-  const [cls, setCls] = useState(CLASSES[0]);
-  const [subclass, setSubclass] = useState('');
-  const [level, setLevel] = useState(1);
-  const [pickedSkills, setPickedSkills] = useState(['atletismo', 'intimidación']);
-  const [bases, setBases] = useState(INITIAL_BASES);
-  const [portrait, setPortrait] = useState(null);
-  const [portraitFocus, setPortraitFocus] = useState(DEFAULT_PORTRAIT_FOCUS);
+  const [step, setStep] = useVisitState('builder_step', 1);
+  const [name, setName] = useVisitState('builder_name', 'Nuevo Héroe');
+  const [lineage, setLineage] = useVisitState('builder_lineage', LINEAGES[0]);
+  const [background, setBackground] = useVisitState('builder_background', BACKGROUNDS[0]);
+  const [originSelection, setOriginSelection] = useVisitState('builder_originSelection', () => originSelectionFor(BACKGROUNDS[0]));
+  const [alignment, setAlignment] = useVisitState('builder_alignment', ALIGNMENTS[0]);
+  const [cls, setCls] = useVisitState('builder_cls', CLASSES[0]);
+  const [subclass, setSubclass] = useVisitState('builder_subclass', '');
+  const [level, setLevel] = useVisitState('builder_level', 1);
+  const [pickedSkills, setPickedSkills] = useVisitState('builder_pickedSkills', ['atletismo', 'intimidación']);
+  const [bases, setBases] = useVisitState('builder_bases', INITIAL_BASES);
+  const [portrait, setPortrait] = useVisitState('builder_portrait', null);
+  const [portraitFocus, setPortraitFocus] = useVisitState('builder_portraitFocus', DEFAULT_PORTRAIT_FOCUS);
+
+  const originBonuses = useMemo(() => {
+    const amount = originSelection.mode === 'threeOne' ? 1 : null;
+    return originSelection.keys.reduce((bonuses, key, index) => ({
+      ...bonuses,
+      [key]: (bonuses[key] || 0) + (amount || (index === 0 ? 2 : 1)),
+    }), {});
+  }, [originSelection]);
+
+  const chooseBackground = (nextBackground) => {
+    setBackground(nextBackground);
+    setOriginSelection(originSelectionFor(nextBackground));
+  };
 
   const inspireCharacter = () => {
     const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -231,11 +243,9 @@ export default function BuilderPage() {
     const nextCls = pick(CLASSES);
     setName(nextName);
     setLineage(nextLineage);
-    setBackground(nextBg);
+    chooseBackground(nextBg);
     setAlignment(nextAlign);
-    setCls(nextCls);
-    setSubclass('');
-    setPickedSkills(nextCls.skillPool.slice(0, nextCls.skillCount));
+    chooseClass(nextCls);
     toast(`Inspiración: ${nextName} (${nextLineage.name} · ${nextCls.name})`, 'gold');
   };
 
@@ -261,13 +271,13 @@ export default function BuilderPage() {
   const totals = useMemo(
     () =>
       Object.fromEntries(
-        ATTRS.map((a) => [a.key, bases[a.key] + (lineage.bonuses[a.key] || 0)]),
+        ATTRS.map((a) => [a.key, bases[a.key] + (originBonuses[a.key] || 0)]),
       ),
-    [bases, lineage],
+    [bases, originBonuses],
   );
 
   const conMod = mod(totals.con);
-  const hpInitial = cls.hpBase + conMod;
+  const hpInitial = cls.hpBase + conMod + ((lineage.hpPerLevel || 0) * level);
   const hpMax = hpInitial + (level - 1) * (Math.floor(cls.die / 2) + 1 + conMod);
   const finalAc = cls.ac + (cls.shield ? 2 : 0);
 
@@ -380,12 +390,15 @@ export default function BuilderPage() {
       pactLevel,
       coins: { pc: 0, pp: 0, pe: 0, po: 150, ppt: 0 },
       inventory: equipment.map((e) => ({ name: e.name, weight: e.weight })),
-      traits: [{ name: cls.features, desc: cls.desc }],
+      traits: [
+        { name: `Rasgos de ${lineage.name}`, desc: lineage.traits },
+        { name: cls.features, desc: cls.desc },
+      ],
       notes: '',
     });
 
     toast(`${name.trim() || 'Nuevo Héroe'} guardado y listo para combate`, 'heal');
-    navigate(`/hoja/${id}`);
+    navigate(`/hoja/${id}`, { replace: true });
   };
 
   const equipment = EQUIPMENT[cls.name] || EQUIPMENT.default;
@@ -399,7 +412,8 @@ export default function BuilderPage() {
     >
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
-          <button onClick={() => navigate('/')} className="flex items-center gap-md text-left">
+          <button onClick={goBack} title="Volver" className="flex items-center gap-sm text-left">
+            <Icon name="arrow_back" className="text-accent-gold" />
             <div className="w-10 h-10 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
               <Icon name="shield_person" size={22} />
             </div>
@@ -474,14 +488,14 @@ export default function BuilderPage() {
                 <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
                   <div className="flex items-center justify-between">
                     <h2 className="epic-heading text-headline-lg text-accent-gold">
-                      Elige una raza
+                      Elige una especie
                     </h2>
                     <span className="text-label-sm text-text-secondary">
                       {lineage.bonusLabel} · {lineage.speed.toLocaleString('es-ES')} m
                     </span>
                   </div>
                   <p className="text-body-sm text-text-secondary -mt-sm">
-                    Sus bonificaciones y velocidad se aplican automáticamente.
+                    Sus rasgos y velocidad se aplican automáticamente. Las mejoras de atributo se eligen en el trasfondo.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
                     {LINEAGES.map((l) => (
@@ -527,7 +541,7 @@ export default function BuilderPage() {
                   {BACKGROUNDS.map((b) => (
                     <button
                       key={b.name}
-                      onClick={() => setBackground(b)}
+                      onClick={() => chooseBackground(b)}
                       aria-pressed={background.name === b.name}
                       className={`card-lift p-md rounded-lg bg-surface-2 text-left flex flex-col gap-xs transition-colors ${
                         background.name === b.name
@@ -546,6 +560,53 @@ export default function BuilderPage() {
                       <span className="text-body-sm text-text-secondary">{b.desc}</span>
                     </button>
                   ))}
+                </div>
+                <div className="rounded-lg border border-accent-gold/35 bg-surface-2/70 p-md">
+                  <div className="flex flex-wrap items-center justify-between gap-sm">
+                    <div>
+                      <h3 className="epic-heading text-title-md text-accent-gold">Mejoras de atributo del trasfondo</h3>
+                      <p className="mt-1 text-body-sm text-text-secondary">Elige +2 y +1, o tres mejoras de +1, entre los atributos de este trasfondo.</p>
+                    </div>
+                    <div className="flex rounded-md border border-outline/50 p-0.5">
+                      {[['twoOne', '+2 / +1'], ['threeOne', '+1 / +1 / +1']].map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setOriginSelection((current) => ({
+                            mode,
+                            keys: mode === 'threeOne'
+                              ? [...current.keys, background.abilityOptions.find((key) => !current.keys.includes(key))]
+                              : current.keys.slice(0, 2),
+                          }))}
+                          className={`rounded px-sm py-xs text-label-sm font-semibold ${originSelection.mode === mode ? 'bg-accent-gold text-on-accent-gold' : 'text-text-secondary hover:text-text-primary'}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-sm grid grid-cols-1 gap-sm sm:grid-cols-3">
+                    {originSelection.keys.slice(0, originSelection.mode === 'threeOne' ? 3 : 2).map((key, index) => (
+                      <label key={`${index}-${key}`} className="flex items-center gap-sm rounded bg-surface-1 px-sm py-xs text-body-sm">
+                        <span className="font-stat text-accent-gold">{originSelection.mode === 'threeOne' ? '+1' : index === 0 ? '+2' : '+1'}</span>
+                        <select
+                          value={key}
+                          onChange={(event) => setOriginSelection((current) => {
+                            const nextKeys = [...current.keys];
+                            if (nextKeys.includes(event.target.value)) return current;
+                            nextKeys[index] = event.target.value;
+                            return { ...current, keys: nextKeys };
+                          })}
+                          className="min-w-0 flex-1 bg-transparent text-text-primary focus:outline-none"
+                          aria-label={`Atributo con bonificación ${index + 1}`}
+                        >
+                          {background.abilityOptions.map((option) => (
+                            <option key={option} value={option}>{ATTRS.find((attr) => attr.key === option)?.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
                 </div>
               </section>
             )}
@@ -689,7 +750,7 @@ export default function BuilderPage() {
 
                 <div className="flex flex-wrap items-center justify-between gap-sm">
                   <p className="text-label-sm text-text-secondary">
-                    Los valores recomendados favorecen a {cls.name}; el bono de {lineage.name} ya está incluido.
+                    Los valores recomendados favorecen a {cls.name}; las mejoras del trasfondo ya están incluidas.
                   </p>
                   <div className="flex gap-sm">
                     <button
@@ -711,7 +772,7 @@ export default function BuilderPage() {
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-md">
                   {ATTRS.map((a) => {
-                    const racial = lineage.bonuses[a.key] || 0;
+                    const racial = originBonuses[a.key] || 0;
                     const total = totals[a.key];
                     return (
                       <div
@@ -732,7 +793,7 @@ export default function BuilderPage() {
                           </span>
                           {racial > 0 ? (
                             <span className="px-xs py-0.5 rounded bg-accent-gold/15 text-accent-gold text-label-sm font-semibold tabular-data">
-                              +{racial} Raza
+                              +{racial} Trasfondo
                             </span>
                           ) : (
                             <span className="text-label-sm text-text-secondary">Base</span>
@@ -960,14 +1021,8 @@ export default function BuilderPage() {
                   {Math.max(1, hpMax)}
                 </span>
               </div>
-              <div className="bg-surface-2 border-subtle rounded p-sm">
-                <span className="inline-flex items-center gap-1 text-label-sm text-text-secondary">
-                  <Icon name="shield" size={14} className="text-accent-gold" />
-                  CA Base
-                </span>
-                <span className="font-stat text-stat-lg text-accent-gold tabular-data">
-                  {finalAc}
-                </span>
+              <div className="flex items-center justify-center bg-surface-2 border-subtle rounded p-sm">
+                <ArmorShield value={finalAc} title={`CA Base: ${finalAc}`} className="h-[3.7rem] w-[2.9rem]" />
               </div>
               <div className="bg-surface-2 border-subtle rounded p-sm">
                 <span className="text-label-sm text-text-secondary block">Velocidad</span>
@@ -1039,7 +1094,7 @@ export default function BuilderPage() {
       </main>
 
       {/* Mobile step footer */}
-      <footer className="lg:hidden fixed bottom-0 inset-x-0 z-30 glass-panel border-t border-outline/40 p-md pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-sm">
+      <footer className="screen-actions lg:hidden fixed bottom-0 inset-x-0 z-30 glass-panel border-t border-outline/40 p-md pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-sm">
         <button
           type="button"
           onClick={() => go(Math.max(1, step - 1))}

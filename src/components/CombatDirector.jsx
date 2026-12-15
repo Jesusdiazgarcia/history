@@ -1,0 +1,311 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { canCommitOperation, completeOperation, reserveOperation } from '../utils/combatIntegrity';
+import { areSyncValuesEqual } from '../utils/syncStatus';
+import { useGame } from '../context/GameContext';
+import { ATTRS, SKILLS, SPELLS } from '../data/dndData';
+import { resolveDeathSave } from '../utils/character';
+import { checks, modes, labels, answer, rollCheck, turnId, evaluateProposal, spend, logEvent, resolveDamage, isReaction, closeRequest, releaseHero } from '../utils/combatSession';
+import { Chronicle } from './CombatLink';
+import { useLink } from './useLink';
+import AppSelect from './AppSelect';
+
+const options = map => Object.entries(map).map(([value,label]) => ({value,label}));
+const named = list => list.map(item => ({ value: item.key, label: item.name }));
+const uid = () => crypto.randomUUID();
+const approvalKey = (session, op) => 'dd5e-approval-' + session.id + '-' + op.token;
+
+export default function CombatDirector({ heroes, entries, setEncounter, recordUndo, changeHp, stepTurn, initiative, near, receiptIds, dcById }) {
+  const { session:s, send, table, requestDiceRoll, toast } = useLink();
+  const { updateCharacter, syncStatus, isCampaignLoading, activeCampaign } = useGame();
+  const [kind, setKind] = useState('initiative');
+  const [recipient, setRecipient] = useState('');
+  const [dc, setDc] = useState(12);
+  const [hidden, setHidden] = useState(false);
+  const [skill, setSkill] = useState(SKILLS[0].key);
+  const [ability, setAbility] = useState('des');
+  const [description, setDescription] = useState('');
+  const [sides, setSides] = useState(20);
+  const [bonus, setBonus] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [changes, setChanges] = useState({});
+  const handled = useRef(new Set());
+  const running = useRef(null);
+  const latest = useRef(null);
+  const [device] = useState(() => {
+    const key = 'dd5e-dm-controller';
+    const value = sessionStorage.getItem(key) || uid();
+    sessionStorage.setItem(key, value);
+    return value;
+  });
+  const synced = !isCampaignLoading && (!activeCampaign?.isRemote || syncStatus === 'synced');
+  const reservations = s.reservations || {};
+  useLayoutEffect(() => {
+    latest.current = { session: s, receiptIds, synced, turn: turnId(table) };
+    return () => { latest.current = null; };
+  });
+  const notified = useRef(new Set());
+  const heroList = Object.values(heroes).filter(h => entries.some(e => e.charId === h.id));
+  const turn = turnId(table);
+  const waiting = Object.values(s.requests).filter(r => !r.closed && !receiptIds.includes(r.id) && (r.kind !== 'reaction' || r.turn === turn));
+  const proposals = Object.values(s.proposals).filter(p => p.turn === turn && !p.status && !receiptIds.includes(p.id));
+  const withDc = !['reaction','initiative','death'].includes(kind);
+  const selected = heroList.filter(h => !recipient || h.id === recipient);
+  const review = p => evaluateProposal(s, table, p, entries, heroes, SPELLS, near);
+  const event = (text, icon, id = uid()) => ({ id, text, icon, round: table.round });
+  function reserve(item, type, accept) {
+    if (reservations[item.id] || handled.current.has(item.id)) return;
+    const operation = { id: item.id, token: uid(), type, device, turn };
+    // Solo esta pestaña conserva la decisión y los ajustes privados del DM.
+    sessionStorage.setItem(approvalKey(s, operation), JSON.stringify({
+      operation, item, accept, adjust: accept ? changes[item.id] || {} : {},
+    }));
+    send(current => reserveOperation(current, operation));
+  }
+  function release(operation) {
+    sessionStorage.removeItem(approvalKey(s, operation));
+    send(current => completeOperation(current, operation, session => session));
+  }
+  function receipt(operation) {
+    const { id } = operation;
+    const state = latest.current;
+    if (!state || handled.current.has(id) || state.turn !== operation.turn ||
+        !canCommitOperation(state.session, operation, device, state.receiptIds, state.synced)) return false;
+    handled.current.add(id);
+    sessionStorage.removeItem(approvalKey(s, operation));
+    setEncounter(prev => ({ ...prev, receipts: [...(prev.receipts || []), id].slice(-200) }));
+    return true;
+  }
+  function request(e) {
+    e.preventDefault();
+    const id = uid();
+    const subject = kind === 'skill' ? SKILLS.find(x => x.key === skill)?.name :
+      kind === 'save' ? ability.toUpperCase() : '';
+    const req = { id, kind, turn, heroes: selected.map(h => h.id), answers: {}, ability, skill,
+      label: [checks[kind],subject,description.trim()].filter(Boolean).join(' · '),
+      sides: kind === 'custom' ? Number(sides) : 20, bonus: Number(bonus),
+      advantage: entries.filter(entry => entry.initAdv).map(entry => entry.charId).filter(Boolean),
+      dc: withDc && !hidden ? Number(dc) : null };
+    if (withDc && hidden) setEncounter(prev => ({ ...prev, privateDC: { ...prev.privateDC, [id]: Number(dc) } }));
+    send(current => ({ ...current, requests: { ...current.requests, [id]: req } }));
+    setDescription('');
+    toast('Solicitud enviada a ' + selected.length + ' jugadores', 'gold');
+  }
+  async function finish(req, operation) {
+    const cancel = !operation.accept;
+    if (running.current || handled.current.has(req.id)) return;
+    running.current = req.id;
+    setBusy(true);
+    try {
+      if (!cancel && req.kind === 'initiative') {
+        if (!await initiative(req.answers, () => receipt(operation), req.id)) {
+          release(operation);
+          return;
+        }
+      } else if (!receipt(operation)) return;
+      const difficulty = req.dc ?? dcById[req.id];
+      if (!cancel && ['death','concentration'].includes(req.kind)) {
+        recordUndo(req.label, req.id);
+        for (const [id, roll] of Object.entries(req.answers)) {
+          if (!heroes[id] || !req.heroes.includes(id)) continue;
+          if (req.kind === 'death') updateCharacter(id, h => resolveDeathSave(h,roll.natural).character);
+          else if (difficulty && (roll.autoFail || roll.total < difficulty)) {
+            updateCharacter(id, h => ({ ...h, concentration: '' }));
+            setEncounter(prev => ({ ...prev, entries: prev.entries.map(e => e.charId === id ?
+              { ...e, conditions: (e.conditions || []).filter(c => c !== 'Concentración') } : e) }));
+          }
+        }
+      }
+      const line = event((cancel ? 'Cancelada · ' : 'Resuelta · ') + req.label, 'casino', req.id);
+      send(current => completeOperation(current, operation, state => logEvent(closeRequest(state, req), line)));
+    } finally {
+      running.current = null;
+      setBusy(false);
+    }
+  }
+  function decide(p, operation) {
+    const { accept, adjust } = operation;
+    const result = review(p);
+    if (accept && (result.error || (p.kind === 'trade' && !p.accepted))) return release(operation);
+    const { actor, hero, target, field, ally, label } = result;
+    const { hit, damage, error } = resolveDamage(result, adjust);
+    if (accept && p.kind === 'attack' && error) {
+      release(operation);
+      return toast(error, 'danger');
+    }
+    if (!receipt(operation)) return;
+    const name = heroes[p.hero]?.name || 'Héroe';
+    let text = name + ' · ' + (label || labels[p.kind]);
+    if (!accept) text += ' · Anulada';
+    else if (p.kind === 'end') stepTurn(1, p.id);
+    else if (p.kind !== 'pass') {
+      recordUndo(text, p.id);
+      if (field) setEncounter(prev => ({ ...prev, entries: prev.entries.map(e => e.id === actor.id ? { ...e, [field]: true } : e) }));
+      if (p.kind === 'attack') {
+        const enemy = table.combatants.find(c => c.id === target.id)?.name || 'Enemigo';
+        text += ' contra ' + enemy + (hit ? ' · ' + damage + ' de daño' : ' · Fallo');
+        if (hit && damage) changeHp(target, -damage, false, result.critical, actor.id);
+      }
+      if (result.item || result.spell || result.resource) updateCharacter(hero.id, h => spend(h,p,result));
+      if (p.kind === 'trade') updateCharacter(ally.id, h => ({ ...h, inventory: [...(h.inventory || []), { ...result.item, quantity: 1 }] }));
+      if (p.kind === 'inspire') updateCharacter(ally.id, h => ({ ...h, combatInspiration: {
+        name, die: hero.level >= 15 ? 12 : hero.level >= 10 ? 10 : hero.level >= 5 ? 8 : 6,
+      } }));
+      if (['help','trade','inspire'].includes(p.kind)) text += ' → ' + ally.name;
+      if (p.note) text += ' · ' + p.note;
+    }
+    const line = event(text, accept ? 'check_circle' : 'cancel', p.id);
+    send(current => completeOperation(current, operation, state => {
+      const next = { ...state, proposals: { ...state.proposals, [p.id]: { ...p, status: accept ? 'aprobada' : 'anulada' } } };
+      if (accept && isReaction(p.kind)) return logEvent(answer(next,p.request,p.hero,{ action: label, proposalId: p.id }),line);
+      return logEvent(next,line);
+    }));
+    toast(text, accept ? 'heal' : 'gold');
+  }
+  const automatic = proposals.find(p => {
+    if (reservations[p.id]) return false;
+    const evaluation = review(p);
+    return !evaluation.error && !evaluation.manual && (p.kind !== 'trade' || p.accepted) &&
+      !(p.kind === 'end' && waiting.some(r => r.kind === 'reaction'));
+  });
+  useEffect(() => {
+    if (busy || !synced || s.mode === 'manual') return;
+    const operation = Object.values(reservations).find(op => op.device === device);
+    if (operation) {
+      if (receiptIds.includes(operation.id)) {
+        const key = operation.type === 'proposal' ? 'proposals' : 'requests';
+        const id = operation.id;
+        send(current => completeOperation(current, operation, state => {
+          const existing = state[key][id];
+          if (!existing || existing.status || existing.closed) return state;
+          const patch = key === 'requests' ? { closed: true } : { status: 'procesada' };
+          return { ...state, [key]: { ...state[key], [id]: { ...existing, ...patch } } };
+        }));
+        return;
+      }
+      if (operation.turn !== turn) return release(operation);
+      const item = (operation.type === 'proposal' ? proposals : waiting).find(item => item.id === operation.id);
+      const approval = JSON.parse(sessionStorage.getItem(approvalKey(s, operation)) || 'null');
+      if (!item || !areSyncValuesEqual(approval?.operation, operation) || !areSyncValuesEqual(approval.item, item)) {
+        release(operation);
+        return toast('La solicitud cambió o perdió su confirmación. Revísala de nuevo.', 'gold');
+      }
+      const decision = { ...operation, accept: approval.accept, adjust: approval.adjust };
+      if (operation.type === 'proposal') decide(item, decision);
+      else finish(item, decision);
+    } else if (s.mode === 'auto' && automatic) reserve(automatic, 'proposal', true);
+  });
+  const manual = s.mode === 'manual';
+  useEffect(() => {
+    if (manual) return;
+    for (const p of proposals) {
+      if (notified.current.has(p.id) || (s.mode === 'auto' && automatic?.id === p.id)) continue;
+      notified.current.add(p.id);
+      toast((heroes[p.hero]?.name || 'Jugador') + ' · ' + labels[p.kind], 'gold', {
+        label: 'Revisar', onClick: () => document.getElementById('proposal-' + p.id)?.scrollIntoView({ block: 'center' }),
+      });
+    }
+  });
+  return <section className="battle-link">
+    <header>
+      <strong className="epic-heading text-accent-gold">Mesa compartida · {heroList.filter(h => s.claims[h.id]).length}/{heroList.length} fichas</strong>
+      <AppSelect ariaLabel="Modo de combate" options={options(modes)} value={s.mode} onChange={mode => {
+        if (mode === 'auto' && !window.confirm('¿Resolver automáticamente las acciones compatibles de esta mesa de confianza, incluidas las pendientes?')) return;
+        if (mode === 'manual' && (waiting.length || proposals.length) && !window.confirm('Pasar a manual cancelará las solicitudes y propuestas pendientes. ¿Continuar?')) return;
+        send(current => {
+          if (mode !== 'manual') return { ...current, mode };
+          const proposals = Object.fromEntries(Object.entries(current.proposals).map(([id, p]) =>
+            [id, p.status ? p : { ...p, status: 'anulada' }]));
+          const requests = Object.fromEntries(Object.entries(current.requests).map(([id, r]) =>
+            [id, { ...r, closed: true }]));
+          return { ...current, mode, proposals, requests, reservations: {} };
+        });
+      }}/>
+    </header>
+    {!manual && <>
+      {Object.values(reservations).filter(op => op.device !== device).map(op =>
+        <p key={op.id}>Otra pestaña del DM está resolviendo una operación.
+          <button onClick={() => { if (window.confirm('¿La otra pestaña se cerró sin resolver? Comprueba el estado antes de volver a aprobar.')) release(op); }}>Liberar operación</button>
+        </p>)}
+      {s.mode === 'auto' && <p>Se resuelven acciones compatibles. Revisa los conjuros, objetos y acciones libres.</p>}
+      {proposals.map(p => {
+        const r = review(p);
+        const edit = changes[p.id] || {};
+        const modify = patch => setChanges({ ...changes, [p.id]: { ...edit, ...patch } });
+        return <article className="call" key={p.id} id={'proposal-' + p.id}>
+          <strong>{heroes[p.hero]?.name} · {r.label || labels[p.kind]} {p.note}</strong>
+          {r.error && <p>{r.error}</p>}
+          {p.kind === 'attack' && r.target && <p>Objetivo · {r.target.name}</p>}
+          {['trade','help','inspire'].includes(p.kind) && <p>Aliado · {r.ally?.name} {p.kind === 'trade' && !p.accepted && '· Esperando aceptación'}</p>}
+          {p.kind === 'item' && p.consume && <p>Se consumirá una unidad.</p>}
+          {r.spell && <p>{r.spell.level ? 'Gasta un espacio de nivel ' + r.spell.level : 'Truco'} {r.spell.conc && ' · Concentración'}</p>}
+          {r.manual && p.kind !== 'attack' && <p>Revisa el efecto en la mesa. La aprobación registra el uso, los efectos especiales se aplican manualmente.</p>}
+          {p.kind === 'attack' && !r.error && <div className="flex flex-wrap items-center gap-sm">
+            <span>d20 {p.natural} · Total {r.total} contra CA {Number(r.target.ac) + Number(r.target.cover || 0)}</span>
+            <button onClick={() => modify({hit: !(edit.hit ?? r.hit)})}>{(edit.hit ?? r.hit) ? 'Impacto' : 'Fallo'} · Cambiar</button>
+            {(edit.hit ?? r.hit) && <>
+              {r.critical && <b>Crítico</b>}
+              <label>Daño <input type="number" min="0" max="9999" value={edit.damage ?? (r.needsDamage ? '' : r.damage)} onChange={e => modify({ damage:e.target.value })}/></label>
+              {r.needsDamage && <p>Tirada incompleta. Introduce el daño total{r.critical ? ' con los dados de crítico' : ''}.</p>}
+              {resolveDamage(r, edit).error && <p>{resolveDamage(r, edit).error}</p>}
+            </>}
+          </div>}
+          <div className="flex gap-xs">
+            <button className="primary" disabled={!!reservations[p.id] || !!r.error || (p.kind === 'attack' && !!resolveDamage(r, edit).error) || (p.kind === 'trade' && !p.accepted)} onClick={() => reserve(p,'proposal',true)}>{reservations[p.id] ? 'Procesando…' : 'Aprobar'}</button>
+            <button disabled={!!reservations[p.id]} onClick={() => reserve(p,'proposal',false)}>Anular</button>
+          </div>
+        </article>;
+      })}
+      {waiting.map(req => {
+        const difficulty = req.dc ?? dcById[req.id];
+        const count = Object.keys(req.answers).length;
+        return <article className="call" key={req.id}>
+          <strong>{req.label} · {count}/{req.heroes.length} {difficulty ? '· CD ' + difficulty : ''}</strong>
+          {req.heroes.map(id => {
+            const result = req.answers[id];
+            return <header key={id}><span>{heroes[id]?.name || 'Ausente'}</span>
+              {result ? <b>{result.action || result.total} {difficulty ? result.autoFail || result.total < difficulty ? '· Fallo' : '· Éxito' : ''}</b> :
+                req.kind !== 'reaction' && heroes[id] ? <button disabled={busy} onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const roll = await rollCheck(req,heroes[id],requestDiceRoll);
+                    if (roll) send(current => answer(current,req.id,id,roll));
+                  } finally { setBusy(false); }
+                }}>Tirar por {heroes[id].name}</button> : 'Esperando'}
+            </header>;
+          })}
+          <div className="flex flex-wrap gap-xs">
+            <button disabled={busy || !!reservations[req.id] || (req.kind !== 'initiative' && count !== req.heroes.length)} className="primary" onClick={() => reserve(req,'request',true)}>
+              {req.kind === 'initiative' ? 'Tirar restantes y comenzar' : 'Resolver y cerrar'}</button>
+            <button disabled={busy || !!reservations[req.id]} onClick={() => reserve(req,'request',false)}>Cancelar</button>
+          </div>
+        </article>;
+      })}
+      {heroList.filter(h => s.signals[h.id] || s.plans[h.id]).map(h => <p key={h.id}>{h.name} · {[s.signals[h.id],s.plans[h.id]].filter(Boolean).join(' · ')}</p>)}
+      <details>
+        <summary className="cursor-pointer py-sm text-accent-gold">Pedir iniciativa, tirada o reacción</summary>
+        <form onSubmit={request} className="grid gap-sm sm:grid-cols-2 lg:grid-cols-4">
+          <AppSelect ariaLabel="Solicitud" options={options(checks)} value={kind} onChange={setKind}/>
+          <AppSelect ariaLabel="Destinatario" options={[{ value:'',label:'Todos los presentes' },...heroList.map(h => ({ value:h.id,label:h.name }))]} value={recipient} onChange={setRecipient}/>
+          {kind === 'skill' && <AppSelect ariaLabel="Habilidad" options={named(SKILLS)} value={skill} onChange={setSkill}/>}
+          {kind === 'save' && <AppSelect ariaLabel="Atributo" options={named(ATTRS)} value={ability} onChange={setAbility}/>}
+          {kind === 'custom' && <>
+            <label>Dado d<input type="number" required min="2" max="100" value={sides} onChange={e => setSides(e.target.value)}/></label>
+            <label>Modificador <input type="number" required min="-50" max="50" value={bonus} onChange={e => setBonus(e.target.value)}/></label>
+          </>}
+          {withDc && <div className="flex flex-wrap items-center gap-xs">
+            <label>CD <input type="number" required min="1" max="99" value={dc} onChange={e => setDc(e.target.value)}/></label>
+            <label><input type="checkbox" checked={hidden} onChange={e => setHidden(e.target.checked)}/> Oculta</label>
+          </div>}
+          <input aria-label="Motivo público" placeholder="Motivo público (opcional)" value={description} maxLength={100} onChange={e => setDescription(e.target.value)}/>
+          <button type="submit" className="primary" disabled={!selected.length || waiting.some(r => r.kind === kind && r.heroes.some(id => selected.some(h => h.id === id)))}>Solicitar</button>
+        </form>
+      </details>
+      <details><summary className="cursor-pointer py-sm">Dispositivos y fichas</summary>
+        {heroList.map(h => <header key={h.id}>{h.name}
+          {s.claims[h.id] ? <button onClick={() => send(current => releaseHero(current, h.id))}>Liberar ficha</button> : 'Disponible'}
+        </header>)}
+      </details>
+    </>}
+    <Chronicle session={s}/>
+  </section>;
+}

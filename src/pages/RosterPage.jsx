@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useNavigate } from 'react-router-dom';
 import { FaDragon } from 'react-icons/fa6';
 import Icon from '../components/Icon';
+import ArmorShield from '../components/ArmorShield';
 import EmptyState from '../components/EmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
 import PromptDialog from '../components/PromptDialog';
 import AppHeader, { BrandMark } from '../components/AppHeader';
 import SetupChecklist from '../components/SetupChecklist';
+import { readHeroId } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import WelcomeTutorial from '../components/WelcomeTutorial';
 import CampaignInviteDialog from '../components/CampaignInviteDialog';
@@ -44,8 +46,6 @@ import { portraitFocusStyle } from '../utils/portraitFocus';
 
 const NOTES_KEY = 'dd5e-campaign-notes-v1';
 const WELCOME_TUTORIAL_KEY = 'dd5e-welcome-tutorial-v2';
-const DASHBOARD_ROLE_KEY = 'dd5e-dashboard-role-v1';
-const RECENT_CHARACTERS_KEY = 'dd5e-recent-characters-v1';
 const ROSTER_FAVORITES_KEY = 'dd5e-roster-favorites-v1';
 const EMPTY_PARTY_LOOT = { po: 0, pp: 0, pc: 0, items: [] };
 
@@ -67,15 +67,6 @@ const readLocalValue = (key, fallback) => {
     return parsed ?? fallback;
   } catch {
     return fallback;
-  }
-};
-
-const readDashboardRole = () => {
-  try {
-    return localStorage.getItem(DASHBOARD_ROLE_KEY) === 'dm' ? 'dm' : 'player';
-  } catch (error) {
-    console.error('No se pudo cargar el recorrido seleccionado.', error);
-    return 'player';
   }
 };
 
@@ -116,6 +107,7 @@ export default function RosterPage() {
     replaceCampaignState,
     privateCampaignState,
     replacePrivateCampaignState,
+    dashboardRole, setDashboardRole, tableHeroId,
   } = useGame();
   const navigate = useNavigate();
   const syncLabel = getSyncStatusLabel(syncStatus, onlineCount, lastSyncedAt);
@@ -123,7 +115,6 @@ export default function RosterPage() {
   const syncTitle = lastSyncedLabel
     ? `Última sincronización: ${lastSyncedLabel} · ${onlineCount} en línea`
     : 'Esta campaña todavía no se ha sincronizado';
-  const [dashboardRole, setDashboardRole] = useState(readDashboardRole);
   const [dragonRun, setDragonRun] = useState(0);
   const [favoriteIdsByCampaign, setFavoriteIdsByCampaign] = useState(() =>
     readLocalValue(ROSTER_FAVORITES_KEY, {}),
@@ -237,14 +228,6 @@ export default function RosterPage() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(DASHBOARD_ROLE_KEY, dashboardRole);
-    } catch (error) {
-      console.error('No se pudo guardar el recorrido seleccionado.', error);
-    }
-  }, [dashboardRole]);
-
-  useEffect(() => {
-    try {
       localStorage.setItem(ROSTER_FAVORITES_KEY, JSON.stringify(favoriteIdsByCampaign));
     } catch (error) {
       console.error('No se pudieron guardar los personajes favoritos.', error);
@@ -305,7 +288,8 @@ export default function RosterPage() {
   };
 
   const openJoinInviteDialog = (event) => {
-    event.currentTarget.closest('details').open = false;
+    const menu = event.currentTarget.closest('details');
+    if (menu) menu.open = false;
     setJoinInviteCode('');
     setJoinInviteError('');
     inviteOpenedFromLinkRef.current = false;
@@ -523,12 +507,17 @@ export default function RosterPage() {
     [characters, favoriteCharacterIds],
   );
   const heroes = rosterCharacters;
-  const recentByCampaign = readLocalValue(RECENT_CHARACTERS_KEY, {});
-  const recentCharacterId = recentByCampaign && typeof recentByCampaign === 'object'
-    ? recentByCampaign[campaignId]
-    : null;
-  const recentCharacter = characters.find((character) => character.id === recentCharacterId);
-  const primaryCharacter = recentCharacter || characters[0];
+  const recentId = readHeroId(campaignId);
+  const recentCharacter = characters.find(c => c.id === recentId);
+  const table = campaignState.liveTable;
+  const dm = dashboardRole === 'dm';
+  const present = characters.filter(c => campaignState.playerInfo?.attendance?.[c.id] !== false);
+  const playingId = tableHeroId || readHeroId(campaignId, true);
+  const playing = present.find(c => c.id === playingId) || present[0];
+  const myTurn = !dm && playing && table?.activeCharacterId === playing.id;
+  const needsSave = playing?.hp?.current === 0 && !playing.dead && !playing.deathSaves?.stable;
+  const session = dm ? privateCampaignState.dmTopics?.session : null;
+  const scene = campaignState.playerInfo?.playerBoard?.sceneTitle;
   const lowHealthCount = characters.filter(
     (character) => effectiveCurrentHp(character) / effectiveMaxHp(character) <= 0.25,
   ).length;
@@ -537,29 +526,6 @@ export default function RosterPage() {
   const avgLevel = characters.length
     ? Math.round(characters.reduce((sum, c) => sum + c.level, 0) / characters.length)
     : 1;
-  const dashboardShortcuts = dashboardRole === 'dm'
-    ? [
-      { icon: 'edit_note', label: 'Preparar', detail: 'Escenas y recursos', onClick: () => navigate('/dm') },
-      { icon: 'groups', label: 'Mesa', detail: 'Diario y recursos del grupo', onClick: () => navigate('/mesa') },
-      { icon: 'swords', label: 'Combate', detail: 'Encuentros y turnos', onClick: () => navigate('/combate') },
-    ]
-    : [
-      {
-        icon: 'person',
-        label: 'Personajes',
-        detail: characters.length
-          ? `${characters.length} ${characters.length === 1 ? 'ficha' : 'fichas'} del grupo`
-          : 'Crea o importa una ficha',
-        onClick: () => document.getElementById('personajes')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-      },
-      {
-        icon: primaryCharacter ? 'auto_stories' : 'person_add',
-        label: primaryCharacter ? 'Grimorio' : 'Crear personaje',
-        detail: primaryCharacter ? 'Conjuros y recursos' : 'Diseña tu primer héroe',
-        onClick: () => navigate(primaryCharacter ? `/grimorio/${primaryCharacter.id}` : '/forja'),
-      },
-      { icon: 'groups', label: 'Mesa', detail: 'Diario, pistas y botín', onClick: () => navigate('/mesa') },
-    ];
   const setupSteps = [
     {
       id: 'hero',
@@ -583,37 +549,35 @@ export default function RosterPage() {
     },
   ];
 
-  const nextStep = dashboardRole === 'dm'
-    ? {
-      eyebrow: 'Tu siguiente paso · DM',
-      title: 'Prepara la sesión',
-      description: 'Organiza la aventura, los encuentros y las herramientas para dirigir.',
-      action: 'Abrir centro de mando',
-      note: 'Preparación y combate quedan a un paso.',
+  const nextStep = (() => {
+    if (table?.turns?.length) {
+      const saving = myTurn && needsSave;
+      return {
+        eyebrow: 'Combate · Ronda ' + table.round,
+        title: myTurn ? 'Es tu turno, ' + playing.name : 'Turno de ' + table.activeName,
+        description: saving ? 'Tienes 0 PG. Revisa si debes tirar una salvación contra muerte.' :
+          dm ? 'Continúa con el orden de iniciativa y las acciones del grupo.' :
+          myTurn ? 'Elige tu acción y envíasela al DM.' : 'Sigue los turnos y responde a las solicitudes del DM.',
+        action: dm ? 'Volver al combate' : saving ? 'Salvación contra muerte' : myTurn ? 'Jugar mi turno' : 'Entrar a la mesa',
+        path: dm ? '/combate' : saving && !activeCampaign?.isRemote ? '/hoja/' + playing.id + '#salvacion' : '/mesa#acciones',
+        icon: 'swords',
+      };
     }
-    : recentCharacter
-      ? {
-        eyebrow: 'Tu siguiente paso · Jugador',
-        title: 'Vuelve a la aventura',
-        description: `Retoma la ficha de ${recentCharacter.name} o sigue con tu grupo en la mesa.`,
-        action: `Continuar con ${recentCharacter.name}`,
-        note: 'Tu ficha y tu mesa quedan a un paso.',
-      }
-      : characters.length
-        ? {
-          eyebrow: 'Tu siguiente paso · Jugador',
-          title: 'Elige a tu personaje',
-          description: 'Abre una ficha del grupo o continúa la sesión desde la mesa.',
-          action: 'Ver personajes',
-          note: 'Elige una ficha para continuar.',
-        }
-        : {
-          eyebrow: 'Tu siguiente paso · Jugador',
-          title: 'Crea tu primer personaje',
-          description: 'Prepara una ficha y empieza a construir tu lugar en la aventura.',
-          action: 'Crear personaje',
-          note: 'La aventura empieza con tu héroe.',
-        };
+    if (dm) {
+      const active = session?.status === 'active';
+      return { eyebrow: active ? 'Sesión en curso' : 'Director de juego', title: active ? session.title || 'Continuar sesión' : 'Prepara la sesión',
+        description: active ? scene || session.sceneTitle || 'Retoma la última escena.' : 'Organiza las escenas y los encuentros de tu próxima partida.',
+        action: active ? 'Continuar sesión' : 'Preparar campaña', path: active ? '/dm?area=director' : '/dm', icon:'shield_person' };
+    }
+    if (scene && characters.length) return { eyebrow:'En la mesa', title:scene,
+      description:playerRecap.objective || 'Consulta la escena y las pistas del grupo.', action:'Continuar aventura', path:'/mesa', icon:'groups' };
+    if (playerRecap.summary && characters.length) return { eyebrow:'Última sesión',title:playerRecap.sessionTitle || 'Dónde quedó la aventura',
+      description:playerRecap.objective || 'Recuerda lo ocurrido y consulta la siguiente pista.',action:'Ver resumen',path:'/#resumen',icon:'history_edu' };
+    if (recentCharacter) return { eyebrow:'Última ficha',title:recentCharacter.name,
+      description:recentCharacter.classLine || 'Retoma tu aventura.',action:'Continuar con ' + recentCharacter.name,path:'/hoja/' + recentCharacter.id,icon:'person' };
+    return characters.length ? { eyebrow:'Tu grupo',title:'Elige a tu personaje',description:'Abre una ficha para empezar a jugar.',action:'Ver personajes',path:'/#personajes',icon:'groups' }
+      : { eyebrow:'Primera partida',title:'Crea tu primer personaje',description:'Elige su especie, clase y habilidades en la Forja.',action:'Crear personaje',path:'/forja',icon:'person_add' };
+  })();
 
   const openHeroCodeDialog = () => {
     setHeroCodeError('');
@@ -692,28 +656,14 @@ export default function RosterPage() {
     }
   };
 
-  const continueFromDashboard = () => {
-    if (dashboardRole === 'dm') {
-      navigate('/dm');
-      return;
-    }
-    if (recentCharacter) {
-      navigate(`/hoja/${recentCharacter.id}`);
-      return;
-    }
-    if (characters.length) {
-      document.getElementById('personajes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-    navigate('/forja');
-  };
+  const continueFromDashboard = () => navigate(nextStep.path);
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <AppHeader>
-        <BrandMark />
+        <div className="home-brand"><BrandMark subtitle="" /></div>
 
-          <div className="relative z-[60] flex w-full min-w-0 items-center justify-between gap-xs lg:w-auto lg:justify-end lg:gap-sm">
+          <div className="home-controls relative z-[60] flex w-full min-w-0 items-center justify-between gap-xs lg:w-auto lg:justify-end lg:gap-sm">
             <details
               ref={campaignMenuRef}
               className="relative z-[70] min-w-0 max-w-60 flex-1 lg:flex-none"
@@ -916,14 +866,29 @@ export default function RosterPage() {
                 )}
               </div>
             </details>
-            <button
-              type="button"
-              onClick={() => navigate('/mesa')}
-              className="group inline-flex min-h-11 shrink-0 items-center justify-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm font-semibold text-text-primary transition-[transform,border-color,color,background-color] duration-150 hover:border-accent-gold/50 hover:bg-surface-hover hover:text-accent-gold active:scale-[0.98]"
-            >
-              <Icon name="groups" size={18} className="shrink-0 text-accent-gold/80 transition-colors group-hover:text-accent-gold" />
-              Mesa
-            </button>
+            {activeCampaign?.role !== 'member' && (
+          <div role="group" aria-label="Elegir recorrido" className="grid grid-cols-2 gap-1 rounded-lg border border-outline/40 bg-surface-1 p-1 sm:w-auto ">
+            {[
+              ['player', 'Jugador', 'person'],
+              ['dm', 'DM', 'shield_person'],
+            ].map(([role, label, icon]) => (
+              <button
+                key={role}
+                type="button"
+                aria-pressed={dashboardRole === role}
+                onClick={() => setDashboardRole(role)}
+                className={`inline-flex min-h-11 items-center justify-center gap-xs rounded px-sm text-label-sm font-semibold transition-colors ${
+                  dashboardRole === role
+                    ? 'bg-accent-gold/15 text-accent-gold'
+                    : 'text-text-secondary hover:bg-surface-2 hover:text-text-primary'
+                }`}
+              >
+                <Icon name={icon} size={18} />
+                {label}
+              </button>
+            ))}
+          </div>
+            )}
             <details
               ref={moreMenuRef}
               className="group relative"
@@ -938,10 +903,10 @@ export default function RosterPage() {
             >
               <summary className="inline-flex min-h-11 shrink-0 cursor-pointer list-none items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm font-semibold text-text-primary transition-[transform,border-color,color,background-color] duration-150 hover:border-accent-gold/50 hover:bg-surface-hover hover:text-accent-gold active:scale-[0.98]">
                 <Icon name="menu" size={18} className="shrink-0 text-accent-gold/80" />
-                Menú
+                <span className="hidden sm:inline">Gestión</span><span className="sr-only sm:hidden">Gestión</span>
                 <Icon name="expand_more" size={18} className="shrink-0 transition-transform group-open:rotate-180" />
               </summary>
-              <div className="absolute right-0 top-full z-50 mt-xs flex w-60 max-w-[calc(100vw-2rem)] flex-col gap-xs rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
+              <div className="absolute max-h-[60dvh] overflow-y-auto right-0 top-full z-50 mt-xs flex w-60 max-w-[calc(100vw-2rem)] flex-col gap-xs rounded-lg border border-outline/50 bg-surface-1 p-sm shadow-xl">
                 <button
                   type="button"
                   onClick={openWelcomeTutorial}
@@ -949,39 +914,6 @@ export default function RosterPage() {
                 >
                   <Icon name="auto_stories" size={18} />
                   Cómo empezar
-                </button>
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.currentTarget.closest('details').open = false;
-                    navigate('/aprender');
-                  }}
-                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
-                >
-                  <Icon name="school" size={18} />
-                  Guía para principiantes
-                </button>
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.currentTarget.closest('details').open = false;
-                    navigate('/dm');
-                  }}
-                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
-                >
-                  <Icon name="shield_person" size={18} />
-                  Mesa del DM
-                </button>
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.currentTarget.closest('details').open = false;
-                    navigate('/combate');
-                  }}
-                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
-                >
-                  <Icon name="swords" size={18} />
-                  Combate
                 </button>
                 <InstallAppButton toast={toast} />
                 <BeginnerModeToggle className="w-full justify-start" showLabel />
@@ -1054,45 +986,10 @@ export default function RosterPage() {
         </div>
       )}
 
-      <main className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col gap-xl px-md py-lg page-enter sm:px-lg sm:py-xl">
-        <section className="flex flex-col gap-md sm:flex-row sm:items-end sm:justify-between" aria-labelledby="dashboard-title">
-          <div className="min-w-0">
-            <span className="inline-flex items-center gap-xs text-label-sm font-semibold uppercase tracking-[0.14em] text-accent-gold">
-              <Icon name="auto_awesome" size={15} />
-              La aventura
-            </span>
-            <h1 id="dashboard-title" tabIndex="-1" className="fantasy-title mt-xs text-[clamp(1.7rem,7vw,2.6rem)] leading-tight text-text-primary">
-              Tu aventura empieza aquí
-            </h1>
-            <p className="mt-xs max-w-[38rem] text-body-md text-text-secondary">
-              Elige tu recorrido y encuentra el siguiente paso de la campaña.
-            </p>
-          </div>
-          <div role="group" aria-label="Elegir recorrido" className="grid w-full grid-cols-2 gap-1 rounded-lg border border-outline/40 bg-surface-1 p-1 sm:w-auto sm:min-w-64">
-            {[
-              ['player', 'Jugador', 'person'],
-              ['dm', 'DM', 'shield_person'],
-            ].map(([role, label, icon]) => (
-              <button
-                key={role}
-                type="button"
-                aria-pressed={dashboardRole === role}
-                onClick={() => setDashboardRole(role)}
-                className={`inline-flex min-h-11 items-center justify-center gap-xs rounded px-md text-label-sm font-semibold transition-colors ${
-                  dashboardRole === role
-                    ? 'bg-accent-gold text-on-accent-gold'
-                    : 'text-text-secondary hover:bg-surface-2 hover:text-text-primary'
-                }`}
-              >
-                <Icon name={icon} size={18} />
-                {label}
-              </button>
-            ))}
-          </div>
-        </section>
-
+      <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-lg px-md py-md page-enter sm:px-lg sm:py-lg">
+        <h1 id="dashboard-title" tabIndex="-1" className="sr-only">Inicio de {activeCampaign?.name || 'Death & Plays'}</h1>
         <section aria-labelledby="campaign-title" className="grid min-w-0 gap-md lg:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
-          <div className="relative isolate min-h-[15rem] overflow-hidden rounded-lg border border-outline/50 bg-surface-2 sm:min-h-[19rem] lg:min-h-[22rem]">
+          <div className="relative isolate min-h-[11rem] overflow-hidden rounded-lg border border-outline/50 bg-surface-2 sm:min-h-[19rem] lg:min-h-[17rem]">
             <img
               src={campaignCover}
               srcSet={campaignCoverSrcSet}
@@ -1198,17 +1095,15 @@ export default function RosterPage() {
               className="mt-md inline-flex min-h-12 w-full min-w-0 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold shadow-sm shadow-accent-gold/10 transition-[transform,filter,box-shadow] duration-150 hover:brightness-110 hover:shadow-accent-gold/20 active:scale-[0.98] sm:w-auto sm:self-start"
             >
               <Icon
-                name={dashboardRole === 'dm' ? 'shield_person' : recentCharacter ? 'history' : characters.length ? 'groups' : 'person_add'}
+                name={nextStep.icon}
                 size={18}
               />
               <span className="min-w-0 truncate">{nextStep.action}</span>
             </button>
-            <div className="mt-sm flex items-start gap-xs text-label-sm text-text-secondary">
-              <Icon name="route" size={16} className="mt-0.5 shrink-0 text-accent-gold" />
-              <span>{nextStep.note}</span>
-            </div>
-            <SetupChecklist steps={setupSteps} />
-            {dashboardRole === 'player' && beginnerMode && (
+            {!characters.length && isCloudSync && <button className="mt-sm min-h-11 text-accent-gold text-label-sm" onClick={openJoinInviteDialog}>Unirse a una campaña</button>}
+            {beginnerMode && !dm && (!hasVisitedTable || !characters.length) && <details className="mt-sm text-body-sm text-text-secondary">
+              <summary className="cursor-pointer py-sm">Primeros pasos</summary>
+              <SetupChecklist steps={setupSteps} />
               <button
                 type="button"
                 onClick={() => navigate('/aprender')}
@@ -1217,73 +1112,17 @@ export default function RosterPage() {
                 <Icon name="school" size={18} />
                 ¿Primera vez? Ver guía
               </button>
-            )}
+            </details>}
           </article>
         </section>
-
-        <section aria-labelledby="quick-actions-title" className="flex flex-col gap-md">
-          <div>
-            <span className="text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">Accesos rápidos</span>
-            <h2 id="quick-actions-title" className="epic-heading mt-xs text-title-lg text-text-primary sm:text-headline-lg">
-              Herramientas de la aventura
-            </h2>
-          </div>
-          <div className="grid grid-cols-1 gap-sm sm:grid-cols-3">
-            {dashboardShortcuts.map(({ icon, label, detail, onClick }) => (
-              <button
-                key={label}
-                type="button"
-                onClick={onClick}
-                className="group flex min-h-[4.5rem] w-full min-w-0 items-center gap-md rounded-lg border border-outline/35 bg-surface-1 p-sm text-left transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 hover:border-accent-gold/50 hover:bg-surface-2 sm:min-h-28 sm:flex-col sm:items-start sm:justify-between sm:p-md"
-              >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-accent-gold transition-colors group-hover:bg-accent-gold/10">
-                  <Icon name={icon} size={21} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-body-sm font-semibold text-text-primary">{label}</span>
-                  <span className="mt-0.5 block truncate text-label-sm text-text-secondary">{detail}</span>
-                </span>
-                <Icon name="arrow_forward" size={18} className="shrink-0 text-text-secondary transition-transform group-hover:translate-x-0.5 group-hover:text-accent-gold sm:self-end" />
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {(playerRecap.summary || playerRecap.objective || playerRecap.nextLead || playerRecap.knownNames) && (
-          <section className="rounded-lg border border-semantic-magic/35 bg-surface-1 p-md">
-            <div className="mb-sm flex items-center gap-xs">
-              <Icon name="history_edu" size={18} className="text-semantic-magic" />
-              <h2 className="epic-heading text-title-md text-semantic-magic">Dónde quedó la aventura</h2>
-            </div>
-            <div className="grid grid-cols-1 gap-sm sm:grid-cols-2">
-              {[
-                ['Resumen', playerRecap.summary],
-                ['Objetivo del grupo', playerRecap.objective],
-                ['Siguiente pista', playerRecap.nextLead],
-                ['Personas y lugares conocidos', playerRecap.knownNames],
-              ].filter(([, value]) => value).map(([label, value]) => (
-                <div key={label} className="rounded bg-surface-2 p-sm">
-                  <h3 className="text-label-sm font-semibold text-text-primary">{label}</h3>
-                  <p className="mt-1 whitespace-pre-wrap text-body-sm text-text-secondary">{value}</p>
-                </div>
-              ))}
-            </div>
-            {playerRecap.rewards && (
-              <p className="mt-sm text-label-sm text-accent-gold">
-                Recompensas: {playerRecap.rewards}
-              </p>
-            )}
-          </section>
-        )}
 
         <section id="personajes" aria-labelledby="roster-heading" className="scroll-mt-24 flex flex-col gap-md">
           <div className="flex items-center justify-between gap-sm">
             <h2 id="roster-heading" className="epic-heading text-headline-lg text-accent-gold">
               Personajes ({heroes.length})
             </h2>
-            <span className="text-label-sm text-text-secondary">Selecciona una ficha para abrirla</span>
+            {heroes.length > 0 && <span className="text-label-sm text-text-secondary">Selecciona una ficha para abrirla</span>}
           </div>
-
           {characters.length === 0 ? (
             <div
               role="status"
@@ -1300,15 +1139,19 @@ export default function RosterPage() {
                 </span>
                 <div>
                   <h3 className="epic-heading text-title-md text-accent-gold">
-                    {isCampaignLoading ? 'Cargando campaña' : 'Empieza tu aventura'}
+                    {isCampaignLoading ? 'Cargando campaña' : '¿Ya tienes una ficha?'}
                   </h3>
                   <p className="mt-xs text-body-sm text-text-secondary">
                     {isCampaignLoading
                       ? 'Estamos cargando los personajes compartidos.'
-                      : 'Aún no hay personajes. Al crear uno, su ficha aparecerá aquí.'}
+                      : 'Importa un personaje con su código o desde un archivo.'}
                   </p>
                 </div>
               </div>
+              {!isCampaignLoading && <div className="flex flex-wrap gap-sm sm:ml-auto">
+                <button onClick={openHeroCodeDialog} className="min-h-11 rounded border-subtle px-md text-label-sm text-accent-gold">Por código</button>
+                <button onClick={() => importRef.current?.click()} disabled={importingFile} className="min-h-11 rounded border-subtle px-md text-label-sm text-text-primary">Desde archivo</button>
+              </div>}
             </div>
           ) : (
           <div className="grid grid-cols-1 items-stretch gap-lg md:grid-cols-2 lg:grid-cols-3">
@@ -1398,25 +1241,7 @@ export default function RosterPage() {
                         </span>
                       </div>
                       <div className="flex items-center justify-center bg-surface-2 border-subtle rounded p-sm">
-                        <div className="relative h-[3.4rem] w-11 text-text-secondary" title={`Clase de armadura: ${hero.ac}`}>
-                          <svg
-                            viewBox="0 0 48 58"
-                            className="absolute inset-0 h-full w-full"
-                            aria-hidden="true"
-                          >
-                            <path
-                              d="M24 2 42 7v31c0 7.5-6 13.7-18 18C12 51.7 6 45.5 6 38V7L24 2Z"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.25"
-                              strokeLinejoin="round"
-                            />
-                          </svg>
-                          <span className="absolute inset-0 z-10 flex -translate-y-1 flex-col items-center justify-center leading-none text-text-primary">
-                            <span className="text-[9px] font-bold tracking-[0.06em]">CA</span>
-                            <span className="mt-px font-stat text-[1.2rem] tabular-data">{hero.ac}</span>
-                          </span>
-                        </div>
+                        <ArmorShield value={hero.ac} className="h-[3.7rem] w-[2.9rem]" />
                       </div>
                       <div className="bg-surface-2 border-subtle rounded p-sm">
                         <span className="text-label-sm text-text-secondary block">Inic.</span>
@@ -1493,6 +1318,33 @@ export default function RosterPage() {
           )}
         </section>
 
+        {(playerRecap.summary || playerRecap.objective || playerRecap.nextLead || playerRecap.knownNames || playerRecap.rewards) && (
+          <section id="resumen" className="rounded-lg border border-semantic-magic/35 bg-surface-1 p-md">
+            <div className="mb-sm flex items-center gap-xs">
+              <Icon name="history_edu" size={18} className="text-semantic-magic" />
+              <h2 className="epic-heading text-title-md text-semantic-magic">Dónde quedó la aventura</h2>
+            </div>
+            <div className="grid grid-cols-1 gap-sm sm:grid-cols-2">
+              {[
+                ['Resumen', playerRecap.summary],
+                ['Objetivo del grupo', playerRecap.objective],
+                ['Siguiente pista', playerRecap.nextLead],
+                ['Personas y lugares conocidos', playerRecap.knownNames],
+              ].filter(([, value]) => value).map(([label, value]) => (
+                <div key={label} className="rounded bg-surface-2 p-sm">
+                  <h3 className="text-label-sm font-semibold text-text-primary">{label}</h3>
+                  <p className="mt-1 whitespace-pre-wrap text-body-sm text-text-secondary">{value}</p>
+                </div>
+              ))}
+            </div>
+            {playerRecap.rewards && (
+              <p className="mt-sm text-label-sm text-accent-gold">
+                Recompensas: {playerRecap.rewards}
+              </p>
+            )}
+          </section>
+        )}
+
         <CampaignHistoryPanel
           campaignId={campaignId}
           isRemote={Boolean(activeCampaign?.isRemote)}
@@ -1500,7 +1352,7 @@ export default function RosterPage() {
           toast={toast}
         />
 
-        <details className="bg-surface-1 border-subtle rounded-lg p-md group">
+        <details id="gestion" className="bg-surface-1 border-subtle rounded-lg p-md group">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-sm">
             <span className="flex items-center gap-sm">
               <Icon name="settings" size={18} className="text-accent-gold" />
@@ -1647,7 +1499,9 @@ export default function RosterPage() {
                   {characters.map((c) => (
                     <tr key={c.id} className="hover:bg-surface-2/50">
                       <td className="py-xs pr-sm font-semibold text-text-primary">{c.name}</td>
-                      <td className="py-xs px-sm text-center text-accent-gold font-bold">{c.ac}</td>
+                      <td className="py-xs px-sm text-center">
+                        <ArmorShield value={c.ac} showLabel={false} className="h-9 w-[1.75rem]" />
+                      </td>
                       <td className={`py-xs px-sm text-center font-semibold ${hpTextClass(c)}`}>
                         {effectiveCurrentHp(c)}/{effectiveMaxHp(c)}
                       </td>

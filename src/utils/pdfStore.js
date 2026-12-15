@@ -1,0 +1,59 @@
+import { buildAdventureDmGuide, extractPdfText, formatCampaignSections } from './pdfText';
+
+const DB_NAME = 'dd5e-pdfs';
+const STORE_NAME = 'files';
+const DB_VERSION = 1;
+
+const openDatabase = () =>
+  new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('Este navegador no puede guardar archivos.'));
+      return;
+    }
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        store.createIndex('campaignId', 'campaignId');
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('No se pudo abrir el archivo.'));
+  });
+
+const runRequest = async (mode, action) => {
+  const db = await openDatabase();
+  try {
+    return await new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, mode);
+      const store = transaction.objectStore(STORE_NAME);
+      const request = action(store);
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error || new Error('No se pudo completar la operación.'));
+      request.onerror = () => reject(request.error || new Error('No se pudo guardar el PDF.'));
+    });
+  } finally {
+    db.close();
+  }
+};
+
+export const savePdfFile = (record) => runRequest('readwrite', (store) => store.put(record));
+
+export const getPdfFile = (id) => runRequest('readonly', (store) => store.get(id));
+
+// Las guías antiguas conservan sus archivos y los identificadores usados por los borradores.
+export async function getCampaignGuide(id) {
+  const record = await getPdfFile(id);
+  if (!record?.guide || record.guide.version >= 2) return record;
+  if (!record.adventureBlob || !record.statsBlob) return record;
+  const adventure = await extractPdfText(record.adventureBlob);
+  const stats = await extractPdfText(record.statsBlob);
+  const guide = buildAdventureDmGuide(adventure.text, stats.text, record.guide);
+  if (!guide.scenes.length || !guide.statBlocks.length) return record;
+  const updated = { ...record, guide, sections: formatCampaignSections(adventure.text).sections };
+  await savePdfFile(updated);
+  return updated;
+}
+
+export const deletePdfFile = (id) => runRequest('readwrite', (store) => store.delete(id));

@@ -18,144 +18,18 @@ export const ATTRS = [
 ];
 
 const LINEAGES_DEFS = [
-  {
-    name: 'Humano',
-    bonuses: { fue: 1, des: 1, con: 1, int: 1, sab: 1, car: 1 },
-    bonusLabel: '+1 a todos los atributos',
-    speed: 9,
-    short: 'Versátil · 9 m',
-    traits: 'Un idioma adicional, competencia en una habilidad a elección.',
-    desc: 'El pueblo más adaptable de Faerûn; brilla en cualquier tarea.',
-  },
-  {
-    name: 'Humano Variante',
-    bonuses: { fue: 1, car: 1 },
-    bonusLabel: '+1 FUE, +1 CAR',
-    speed: 9,
-    short: 'Dote adicional · 9 m',
-    traits: 'Dote adicional, +1 a dos atributos distintos, competencia con un idioma extra.',
-    desc: 'Ambicioso y adaptable, aprende más rápido que nadie.',
-  },
-  {
-    name: 'Alto Elfo',
-    bonuses: { des: 2, int: 1 },
-    bonusLabel: '+2 DES, +1 INT',
-    speed: 9,
-    short: 'Truco extra · 9 m',
-    traits: 'Visión en la Oscuridad 18 m, Linaje Feérico, Trance, truco de mago adicional.',
-    desc: 'Erudito de la magia antigua con destreza felina.',
-  },
-  {
-    name: 'Elfo del Bosque',
-    bonuses: { des: 2, sab: 1 },
-    bonusLabel: '+2 DES, +1 SAB',
-    speed: 10.5,
-    short: 'Pies Ligeros · 10,5 m',
-    traits: 'Visión en la Oscuridad 18 m, Linaje Feérico, Trance, Pies Ligeros (10,5 m), ocultarse fácilmente.',
-    desc: 'Cazador silencioso criado entre los árboles.',
-  },
-  {
-    name: 'Drow (Elfo Oscuro)',
-    bonuses: { des: 2, car: 1 },
-    bonusLabel: '+2 DES, +1 CAR',
-    speed: 9,
-    short: 'Visión 36 m · 9 m',
-    traits: 'Visión en la Oscuridad Superior 36 m, Sensibilidad a la Luz Solar, Magia Drow.',
-    desc: 'Nacido en la Infraoscuridad, entre intrigas y veneno.',
-  },
-  {
-    name: 'Enano de las Colinas',
-    bonuses: { con: 2, sab: 1 },
-    bonusLabel: '+2 CON, +1 SAB',
-    speed: 7.5,
-    short: '+1 PG/Nivel · 7,5 m',
-    traits: 'Visión en la Oscuridad 18 m, Fortaleza Enana (+1 PG/nivel), Resistencia al Veneno.',
-    desc: 'Constitución inquebrantable y resistencia al veneno.',
-  },
-  {
-    name: 'Enano de la Montaña',
-    bonuses: { con: 2, fue: 2 },
-    bonusLabel: '+2 CON, +2 FUE',
-    speed: 7.5,
-    short: 'Armadura media · 7,5 m',
-    traits: 'Visión en la Oscuridad 18 m, Entrenamiento de Combate Enano (armaduras ligeras y medias).',
-    desc: 'Forjado en la piedra y el acero de las fortalezas profundas.',
-  },
-  {
-    name: 'Mediano Piesligeros',
-    bonuses: { des: 2, car: 1 },
-    bonusLabel: '+2 DES, +1 CAR',
-    speed: 7.5,
-    short: 'Afortunado · 7,5 m',
-    traits: 'Afortunado (repetir 1 natural), Valiente (ventaja contra miedo), Agilidad Mediana.',
-    desc: 'Curioso, escurridizo y protegido por una suerte asombrosa.',
-  },
-  {
-    name: 'Mediano Fortachón',
-    bonuses: { des: 2, con: 1 },
-    bonusLabel: '+2 DES, +1 CON',
-    speed: 7.5,
-    short: 'Resistencia · 7,5 m',
-    traits: 'Afortunado, Valiente, Resiliencia Fortachona (ventaja contra veneno).',
-    desc: 'Robusto y terco, más duro de lo que su tamaño sugiere.',
-  },
-  {
-    name: 'Dragonborn',
-    bonuses: { fue: 2, car: 1 },
-    bonusLabel: '+2 FUE, +1 CAR',
-    speed: 9,
-    short: 'Aliento · 9 m',
-    traits: 'Ancestro Dracónico, Arma de Aliento, Resistencia al Daño (tipo dracónico).',
-    desc: 'Orgulloso descendiente de dragones con aliento elemental.',
-  },
-  {
-    name: 'Gnomo del Bosque',
-    bonuses: { int: 2, des: 1 },
-    bonusLabel: '+2 INT, +1 DES',
-    speed: 7.5,
-    short: 'Ilusión natural · 7,5 m',
-    traits: 'Visión en la Oscuridad 18 m, Astucia Gnoma, Ilusionista Natural.',
-    desc: 'Tramposo diminuto que conversa con bestias y espejismos.',
-  },
-  {
-    name: 'Gnomo de las Rocas',
-    bonuses: { int: 2, con: 1 },
-    bonusLabel: '+2 INT, +1 CON',
-    speed: 7.5,
-    short: 'Bricolaje · 7,5 m',
-    traits: 'Visión en la Oscuridad 18 m, Astucia Gnoma, Conocimiento de Artífice (trastos).',
-    desc: 'Inventor incansable de artilugios y explosiones controladas.',
-  },
-  {
-    name: 'Semielfo',
-    bonuses: { car: 2, con: 1 },
-    bonusLabel: '+2 CAR, +1 CON',
-    speed: 9,
-    short: 'Visión Oscuridad · 9 m',
-    traits: 'Visión en la Oscuridad 18 m, Linaje Feérico, Versatilidad con Habilidades (2).',
-    desc: 'Versátil, carismático y resistente a encantamientos.',
-  },
-  {
-    name: 'Semiorco',
-    bonuses: { fue: 2, con: 1 },
-    bonusLabel: '+2 FUE, +1 CON',
-    speed: 9,
-    short: 'Implacable · 9 m',
-    traits: 'Visión en la Oscuridad 18 m, Amenazador, Resistencia Implacable, Ataques Salvajes.',
-    desc: 'Furia y aguante heredados de dos mundos en guerra.',
-  },
-  {
-    name: 'Tiefling',
-    bonuses: { car: 2, int: 1 },
-    bonusLabel: '+2 CAR, +1 INT',
-    speed: 9,
-    short: 'Resistencia Fuego · 9 m',
-    traits: 'Visión en la Oscuridad 18 m, Resistencia Infernal (Fuego), Legado Infernal.',
-    desc: 'Herencia infernal con magia innata y resistencia al fuego.',
-  },
+  { name: 'Dragonborn', bonuses: {}, bonusLabel: 'Herencia dracónica', speed: 9, short: 'Aliento y resistencia · 9 m', traits: 'Herencia dracónica a elección, arma de aliento, resistencia al daño, visión en la oscuridad y vuelo temporal desde nivel 5.', desc: 'Descendiente de dragones con aliento elemental y alas espectrales.', artSlug: 'dragonborn' },
+  { name: 'Enano', bonuses: {}, bonusLabel: 'Resiliencia enana', speed: 9, short: 'Visión 36 m · 9 m', traits: 'Visión en la oscuridad 36 m, resistencia al veneno, +1 PG por nivel y percepción de piedra temporal.', desc: 'Forjado por la piedra: resistente al veneno y capaz de sentir la roca.', artSlug: 'enano-montana', hpPerLevel: 1 },
+  { name: 'Elfo', bonuses: {}, bonusLabel: 'Linaje élfico', speed: 9, short: 'Trance · 9 m', traits: 'Elige linaje drow, alto elfo o elfo del bosque; visión en la oscuridad, ascendencia feérica, una habilidad perceptiva y trance.', desc: 'Ser feérico de larga vida; su linaje determina su magia innata.', artSlug: 'alto-elfo' },
+  { name: 'Gnomo', bonuses: {}, bonusLabel: 'Astucia gnoma', speed: 9, short: 'Visión 18 m · 9 m', traits: 'Visión en la oscuridad y ventaja en salvaciones de Inteligencia, Sabiduría y Carisma; elige linaje del bosque o de las rocas.', desc: 'Pequeño, ingenioso y mágico, experto en ilusiones o artefactos.', artSlug: 'gnomo-rocas' },
+  { name: 'Goliat', bonuses: {}, bonusLabel: 'Herencia gigante', speed: 10.5, short: 'Forma grande · 10,5 m', traits: 'Elige una herencia gigante; forma grande temporal desde nivel 5 y constitución poderosa para carga y agarres.', desc: 'Descendiente de gigantes, imponente y marcado por un poder ancestral.', artSlug: 'semiorco' },
+  { name: 'Mediano', bonuses: {}, bonusLabel: 'Afortunado', speed: 9, short: 'Suerte · 9 m', traits: 'Ventaja contra miedo, movimiento entre criaturas grandes, repetir los 1 en d20 y sigilo natural.', desc: 'Pequeño, valiente y sorprendentemente afortunado.', artSlug: 'mediano-piesligeros' },
+  { name: 'Humano', bonuses: {}, bonusLabel: 'Versátil', speed: 9, short: 'Inspiración · 9 m', traits: 'Inspiración heroica tras descansos largos, competencia en una habilidad y una dote de origen adicional.', desc: 'Adaptable y ambicioso, capaz de destacar en cualquier senda.', artSlug: 'humano' },
+  { name: 'Orco', bonuses: {}, bonusLabel: 'Implacable', speed: 9, short: 'Visión 36 m · 9 m', traits: 'Visión en la oscuridad 36 m, carrera de adrenalina con PG temporales y resistencia implacable.', desc: 'Viajero resistente, impulsado por gran aguante y determinación.', artSlug: 'semiorco' },
+  { name: 'Tiefling', bonuses: {}, bonusLabel: 'Legado infernal', speed: 9, short: 'Visión 18 m · 9 m', traits: 'Visión en la oscuridad, taumaturgia y legado abisal, ctónico o infernal con resistencia y magia propia.', desc: 'Herencia de los Planos Inferiores con magia nacida de su linaje.', artSlug: 'tiefling' },
 ];
 
-export const BACKGROUNDS = [
+const BACKGROUND_DEFS = [
   {
     name: 'Caballero de la Orden',
     skills: ['persuasión', 'religión'],
@@ -255,6 +129,28 @@ export const BACKGROUNDS = [
     desc: 'Veterano de campañas con aliados en cada guarnición.',
   },
 ];
+
+const BACKGROUND_ABILITY_OPTIONS = {
+  'Caballero de la Orden': ['fue', 'int', 'car'],
+  Acólito: ['int', 'sab', 'car'],
+  'Criminal / Espía': ['des', 'con', 'int'],
+  'Erudito Arcano': ['con', 'int', 'sab'],
+  Artista: ['des', 'car', 'sab'],
+  'Artesano Gremial': ['fue', 'con', 'int'],
+  Charlatán: ['des', 'int', 'car'],
+  Ermitaño: ['con', 'int', 'sab'],
+  Forastero: ['fue', 'des', 'sab'],
+  Granuja: ['des', 'sab', 'car'],
+  'Héroe del Pueblo': ['fue', 'con', 'sab'],
+  Marinero: ['fue', 'des', 'sab'],
+  Noble: ['int', 'sab', 'car'],
+  Soldado: ['fue', 'des', 'con'],
+};
+
+export const BACKGROUNDS = BACKGROUND_DEFS.map((background) => ({
+  ...background,
+  abilityOptions: BACKGROUND_ABILITY_OPTIONS[background.name],
+}));
 
 export const ALIGNMENTS = [
   'Legal Bueno',
@@ -511,24 +407,6 @@ const CLASSES_DEFS = [
   },
 ];
 
-const RACE_SLUG = {
-  'Humano': 'humano',
-  'Humano Variante': 'humano-variante',
-  'Alto Elfo': 'alto-elfo',
-  'Elfo del Bosque': 'elfo-bosque',
-  'Drow (Elfo Oscuro)': 'drow',
-  'Enano de las Colinas': 'enano-colinas',
-  'Enano de la Montaña': 'enano-montana',
-  'Mediano Piesligeros': 'mediano-piesligeros',
-  'Mediano Fortachón': 'mediano-fortachon',
-  'Dragonborn': 'dragonborn',
-  'Gnomo del Bosque': 'gnomo-bosque',
-  'Gnomo de las Rocas': 'gnomo-rocas',
-  'Semielfo': 'semielfo',
-  'Semiorco': 'semiorco',
-  'Tiefling': 'tiefling',
-};
-
 const CLASS_SLUG = {
   'Bárbaro': 'barbaro',
   'Bardo': 'bardo',
@@ -544,7 +422,7 @@ const CLASS_SLUG = {
   'Pícaro': 'picaro',
 };
 
-export const LINEAGES = LINEAGES_DEFS.map((l) => ({ ...l, art: raceArt(RACE_SLUG[l.name]) }));
+export const LINEAGES = LINEAGES_DEFS.map((l) => ({ ...l, art: raceArt(l.artSlug) }));
 export const CLASSES = CLASSES_DEFS.map((c) => ({ ...c, art: classArt(CLASS_SLUG[c.name]) }));
 
 export const POINT_COST = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };

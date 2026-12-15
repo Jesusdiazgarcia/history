@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
-import PlayerMobileNav from '../components/PlayerMobileNav';
+import ArmorShield from '../components/ArmorShield';
+import { useReturn, useVisitState } from '../utils/navigation';
 import ConfirmDialog from '../components/ConfirmDialog';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
@@ -123,6 +124,7 @@ function GuidedDropdown({ value, options, onChange, ariaLabel, descriptions = {}
 export default function SheetPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const goBack = useReturn();
   const [searchParams] = useSearchParams();
   const {
     characters,
@@ -138,7 +140,7 @@ export default function SheetPage() {
   const recentCharacterId = char?.id;
   const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.id || 'baldur'}-${id}`;
   const quickSkillsKey = `dd5e-quick-skills-v1-${activeCampaign?.id || 'baldur'}-${id}`;
-  const [tab, setTab] = useState('combate');
+  const [tab, setTab] = useVisitState('sheetTab', 'combate');
   const [quickTurnOpen, setQuickTurnOpen] = useState(() => searchParams.get('turno') === '1');
   const [readingMode, setReadingMode] = useState(false);
   const [personalNotesState, setPersonalNotesState] = useState({ key: '', value: '' });
@@ -185,7 +187,7 @@ export default function SheetPage() {
       console.error('No se pudieron guardar las notas personales.', error);
     }
   }, [personalNotesKey, personalNotesState]);
-  const [trayOpen, setTrayOpen] = useState(true);
+  const [trayOpen, setTrayOpen] = useVisitState('trayOpen', () => window.matchMedia('(min-width: 960px)').matches);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingIndex, setEditingIndex] = useState(null);
   const [itemForm, setItemForm] = useState({ name: '', weight: 1, quantity: 1 });
@@ -1306,7 +1308,8 @@ export default function SheetPage() {
       {/* Header */}
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
-          <button onClick={() => navigate('/')} className="group flex items-center gap-md min-w-0 text-left">
+          <button onClick={goBack} title="Volver" className="group flex items-center gap-sm min-w-0 text-left">
+            <Icon name="arrow_back" className="text-accent-gold" />
             <div className="relative w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold">
               <Icon name={char.icon || 'shield_person'} size={24} className="absolute" />
               {char.portrait && (
@@ -1343,7 +1346,6 @@ export default function SheetPage() {
           </button>
 
           <div className="flex items-center gap-sm flex-wrap">
-            {!readingMode && <BeginnerModeToggle />}
             <button
               type="button"
               onClick={() => setQuickTurnOpen((open) => !open)}
@@ -1353,83 +1355,94 @@ export default function SheetPage() {
               <Icon name="bolt" size={16} />
               Turno rápido
             </button>
-            <button
-              type="button"
-              onClick={toggleReadingMode}
-              aria-pressed={readingMode}
-              className={`inline-flex min-h-11 items-center gap-xs rounded px-md text-label-sm font-semibold ${
-                readingMode ? 'bg-semantic-magic/20 text-semantic-magic' : 'bg-surface-2 text-text-secondary'
-              }`}
-            >
-              <Icon name={readingMode ? 'visibility_off' : 'menu_book'} size={16} />
-              {readingMode ? 'Salir de lectura' : 'Modo lectura'}
-            </button>
-            {!readingMode && (
-              <>
+            <details className="sheet-tools relative" onBlur={e => {
+              if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+            }} onKeyDown={e => {
+              if (e.key === 'Escape') {
+                e.currentTarget.open = false;
+                e.currentTarget.querySelector('summary').focus();
+              }
+            }} onClick={e => {
+              if (e.target.closest('button')) e.currentTarget.open = false;
+            }}>
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-xs rounded border-subtle bg-surface-2 px-sm text-label-sm">
+                <Icon name="tune" /> Opciones <Icon name="expand_more" size={16}/>
+              </summary>
+              <div className="absolute right-0 top-full z-40 mt-xs flex max-h-[55dvh] w-56 max-w-[80vw] flex-col gap-xs overflow-y-auto rounded-lg border-subtle bg-surface-1 p-sm shadow-xl">
+                {!readingMode && <BeginnerModeToggle showLabel />}
+                <button
+                  type="button"
+                  onClick={toggleReadingMode}
+                  aria-pressed={readingMode}
+                  className={`inline-flex min-h-11 items-center gap-xs rounded px-md text-label-sm font-semibold ${
+                    readingMode ? 'bg-semantic-magic/20 text-semantic-magic' : 'bg-surface-2 text-text-secondary'
+                  }`}
+                >
+                  <Icon name={readingMode ? 'visibility_off' : 'menu_book'} size={16} />
+                  {readingMode ? 'Salir de lectura' : 'Modo lectura'}
+                </button>
+                {!readingMode && <>
+                  <button
+                    onClick={() => navigate(activeCampaign?.role === 'member' ? '/mesa' : '/combate')}
+                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
+                  >
+                    <Icon name="swords" size={16} className="text-accent-gold" /> Combate
+                  </button>
+                  <button
+                    onClick={() => navigate(`/grimorio/${char.id}`)}
+                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
+                  >
+                    <Icon name="auto_stories" size={16} className="text-semantic-magic" /> Grimorio
+                  </button>
+                  <button
+                    onClick={() => openRulesFor('')}
+                    aria-label="Compendio de reglas 5e"
+                    title="Compendio rápido D&D 5e"
+                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
+                  >
+                    <Icon name="menu_book" size={18} /> Reglas
+                  </button>
+                  <button
+                    onClick={copySummary}
+                    aria-label="Copiar resumen"
+                    title="Copiar statblock al portapapeles"
+                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
+                  >
+                    <Icon name="content_copy" size={18} /> Copiar resumen
+                  </button>
+                  <button
+                    onClick={() => window.print()}
+                    aria-label="Imprimir hoja"
+                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
+                  >
+                    <Icon name="print" size={18} /> Imprimir hoja
+                  </button>
+                  <button
+                    onClick={() => setDeleteOpen(true)}
+                    aria-label="Eliminar personaje"
+                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-semantic-danger"
+                  >
+                    <Icon name="delete" size={18} /> Eliminar personaje
+                  </button>
+                  <button
+                    onClick={() => performRest('short')}
+                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
+                  >
+                    <Icon name="hourglass_bottom" size={16} className="text-accent-gold" /> Descanso Corto
+                  </button>
+                  <button
+                    onClick={() => performRest('long')}
+                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
+                  >
+                    <Icon name="bedtime" size={16} /> Descanso Largo
+                  </button>
+                </>}
+              </div>
+            </details>
             <div className="hidden sm:flex items-center gap-sm px-md py-xs rounded bg-surface-2 border-subtle">
               <span className="text-label-sm text-text-secondary uppercase">Competencia</span>
               <span className="text-label-lg text-accent-gold font-bold tabular-data">+{prof}</span>
             </div>
-            <button
-              onClick={() => navigate('/combate')}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-primary hover:border-accent-gold/50 text-label-lg transition-colors"
-            >
-              <Icon name="swords" size={16} className="text-accent-gold" />
-              <span className="hidden sm:inline">Combate</span>
-            </button>
-            <button
-              onClick={() => navigate(`/grimorio/${char.id}`)}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border-subtle text-text-primary hover:border-accent-gold/50 text-label-lg transition-colors"
-            >
-              <Icon name="auto_stories" size={16} className="text-semantic-magic" />
-              <span className="hidden sm:inline">Grimorio</span>
-            </button>
-            <button
-              onClick={() => openRulesFor('')}
-              aria-label="Compendio de reglas 5e"
-              title="Compendio rápido D&D 5e"
-              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center transition-colors"
-            >
-              <Icon name="menu_book" size={18} />
-            </button>
-            <button
-              onClick={copySummary}
-              aria-label="Copiar resumen"
-              title="Copiar statblock al portapapeles"
-              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center transition-colors"
-            >
-              <Icon name="content_copy" size={18} />
-            </button>
-            <button
-              onClick={() => window.print()}
-              aria-label="Imprimir hoja"
-              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center transition-colors"
-            >
-              <Icon name="print" size={18} />
-            </button>
-            <button
-              onClick={() => setDeleteOpen(true)}
-              aria-label="Eliminar personaje"
-              className="w-9 h-9 rounded bg-surface-2 border-subtle text-text-secondary hover:text-semantic-danger hover:border-semantic-danger/50 flex items-center justify-center transition-colors"
-            >
-              <Icon name="delete" size={18} />
-            </button>
-            <button
-              onClick={() => performRest('short')}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 text-text-primary border-subtle hover:bg-surface-hover hover:border-accent-gold/50 text-label-lg transition-colors"
-            >
-              <Icon name="hourglass_bottom" size={16} className="text-accent-gold" />
-              <span className="hidden sm:inline">Descanso Corto</span>
-            </button>
-            <button
-              onClick={() => performRest('long')}
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-accent-gold text-on-accent-gold font-semibold hover:brightness-110 text-label-lg transition-all"
-            >
-              <Icon name="bedtime" size={16} />
-              <span className="hidden sm:inline">Descanso Largo</span>
-            </button>
-              </>
-            )}
           </div>
         </div>
 
@@ -1522,11 +1535,12 @@ export default function SheetPage() {
                 ['Velocidad', `${effectiveSpeedMeters(char)} m`],
               ].map(([label, value]) => (
                 <div key={label} className="rounded bg-surface-2 p-sm">
-                  <p className="inline-flex items-center gap-1 text-label-sm text-text-muted">
-                    {label === 'Clase de armadura' && <Icon name="shield" size={14} className="text-accent-gold" />}
-                    {label}
-                  </p>
-                  <p className="mt-xs text-body-md font-semibold text-text-primary tabular-data">{value}</p>
+                  <p className="text-label-sm text-text-muted">{label}</p>
+                  {label === 'Clase de armadura' ? (
+                    <ArmorShield value={char.ac} className="mt-xs h-10 w-[1.95rem]" />
+                  ) : (
+                    <p className="mt-xs text-body-md font-semibold text-text-primary tabular-data">{value}</p>
+                  )}
                 </div>
               ))}
             </div>
@@ -2038,15 +2052,7 @@ export default function SheetPage() {
             >
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-sm">
                 <div className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col items-center justify-center">
-                  <div className="heraldic-shield bg-surface-2 border border-accent-gold/60 w-14 h-16 flex flex-col items-center justify-center">
-                    <span className="inline-flex items-center gap-1 text-label-sm text-accent-gold uppercase tracking-wider leading-none">
-                      <Icon name="shield" size={14} />
-                      CA
-                    </span>
-                    <span className="font-stat text-stat-xl text-text-primary tabular-data leading-tight">
-                      {char.ac}
-                    </span>
-                  </div>
+                  <ArmorShield value={char.ac} className="h-16 w-[3.1rem]" />
                   <span className="text-label-sm text-text-secondary mt-xs">Armadura</span>
                   <RuleHint term="CA" label="¿Qué es CA?" className="mt-1" />
                 </div>
@@ -2175,7 +2181,7 @@ export default function SheetPage() {
                 </div>
 
                 {char.hp.current === 0 && (
-                  <p className="text-label-sm text-semantic-danger bg-semantic-danger/10 border border-semantic-danger/40 rounded px-sm py-xs">
+                  <p id="salvacion" className="text-label-sm text-semantic-danger bg-semantic-danger/10 border border-semantic-danger/40 rounded px-sm py-xs">
                     <strong>0 PG:</strong>{' '}
                     {char.dead
                       ? 'Personaje muerto.'
@@ -3104,7 +3110,6 @@ export default function SheetPage() {
         </div>
       </main>
 
-      <PlayerMobileNav characterId={char.id} activePage="sheet" />
 
       <DiceTray
         trayOpen={trayOpen}

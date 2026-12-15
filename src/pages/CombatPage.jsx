@@ -1,8 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { combatSnapshot, reverseCombatOperation } from '../utils/combatIntegrity';
+import { areSyncValuesEqual } from '../utils/syncStatus';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
+import ArmorShield from '../components/ArmorShield';
+import CombatDirector from '../components/CombatDirector';
+import { newSession, logEvent, reactionOpen, undoReaction } from '../utils/combatSession';
 import AppSelect from '../components/AppSelect';
-import PlayerMobileNav from '../components/PlayerMobileNav';
+import { useReturn } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
 import RulesModal from '../components/RulesModal';
@@ -93,13 +98,14 @@ function CombatDropdown({ value, options, onChange, ariaLabel }) {
 
 export default function CombatPage() {
   const navigate = useNavigate();
+  const goBack = useReturn();
   const {
     characters,
     updateCharacter,
-    replaceCharacters,
     restParty,
     toast,
     activeCampaign,
+    isCampaignLoading,
     campaignState,
     privateCampaignState,
     partyCheck,
@@ -149,13 +155,14 @@ export default function CombatPage() {
   });
   const [sharingLiveTableCampaignId, setSharingLiveTableCampaignId] = useState(campaignId);
   const sharingForActiveCampaign =
-    sharingLiveTable && sharingLiveTableCampaignId === campaignId;
+    sharingLiveTable && sharingLiveTableCampaignId === campaignId && activeCampaign?.role !== 'member';
   const [playerDisplaySettings, setPlayerDisplaySettings] = useState(() => loadPlayerDisplay(campaignId));
   const playerChannelRef = useRef(null);
   const [focusMode, setFocusMode] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesQuery, setRulesQuery] = useState('');
   const undoStackRef = useRef([]);
+  const latestCombat = useRef(null);
   const [undoCount, setUndoCount] = useState(0);
   const [turnChecklistByKey, setTurnChecklistByKey] = useState({});
   const [groupCheckForm, setGroupCheckForm] = useState({ kind: 'skill', skill: 'percepcion', ability: 'sab', dc: 15 });
@@ -394,7 +401,9 @@ export default function CombatPage() {
   const fallenEntries = sorted.filter(isOutOfTurn);
 
   const liveTableSnapshot = useMemo(() => createLiveTableSnapshot({
+    turnId: encounter.turnId,
     entries: sorted,
+    turnOrder,
     activeId: activeEntry?.id || null,
     round: encounter.round,
     nameOf: (entry) => heroById[entry.charId]?.name || 'Héroe',
@@ -404,6 +413,8 @@ export default function CombatPage() {
     showHeroEffects: playerDisplaySettings.showHeroEffects,
   }), [
     sorted,
+    turnOrder,
+    encounter.turnId,
     activeEntry?.id,
     encounter.round,
     heroById,
@@ -414,14 +425,24 @@ export default function CombatPage() {
   ]);
 
   useEffect(() => {
-    if (!sharingForActiveCampaign) return;
+    if (!sharingForActiveCampaign || isCampaignLoading) return;
     const currentSnapshot = campaignState.liveTable;
-    if (JSON.stringify(currentSnapshot) === JSON.stringify(liveTableSnapshot)) return;
-    updateCampaignState({
+    // Los ecos de sincronización recrean las fichas y su marca de tiempo.
+    const unchanged = currentSnapshot && liveTableSnapshot
+      ? areSyncValuesEqual({ ...currentSnapshot, updatedAt: '' }, { ...liveTableSnapshot, updatedAt: '' })
+      : !currentSnapshot && !liveTableSnapshot;
+    if (campaignState.combatSession && unchanged) return;
+    const session = campaignState.combatSession || newSession();
+    const newTurn = liveTableSnapshot?.activeName && (liveTableSnapshot.turnId !== currentSnapshot?.turnId ||
+      liveTableSnapshot.turns[0]?.id !== currentSnapshot?.turns?.[0]?.id);
+    const turnEvent = newTurn && { id: crypto.randomUUID(), round: liveTableSnapshot.round,
+      text: 'Turno de ' + liveTableSnapshot.activeName, icon: 'flag' };
+    updateCampaignState(current => ({
       liveTable: liveTableSnapshot,
+      combatSession: turnEvent ? logEvent(current.combatSession || session, turnEvent) : current.combatSession || session,
       ...(!liveTableSnapshot ? { combatTargets: {} } : {}),
-    });
-  }, [campaignState.liveTable, liveTableSnapshot, sharingForActiveCampaign, updateCampaignState]);
+    }));
+  }, [campaignState.combatSession, campaignState.liveTable, liveTableSnapshot, sharingForActiveCampaign, isCampaignLoading, updateCampaignState]);
 
   const activeHero = activeEntry?.kind === 'hero' ? heroById[activeEntry.charId] : null;
   const activeHp = activeEntry
@@ -475,42 +496,83 @@ export default function CombatPage() {
       ].filter(Boolean)
     : [];
 
-  const recordUndo = (label) => {
-    const snapshot = { encounter, characters };
-    undoStackRef.current = [...undoStackRef.current.slice(-19), { ...snapshot, label }];
-    setUndoCount(undoStackRef.current.length);
-  };
-
-  const undoLastAction = () => {
-    const snapshot = undoStackRef.current.pop();
-    if (!snapshot) return;
-    setEncounter(snapshot.encounter);
-    replaceCharacters(snapshot.characters);
-    setUndoCount(undoStackRef.current.length);
-    toast(`Acción deshecha: ${snapshot.label}`, 'gold');
-  };
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     undoStackRef.current = [];
     setUndoCount(0);
   }, [campaignId]);
 
-  const rollInitiative = async () => {
-    const eligible = encounter.entries.filter(isCombatantTurnEligible);
+  useLayoutEffect(() => {
+    latestCombat.current = { campaignId, encounter, characters };
+    const operation = undoStackRef.current.at(-1);
+    if (operation && !operation.after) {
+      operation.after = combatSnapshot(encounter, characters);
+      operation.turnAfter = encounter.turnId;
+    }
+  });
+
+  const recordUndo = (label, id = crypto.randomUUID()) => {
+    const current = latestCombat.current;
+    if (current.campaignId !== campaignId) return;
+    const before = combatSnapshot(current.encounter, current.characters);
+    const operation = { id, before, label, turnBefore: current.encounter.turnId };
+    undoStackRef.current = [...undoStackRef.current.slice(-19), operation];
+    setUndoCount(undoStackRef.current.length);
+  };
+
+  const undoLastAction = () => {
+    const operation = undoStackRef.current.at(-1);
+    if (!operation?.after) return;
+    const result = reverseCombatOperation(operation, encounter, characters);
+    if (result.conflicts.length) {
+      toast('No se deshizo la acción porque los mismos datos cambiaron después. Se conservaron los cambios.', 'danger');
+      return;
+    }
+    undoStackRef.current.pop();
+    const turnId = result.turnChanged ? crypto.randomUUID() : encounter.turnId;
+    setEncounter({ ...result.encounter, turnId });
+    for (const hero of result.updates) updateCharacter(hero.id, () => hero);
+    if (sharingForActiveCampaign && campaignState.combatSession) {
+      const event = { id: crypto.randomUUID(), reverses: operation.id, text: 'El DM deshizo una acción', round: result.encounter.round };
+      updateCampaignState(current => current.combatSession?.id === campaignState.combatSession.id
+        ? { combatSession: logEvent(undoReaction(current.combatSession, operation.id), event) }
+        : {});
+    }
+    setUndoCount(undoStackRef.current.length);
+    toast(`Acción deshecha: ${operation.label}`, 'gold');
+  };
+
+  const blockedByReaction = () => {
+    if (!sharingForActiveCampaign || !reactionOpen(campaignState.combatSession, campaignState.liveTable)) return false;
+    toast('Resuelve o cancela las reacciones antes de cambiar el turno.', 'gold');
+    return true;
+  };
+  const rollInitiative = async (answers = {}, confirm, operationId) => {
+    if (blockedByReaction()) return false;
+    const eligible = sorted.filter(entry => isCombatantTurnEligible(entry) && !isOutOfTurn(entry));
     if (!eligible.length) {
       toast('Añade combatientes antes de tirar iniciativa', 'danger');
       return;
     }
-    const diceSides = eligible.flatMap((entry) => entry.initAdv ? [20, 20] : [20]);
-    const roll = await requestDiceRoll({ title: 'Iniciativa', dice: diceSides });
+    const supplied = entry => entry.kind === 'hero' && Number.isInteger(answers[entry.charId]?.natural) &&
+      answers[entry.charId].natural >= 1 && answers[entry.charId].natural <= 20;
+    const diceSides = eligible.filter(entry => !supplied(entry)).flatMap((entry) => entry.initAdv ? [20, 20] : [20]);
+    const roll = diceSides.length ? await requestDiceRoll({ title: 'Iniciativa', dice: diceSides }) : { rolls: [] };
     if (!roll) return;
+    const current = latestCombat.current;
+    if (current.campaignId !== campaignId || current.encounter !== encounter || current.characters !== characters) {
+      toast('El encuentro cambió durante la tirada. Revisa la iniciativa antes de continuar.', 'danger');
+      return false;
+    }
+    if (confirm && !confirm()) return false;
     let rollIndex = 0;
     const resultsById = new Map(eligible.map((entry) => {
+      if (supplied(entry)) return [entry.id, answers[entry.charId].natural];
       const first = roll.rolls[rollIndex++];
       const second = entry.initAdv ? roll.rolls[rollIndex++] : null;
       return [entry.id, second === null ? first : Math.max(first, second)];
     }));
-    recordUndo('tirada de iniciativa');
+    recordUndo('tirada de iniciativa', operationId);
+    const turnId = crypto.randomUUID();
     setEncounter((prev) => {
       const entries = prev.entries.map((entry) => {
         const d20 = resultsById.get(entry.id);
@@ -521,15 +583,17 @@ export default function CombatPage() {
         }
         return { ...resetTurnActions(entry), init: d20 + (Number(entry.initBonus) || 0) };
       });
-      const order = entries.filter(isCombatantTurnEligible).sort(compareEntries);
-      return { ...prev, entries, activeId: order[0]?.id || null, round: 1 };
+      const order = entries.filter(entry => resultsById.has(entry.id)).sort(compareEntries);
+      return { ...prev, entries, activeId: order[0]?.id || null, round: 1, turnId };
     });
     toast('Iniciativa tirada. Empieza el primer turno', 'gold');
+    return true;
   };
 
-  const stepTurn = (direction) => {
+  const stepTurn = (direction, operationId) => {
+    if (blockedByReaction()) return;
     if (!turnOrder.length) return;
-    recordUndo(direction > 0 ? 'cambio de turno' : 'turno anterior');
+    recordUndo(direction > 0 ? 'cambio de turno' : 'turno anterior', operationId);
     let next;
     let wrapped = false;
     if (activeIndex >= 0) {
@@ -552,6 +616,7 @@ export default function CombatPage() {
     }
     if (next === undefined) return;
     const nextId = turnOrder[next].id;
+    const turnId = crypto.randomUUID();
     const endingActorId = direction > 0 ? activeEntry?.id : null;
     const expiringEffects = endingActorId
       ? (activeEntry?.effects || []).filter((effect) => effect.remainingTurns <= 1)
@@ -564,6 +629,7 @@ export default function CombatPage() {
       return {
         ...prev,
         activeId: nextId,
+        turnId,
         round,
         entries: ticked.entries.map((entry) => entry.id === nextId ? resetTurnActions(entry) : entry),
         log: [
@@ -580,12 +646,15 @@ export default function CombatPage() {
   };
 
   const setActive = (id) => {
+    if (blockedByReaction()) return;
     if (!turnOrder.some((entry) => entry.id === id)) return;
     if (id === encounter.activeId) return;
     recordUndo('cambiar combatiente activo');
+    const turnId = crypto.randomUUID();
     setEncounter((prev) => ({
       ...prev,
       activeId: id,
+      turnId,
       entries: prev.entries.map((entry) => entry.id === id ? resetTurnActions(entry) : entry),
     }));
   };
@@ -1095,6 +1164,7 @@ export default function CombatPage() {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
       const pressed = e.key.toLowerCase();
+      if (playerView && pressed !== 'v') return;
       const { shortcuts: currentShortcuts, rollInitiative: roll, stepTurn: step } = keyboardActionsRef.current;
       const shortcutAction = Object.entries(currentShortcuts).find(([, key]) => key && key.toLowerCase() === pressed)?.[0];
       if (shortcutAction === 'startCombat') {
@@ -1134,7 +1204,7 @@ export default function CombatPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [playerView]);
 
   const rollOneInitiative = async (id) => {
     const entry = encounter.entries.find((item) => item.id === id);
@@ -1554,7 +1624,7 @@ export default function CombatPage() {
 
   const resetEncounter = () => {
     recordUndo('reiniciar combate');
-    updateCampaignState({ combatTargets: {} });
+    if (sharingForActiveCampaign) updateCampaignState({ combatTargets: {}, combatSession: newSession(campaignState.combatSession?.mode) });
     setEncounter((prev) => ({
       entries: resetEncounterEntries(prev.entries),
       activeId: null,
@@ -1573,7 +1643,8 @@ export default function CombatPage() {
     } catch {
       toast('No se pudo guardar la preferencia de mesa compartida', 'danger');
     }
-    if (!next) updateCampaignState({ liveTable: null, combatTargets: {} });
+    if (!next) updateCampaignState({ liveTable: null, combatTargets: {}, combatSession: null });
+    else updateCampaignState({ combatSession: newSession(campaignState.combatSession?.mode) });
   };
 
   const toggleTarget = (id) =>
@@ -1707,7 +1778,8 @@ export default function CombatPage() {
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-col gap-md 2xl:flex-row 2xl:items-center 2xl:justify-between">
-          <button onClick={() => { if (!playerView) navigate('/'); }} aria-disabled={playerView} className="flex min-h-11 items-center gap-md text-left min-w-0 disabled:cursor-default">
+          <button onClick={goBack} disabled={playerView} title="Volver" className="flex min-h-11 items-center gap-sm text-left min-w-0 disabled:cursor-default">
+            {!playerView && <Icon name="arrow_back" className="text-accent-gold" />}
             <div className="h-11 w-11 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
               <Icon name="swords" size={22} />
             </div>
@@ -1738,10 +1810,13 @@ export default function CombatPage() {
                     <Icon name="visibility" size={16} />
                     <span>Vista para jugadores</span>
                   </button>
-                  <button type="button" onClick={toggleLiveTableSharing} aria-pressed={sharingForActiveCampaign} className={`flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-2 ${sharingForActiveCampaign ? 'text-semantic-hp' : 'text-text-secondary hover:text-text-primary'}`}>
+                  {activeCampaign?.role !== 'member' && <button type="button" onClick={event => {
+                    event.currentTarget.closest('details')?.removeAttribute('open');
+                    toggleLiveTableSharing();
+                  }} aria-pressed={sharingForActiveCampaign} className={`flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-2 ${sharingForActiveCampaign ? 'text-semantic-hp' : 'text-text-secondary hover:text-text-primary'}`}>
                     <Icon name="cast" size={16} />
                     <span>{sharingForActiveCampaign ? 'Dejar de compartir combate' : 'Compartir combate'}</span>
-                  </button>
+                  </button>}
                   <div className="mx-sm border-t border-outline/30" />
                 </>}
                 <button type="button" onClick={() => { setRulesQuery(''); setRulesOpen(true); }} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-secondary hover:bg-surface-2 hover:text-accent-gold">
@@ -1773,7 +1848,7 @@ export default function CombatPage() {
               <Icon name="restart_alt" size={16} />
             </button>}
             {!playerView && <button
-              onClick={rollInitiative}
+              onClick={() => rollInitiative()}
               className="inline-flex min-h-11 items-center justify-center gap-xs px-md py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg font-semibold"
             >
               <Icon name="casino" size={16} />
@@ -1795,6 +1870,13 @@ export default function CombatPage() {
         className="combat-page max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter"
         data-turn-kind={activeEntry?.kind || 'idle'}
       >
+        {!playerView && sharingForActiveCampaign && campaignState.combatSession && campaignState.liveTable &&
+          campaignState.liveTable.turnId === (encounter.turnId || '') && (
+          <CombatDirector key={campaignState.combatSession.id} heroes={heroById} entries={sorted}
+            setEncounter={setEncounter} recordUndo={recordUndo} changeHp={changeHp}
+            stepTurn={stepTurn} initiative={rollInitiative} near={DISTANCES[0]}
+            receiptIds={encounter.receipts || []} dcById={encounter.privateDC || {}} />
+        )}
         {playerView && (
           <div className="mb-md flex items-center justify-between gap-sm rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 px-md py-sm">
             <div className="flex items-center gap-sm">
@@ -2294,7 +2376,7 @@ export default function CombatPage() {
                 const current = hero ? effectiveCurrentHp(hero) : entry.hp;
                 const max = hero ? effectiveMaxHp(hero) : entry.maxHp;
                 const pct = max ? Math.max(0, Math.min(100, Math.round((current / max) * 100))) : 0;
-                const isFallen = current === 0;
+                const isFallen = current === 0 && (!playerView || hero || playerDisplaySettings.showHealth);
 
                 return (
                   <article
@@ -2454,7 +2536,7 @@ export default function CombatPage() {
                           className="w-full h-2 bg-surface-2 rounded-full overflow-hidden"
                           role="progressbar"
                           aria-valuemin="0"
-                          aria-valuemax={max}
+                          aria-valuemax={entry.kind === 'npc' && playerView ? undefined : max}
                           aria-valuenow={entry.kind === 'npc' && playerView ? undefined : current}
                         >
                           <div
@@ -2889,15 +2971,22 @@ export default function CombatPage() {
                                 </span>
                               )}
                             </div>
-                            <p className="text-label-sm text-text-secondary">
-                              {[
-                                playerView && entry.kind === 'npc'
+                            <p className="flex flex-wrap items-center gap-1 text-label-sm text-text-secondary">
+                              <span>
+                                {playerView && entry.kind === 'npc'
                                   ? 'Enemigo'
-                                  : entry.kind === 'hero' ? hero.classLine : 'Monstruo / PNJ',
-                                !(playerView && entry.kind === 'npc')
-                                  ? `🛡 CA ${(entry.kind === 'hero' ? hero.ac : entry.ac) + (entry.cover || 0)}`
-                                  : null,
-                              ].filter(Boolean).join(' · ')}
+                                  : entry.kind === 'hero' ? hero.classLine : 'Monstruo / PNJ'}
+                              </span>
+                              {!(playerView && entry.kind === 'npc') && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <ArmorShield
+                                    value={(entry.kind === 'hero' ? hero.ac : entry.ac) + (entry.cover || 0)}
+                                    showLabel={false}
+                                    className="h-7 w-[1.4rem]"
+                                  />
+                                </>
+                              )}
                             </p>
                           </div>
 
@@ -2927,7 +3016,7 @@ export default function CombatPage() {
                                     role="progressbar"
                                     aria-label={`Vitalidad de ${cardName}`}
                                     aria-valuemin={0}
-                                    aria-valuemax={max}
+                                    aria-valuemax={entry.kind === 'npc' && playerView ? undefined : max}
                                     aria-valuenow={entry.kind === 'npc' && playerView ? undefined : current}
                                   >
                                     <div
@@ -2981,7 +3070,7 @@ export default function CombatPage() {
             )}
           </section>
 
-          <aside className={`${focusMode || playerView ? 'hidden' : 'flex'} lg:col-span-4 flex-col gap-md`}>
+          {!playerView && <aside className={`${focusMode ? 'hidden' : 'flex'} lg:col-span-4 flex-col gap-md`}>
             <section className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col gap-sm">
               <div className="flex items-center justify-between gap-sm">
                 <h2 className="epic-heading text-title-md text-accent-gold">Turno actual</h2>
@@ -3018,8 +3107,14 @@ export default function CombatPage() {
                       <h3 className="truncate text-title-md font-semibold text-text-primary">
                         <span className="combatant-name">{nameOf(activeEntry)}</span>
                       </h3>
-                      <p className="truncate text-label-sm text-text-secondary">
-                        {activeHero?.classLine || 'Monstruo o PNJ'} · 🛡 CA {activeHero?.ac ?? activeEntry.ac}
+                      <p className="flex items-center gap-1 truncate text-label-sm text-text-secondary">
+                        <span className="truncate">{activeHero?.classLine || 'Monstruo o PNJ'}</span>
+                        <span aria-hidden="true">·</span>
+                        <ArmorShield
+                          value={activeHero?.ac ?? activeEntry.ac}
+                          showLabel={false}
+                          className="h-7 w-[1.4rem]"
+                        />
                       </p>
                     </div>
                   </div>
@@ -3948,10 +4043,11 @@ export default function CombatPage() {
                 )}
               </div>
             </details>
-          </aside>
+          </aside>}
         </div>
+      </main>
         {!playerView && (
-          <div className="fixed inset-x-0 bottom-0 z-40 lg:hidden grid grid-cols-[auto_1fr_1.2fr_1fr] gap-xs border-t border-outline/40 bg-surface-1/95 p-sm backdrop-blur-md">
+          <div className="screen-actions fixed inset-x-0 bottom-0 z-40 lg:hidden grid grid-cols-[auto_1fr_1.2fr_1fr] gap-xs border-t border-outline/40 bg-surface-1/95 p-sm backdrop-blur-md">
             <button type="button" onClick={undoLastAction} disabled={!undoCount} aria-label="Deshacer última acción" className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-text-secondary disabled:opacity-40">
               <Icon name="undo" size={18} />
             </button>
@@ -3976,14 +4072,7 @@ export default function CombatPage() {
             </button>
           </div>
         )}
-      </main>
 
-      {playerView && (
-        <PlayerMobileNav
-          characterId={activeHero?.id || characters[0]?.id}
-          activePage="combat"
-        />
-      )}
       <PromptDialog
         open={saveEncounterOpen}
         title="Guardar encuentro"

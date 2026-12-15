@@ -84,6 +84,9 @@ export const loadEncounter = (campaignId) => {
     return {
       entries,
       activeId: typeof raw.activeId === 'string' ? raw.activeId : null,
+      turnId: typeof raw.turnId === 'string' ? raw.turnId : '',
+      receipts: Array.isArray(raw.receipts) ? raw.receipts : [],
+      privateDC: raw.privateDC || {},
       round: Number(raw.round) > 0 ? Number(raw.round) : 1,
       log: Array.isArray(raw.log) ? raw.log : [],
     };

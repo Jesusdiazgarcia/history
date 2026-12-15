@@ -3,7 +3,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import EmptyState from '../components/EmptyState';
 import BeginnerTip from '../components/BeginnerTip';
-import PlayerMobileNav from '../components/PlayerMobileNav';
+import { useReturn, useVisitState, readHeroId } from '../utils/navigation';
+import { PlayerCombat } from '../components/CombatLink';
 import { useGame } from '../context/GameContext';
 import { markTableVisited } from '../utils/setupProgress';
 import {
@@ -104,12 +105,15 @@ const normalizeLiveCombatant = (turn, index, liveTable) => {
 
 export default function TablePage() {
   const navigate = useNavigate();
+  const goBack = useReturn();
   const [searchParams] = useSearchParams();
   const previewMode = searchParams.get('preview') === 'dm';
   const projectorMode = searchParams.get('projector') === '1';
   const {
     characters,
     activeCampaign,
+    combatUserId,
+    setTableHeroIds,
     campaignState,
     updateCampaignState,
     isCloudSync,
@@ -137,10 +141,10 @@ export default function TablePage() {
   }));
   const journalInputRef = useRef(null);
   const sharedNotesRef = useRef(null);
-  const selectedCharacterId = selectedCharacters[campaignId] || readSelectedCharacterId(campaignId);
+  const selectedCharacterId = selectedCharacters[campaignId] || readHeroId(campaignId, true);
   const [journalDraft, setJournalDraft] = useState('');
   const [journalTag, setJournalTag] = useState('Pista');
-  const [playerArea, setPlayerArea] = useState('mesa');
+  const [playerArea, setPlayerArea] = useVisitState('tableArea', 'mesa');
 
   const presentCharacters = useMemo(
     () => characters.filter(
@@ -289,6 +293,7 @@ export default function TablePage() {
   const selectCharacter = (id) => {
     if (previewMode) return;
     setSelectedCharacters((current) => ({ ...current, [campaignId]: id }));
+    setTableHeroIds((current) => ({ ...current, [campaignId]: id }));
     try {
       localStorage.setItem(`dd5e-table-character-${campaignId}`, id);
     } catch {
@@ -296,8 +301,11 @@ export default function TablePage() {
     }
   };
 
+  const targetAllowed = activeCampaign?.role !== 'member' || !campaignState.combatSession ||
+    campaignState.combatSession.mode === 'manual' ||
+    (combatUserId && campaignState.combatSession.claims[selectedCharacter?.id] === combatUserId);
   const toggleCombatTarget = (enemyId) => {
-    if (previewMode || !selectedCharacter) return;
+    if (previewMode || !selectedCharacter || !targetAllowed) return;
     updateCampaignState((current) => {
       const currentTargets = current.combatTargets;
       const nextTargets = currentTargets && typeof currentTargets === 'object' && !Array.isArray(currentTargets)
@@ -499,11 +507,11 @@ export default function TablePage() {
             ) : (
               <button
                 type="button"
-                onClick={() => navigate('/')}
-                aria-label="Volver al grupo"
+                onClick={goBack}
+                aria-label="Volver"
                 className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary"
               >
-                <Icon name="groups" size={18} />
+                <Icon name="arrow_back" size={18} />
               </button>
             )}
           </div>
@@ -649,6 +657,10 @@ export default function TablePage() {
           </label>
         )}
 
+        <div id="acciones" className="-mb-md" />
+        {!previewMode && !projectorMode && selectedCharacter && liveTable?.combatants && campaignState.combatSession && campaignState.combatSession.mode !== 'manual' && (
+          <PlayerCombat key={campaignState.combatSession.id + selectedCharacter.id} hero={selectedCharacter} heroes={presentCharacters} target={selectedCombatTarget} changeTarget={toggleCombatTarget}/>
+        )}
         {selectedCharacter && (
           <section className="rounded-lg border-subtle bg-surface-1 p-md">
             <h2 className="epic-heading text-title-sm text-accent-gold">Avisos al DM</h2>
@@ -861,7 +873,7 @@ export default function TablePage() {
               <div className="mt-sm grid grid-cols-1 gap-xs sm:grid-cols-2 lg:grid-cols-3">
                 {liveCombatants.map((combatant) => {
                   const isSelectedTarget = selectedCombatTarget?.id === combatant.id;
-                  const canSelectTarget = Boolean(selectedCharacter) &&
+                  const canSelectTarget = Boolean(selectedCharacter) && targetAllowed &&
                     !previewMode &&
                     combatant.healthStatus !== 'Caído';
                   return (
@@ -922,7 +934,7 @@ export default function TablePage() {
               </div>
               <p className="mt-sm text-label-sm text-text-secondary" aria-live="polite">
                 {selectedCombatTarget
-                  ? `Tu objetivo: ${selectedCombatTarget.name}. Tira desde tu ficha; el DM verá esta selección.`
+                  ? `Tu objetivo: ${selectedCombatTarget.name}. El DM verá esta selección.`
                   : selectedCharacter
                     ? 'Elige un enemigo para marcarlo como objetivo.'
                     : 'Selecciona tu personaje para poder marcar un objetivo.'}
@@ -1474,9 +1486,6 @@ export default function TablePage() {
           </>
         )}
       </main>
-      {!previewMode && !projectorMode && (
-        <PlayerMobileNav characterId={selectedCharacter?.id} activePage="table" />
-      )}
     </div>
   );
 }

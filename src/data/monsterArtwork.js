@@ -1,16 +1,14 @@
 const MONSTER_ARTWORK = Object.freeze({
-  Goblin: { src: '/assets/monsters/goblin.svg' },
-  Esqueleto: { src: '/assets/monsters/skeleton.svg' },
-  Bandido: { src: '/assets/monsters/bandit.svg' },
-  Lobo: { src: '/assets/monsters/wolf.svg' },
-  Orco: { src: '/assets/monsters/orc.svg' },
-  Zombi: { src: '/assets/monsters/zombie.svg' },
-  Cultista: { src: '/assets/monsters/cultist.svg' },
-  'Araña Gigante': { src: '/assets/monsters/spider.svg' },
-  Ogro: { src: '/assets/monsters/ogre.svg' },
-  'Oso Lechuza': {
-    layers: ['/assets/monsters/bear-head.svg', '/assets/monsters/owl.svg'],
-  },
+  Goblin: { src: '/assets/monsters/goblin.jpg' },
+  Esqueleto: { src: '/assets/monsters/skeleton.jpg' },
+  Bandido: { src: '/assets/monsters/bandit.jpg' },
+  Lobo: { src: '/assets/monsters/wolf.jpg' },
+  Orco: { src: '/assets/monsters/orc.jpg' },
+  Zombi: { src: '/assets/monsters/zombie.jpg' },
+  Cultista: { src: '/assets/monsters/cultist.png' },
+  'Araña Gigante': { src: '/assets/monsters/spider.jpg' },
+  Ogro: { src: '/assets/monsters/ogre.jpg' },
+  'Oso Lechuza': { src: '/assets/monsters/owlbear.png' },
 });
 
 export const getMonsterArtwork = (name) => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon';
-import PlayerMobileNav from '../components/PlayerMobileNav';
+import { useReturn, useVisitState } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
 import RuleHint from '../components/RuleHint';
@@ -194,13 +194,13 @@ function SpellDetails({
 
 export default function GrimorioPage() {
   const { id } = useParams();
-  const navigate = useNavigate();
+  const goBack = useReturn('/hoja/' + id);
   const { characters, updateCharacter, toast, beginnerMode } = useGame();
-  const [filter, setFilter] = useState('all');
-  const [schoolFilter, setSchoolFilter] = useState('all');
-  const [concOnly, setConcOnly] = useState(false);
-  const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState(2);
+  const [filter, setFilter] = useVisitState('spellFilter', 'all');
+  const [schoolFilter, setSchoolFilter] = useVisitState('schoolFilter', 'all');
+  const [concOnly, setConcOnly] = useVisitState('concOnly', false);
+  const [query, setQuery] = useVisitState('spellQuery', '');
+  const [selectedId, setSelectedId] = useVisitState('selectedSpell', 2);
   const [detailOpen, setDetailOpen] = useState(false);
   const [customSpells, setCustomSpells] = useState(loadCustomSpells);
   const [homebrewOpen, setHomebrewOpen] = useState(false);
@@ -472,7 +472,8 @@ export default function GrimorioPage() {
       />
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
-          <button onClick={() => navigate(`/hoja/${char.id}`)} className="group flex items-center gap-md text-left min-w-0">
+          <button onClick={goBack} title="Volver" className="group flex items-center gap-sm text-left min-w-0">
+            <Icon name="arrow_back" className="text-accent-gold" />
             <div className="relative w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold">
               <Icon name={char.icon || 'shield_person'} size={22} className="absolute" />
               {char.portrait && (
@@ -953,7 +954,6 @@ export default function GrimorioPage() {
           )}
         </div>
       </main>
-      <PlayerMobileNav characterId={char.id} activePage="spells" />
     </div>
   );
 }

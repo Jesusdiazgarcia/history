@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>probar pdf</title>
+  <style>
+    html, body { margin: 0; background: #000; }
+    iframe { display: block; width: 1300px; height: 4200px; border: 0; }
+  </style>
+</head>
+<body>
+<script>
+  localStorage.setItem('dd5e-welcome-tutorial-v2', 'complete');
+  localStorage.setItem('dd5e-characters-v1', JSON.stringify([
+    {
+      id: 'c1', name: 'Aria Velmora', level: 5, className: 'Barda', race: 'Humana',
+      classLine: 'Barda · Nivel 5', hp: { current: 24, max: 38 }, ac: 16,
+      conditions: [], resources: [], slots: {}, attacks: [],
+      stats: { fue: 10, des: 16, con: 12, int: 12, sab: 10, car: 18 },
+    },
+  ]));
+  const frame = document.createElement('iframe');
+  frame.src = '/dm';
+  frame.addEventListener('load', () => {
+    setTimeout(async () => {
+      const doc = frame.contentDocument;
+      const tab = [...doc.querySelectorAll('button')].find((b) => b.textContent.includes('Sesión y aventuras'));
+      if (tab) tab.click();
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      const input = doc.querySelector('input[type="file"]');
+      if (!input) return;
+      const blob = await (await fetch('/tmp-doc.pdf')).blob();
+      const file = new File([blob], 'la-caida-de-baldur.pdf', { type: 'application/pdf' });
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, 2500);
+  });
+  document.body.appendChild(frame);
+</script>
+</body>
+</html>

@@ -299,38 +299,13 @@ summary {
   }
 }
 
-.player-mobile-nav {
-  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
-  padding-top: 0.25rem;
-  background-color: var(--glass-bg);
-  backdrop-filter: blur(16px) saturate(1.12);
-  -webkit-backdrop-filter: blur(16px) saturate(1.12);
-  box-shadow: 0 -12px 32px var(--panel-shadow);
-}
-
-.player-mobile-nav button[aria-current="page"] {
-  position: relative;
-  font-weight: 700;
-}
-
-.player-mobile-nav button[aria-current="page"]::before {
-  position: absolute;
-  top: -0.25rem;
-  left: 25%;
-  width: 50%;
-  height: 2px;
-  border-radius: 9999px;
-  background: var(--accent-gold);
-  content: "";
-}
-
 @media (max-width: 767px) {
   body,
   .bg-canvas {
     background-attachment: scroll;
   }
 
-  html:has(.player-mobile-nav) {
+  html:has(.adventure-bar) {
     scroll-padding-block-end: calc(5rem + env(safe-area-inset-bottom));
   }
 }
@@ -523,11 +498,6 @@ details[open] > :is(div, form, p, ul, section) {
   box-shadow: 0 0 0 2px var(--bg-surface-1), 0 0 0 3.5px var(--accent-gold);
 }
 
-/* Heraldic AC shield */
-.heraldic-shield {
-  clip-path: polygon(50% 0%, 96% 14%, 96% 58%, 50% 100%, 4% 58%, 4% 14%);
-}
-
 /* Editable inline field that looks like text until focused */
 .inline-editable {
   background: transparent;
@@ -580,7 +550,7 @@ details[open] > :is(div, form, p, ul, section) {
 }
 
 .page-enter {
-  animation: fadeUp 0.35s cubic-bezier(0.2, 0, 0, 1) both;
+  animation: fadeUp 0.35s cubic-bezier(0.2, 0, 0, 1) backwards;
 }
 
 .log-enter {
