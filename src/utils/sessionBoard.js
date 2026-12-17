@@ -1,3 +1,6 @@
+import { publicMap } from './tactics';
+import { isEncounterEnemy } from './combatNavigation';
+
 const getEnemyHealthStatus = (entry, showHealth) => {
   if (entry.kind === 'hero' || !showHealth) return null;
   const current = Number(entry.hp);
@@ -14,6 +17,7 @@ const getEnemyHealthStatus = (entry, showHealth) => {
 
 export function createLiveTableSnapshot({
   turnId,
+  terrain,
   entries,
   turnOrder,
   activeId,
@@ -32,7 +36,10 @@ export function createLiveTableSnapshot({
   const enemyLabels = new Map();
   let enemyCount = 0;
   entries.forEach((entry) => {
-    if (entry.kind !== 'hero') enemyLabels.set(entry.id, `Enemigo ${++enemyCount}`);
+    if (entry.kind === 'hero') return;
+    const label = entry.companionOf ? 'Compañero' : (entry.lair || (!entry.side && !isEncounterEnemy(entry))) ? 'Escenario' :
+      ({ ally: 'Aliado', neutral: 'Neutral', scenery: 'Escenario', summon: 'Invocación' })[entry.side] || 'Enemigo';
+    enemyLabels.set(entry.id, label + ' ' + (++enemyCount));
   });
   // El golpe se guarda con el id del atacante. Los enemigos se muestran con
   // su etiqueta pública para no revelar el nombre real.
@@ -54,6 +61,7 @@ export function createLiveTableSnapshot({
   const publicEntry = (entry) => ({
     id: entry.id,
     kind: entry.kind === 'hero' ? 'hero' : 'enemy',
+    ...(entry.kind === 'npc' && !isEncounterEnemy(entry) ? { protectedTarget: true } : {}),
     characterId: entry.kind === 'hero' ? entry.charId : null,
     ...(entry.kind === 'hero' ? {
       actionUsed: !!entry.actionUsed, movementUsed: !!entry.movementUsed,
@@ -85,6 +93,7 @@ export function createLiveTableSnapshot({
   const active = turns[0] || null;
 
   return {
+    ...(terrain?.shared ? { map:publicMap(entries,terrain) } : {}),
     round: Math.max(1, Number(round) || 1),
     activeCharacterId: active?.characterId || null,
     turnId: turnId || '',

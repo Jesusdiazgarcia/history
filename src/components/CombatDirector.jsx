@@ -4,9 +4,11 @@ import { areSyncValuesEqual } from '../utils/syncStatus';
 import { useGame } from '../context/GameContext';
 import { ATTRS, SKILLS, SPELLS } from '../data/dndData';
 import { resolveDeathSave } from '../utils/character';
+import { pendingConcentration, resolveConcentration } from '../utils/combatRules';
 import { checks, modes, labels, answer, rollCheck, turnId, evaluateProposal, spend, logEvent, resolveDamage, isReaction, closeRequest, releaseHero } from '../utils/combatSession';
 import { Chronicle } from './CombatLink';
 import { useLink } from './useLink';
+import Whispers from './Whispers';
 import AppSelect from './AppSelect';
 
 const options = map => Object.entries(map).map(([value,label]) => ({value,label}));
@@ -85,6 +87,13 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       sides: kind === 'custom' ? Number(sides) : 20, bonus: Number(bonus),
       advantage: entries.filter(entry => entry.initAdv).map(entry => entry.charId).filter(Boolean),
       dc: withDc && !hidden ? Number(dc) : null };
+    if (kind==='concentration') {
+      req.checkIds={};
+      for (const h of selected) {
+        const check=pendingConcentration(entries.find(e=>e.charId===h.id),h,Number(dc));
+        if (check) req.checkIds[h.id]=check.id;
+      }
+    }
     if (withDc && hidden) setEncounter(prev => ({ ...prev, privateDC: { ...prev.privateDC, [id]: Number(dc) } }));
     send(current => ({ ...current, requests: { ...current.requests, [id]: req } }));
     setDescription('');
@@ -108,10 +117,15 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
         for (const [id, roll] of Object.entries(req.answers)) {
           if (!heroes[id] || !req.heroes.includes(id)) continue;
           if (req.kind === 'death') updateCharacter(id, h => resolveDeathSave(h,roll.natural).character);
-          else if (difficulty && (roll.autoFail || roll.total < difficulty)) {
-            updateCharacter(id, h => ({ ...h, concentration: '' }));
+          else if (difficulty) {
+            const checkId=req.checkIds?.[id];
+            const current=entries.find(e=>e.charId===id)?.pendingSaves?.find(check=>check.id===checkId);
+            if (checkId && (!current || (current.spell && heroes[id].concentration!==current.spell))) continue;
+            const passed=!roll.autoFail && roll.total>=difficulty;
+            if (!passed) updateCharacter(id, h => ({ ...h, concentration: '', conditions:(h.conditions || []).filter(c=>c!=='Concentración') }));
+            if (passed && !checkId) continue;
             setEncounter(prev => ({ ...prev, entries: prev.entries.map(e => e.charId === id ?
-              { ...e, conditions: (e.conditions || []).filter(c => c !== 'Concentración') } : e) }));
+              resolveConcentration(e,checkId,passed) : e) }));
           }
         }
       }
@@ -142,11 +156,14 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       if (field) setEncounter(prev => ({ ...prev, entries: prev.entries.map(e => e.id === actor.id ? { ...e, [field]: true } : e) }));
       if (p.kind === 'attack') {
         const enemy = table.combatants.find(c => c.id === target.id)?.name || 'Enemigo';
-        text += ' contra ' + enemy + (hit ? ' · ' + damage + ' de daño' : ' · Fallo');
+        const bonus = result.total - p.natural;
+        text += ' contra ' + enemy + ' · d20 (' + p.natural + ') ' + (bonus<0?'− ':'+ ') + Math.abs(bonus) + ' = ' + result.total;
+        text += hit ? (result.critical?' · Crítico':' · Impacto')+' · '+damage+' de daño' : ' · Fallo';
         if (hit && damage) changeHp(target, -damage, false, result.critical, actor.id);
       }
-      if (result.item || result.spell || result.resource) updateCharacter(hero.id, h => spend(h,p,result));
-      if (p.kind === 'trade') updateCharacter(ally.id, h => ({ ...h, inventory: [...(h.inventory || []), { ...result.item, quantity: 1 }] }));
+      if (result.gold || result.item || result.spell || result.resource) updateCharacter(hero.id, h => spend(h,p,result));
+      if (result.gold) updateCharacter(ally.id, h => ({ ...h, coins: { ...h.coins, po: Number(h.coins?.po || 0) + result.gold } }));
+      else if (p.kind === 'trade') updateCharacter(ally.id, h => ({ ...h, inventory: [...(h.inventory || []), { ...result.item, quantity: 1 }] }));
       if (p.kind === 'inspire') updateCharacter(ally.id, h => ({ ...h, combatInspiration: {
         name, die: hero.level >= 15 ? 12 : hero.level >= 10 ? 10 : hero.level >= 5 ? 8 : 6,
       } }));
@@ -222,6 +239,14 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       }}/>
     </header>
     {!manual && <>
+      <Whispers heroes={heroList}/>
+      <details><summary className="py-sm cursor-pointer text-accent-gold">Inspiración heroica</summary>
+        {heroList.map(h => <button key={h.id} disabled={h.inspiration} onClick={() => {
+          recordUndo('otorgar inspiración');
+          updateCharacter(h.id, current => ({ ...current, inspiration: true }));
+          toast('Inspiración para ' + h.name, 'gold');
+        }}>{h.name}{h.inspiration ? ' · Activa' : ' · Otorgar'}</button>)}
+      </details>
       {Object.values(reservations).filter(op => op.device !== device).map(op =>
         <p key={op.id}>Otra pestaña del DM está resolviendo una operación.
           <button onClick={() => { if (window.confirm('¿La otra pestaña se cerró sin resolver? Comprueba el estado antes de volver a aprobar.')) release(op); }}>Liberar operación</button>
@@ -245,6 +270,7 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
             {(edit.hit ?? r.hit) && <>
               {r.critical && <b>Crítico</b>}
               <label>Daño <input type="number" min="0" max="9999" value={edit.damage ?? (r.needsDamage ? '' : r.damage)} onChange={e => modify({ damage:e.target.value })}/></label>
+              {r.damageType && !resolveDamage(r,edit).error && <small>{r.damageType} · {resolveDamage(r,edit).damage} PG tras defensas</small>}
               {r.needsDamage && <p>Tirada incompleta. Introduce el daño total{r.critical ? ' con los dados de crítico' : ''}.</p>}
               {resolveDamage(r, edit).error && <p>{resolveDamage(r, edit).error}</p>}
             </>}

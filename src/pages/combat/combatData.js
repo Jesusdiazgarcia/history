@@ -1,3 +1,4 @@
+import { startMonsterTurn } from '../../utils/monsterRules';
 export const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
 export const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
 export const DEFAULT_SHORTCUTS = { startCombat: 's', rollInitiative: 'i', nextTurn: 'n' };
@@ -29,7 +30,7 @@ export const CONDITION_GROUPS = [
 ];
 export const DISTANCES = ['1,5 m (CaC)', '9 m', '18+ m', 'Volando'];
 
-export const resetTurnActions = (entry) => ({
+export const resetTurnActions = (entry) => startMonsterTurn({
   ...entry,
   actionUsed: false,
   bonusActionUsed: false,
@@ -83,6 +84,10 @@ export const loadEncounter = (campaignId) => {
       );
     return {
       entries,
+      terrain: raw.terrain && Array.isArray(raw.terrain.walls) ? raw.terrain : undefined,
+      encounterId: typeof raw.encounterId === 'string' ? raw.encounterId : undefined,
+      participants: Array.isArray(raw.participants) ? raw.participants : undefined,
+      granted: Array.isArray(raw.granted) ? raw.granted : undefined,
       activeId: typeof raw.activeId === 'string' ? raw.activeId : null,
       turnId: typeof raw.turnId === 'string' ? raw.turnId : '',
       receipts: Array.isArray(raw.receipts) ? raw.receipts : [],

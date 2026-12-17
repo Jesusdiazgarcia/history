@@ -275,14 +275,16 @@ export function GameProvider({ children }) {
       return true;
     }
   });
-  const [beginnerMode, setBeginnerMode] = useState(() => {
+  const [guideLevel, setGuideLevel] = useState(() => {
     try {
-      const saved = localStorage.getItem(BEGINNER_MODE_KEY);
-      return saved === null || saved === 'true';
+      const saved = localStorage.getItem('dd5e-guide-level');
+      if (['beginner','intermediate','advanced'].includes(saved)) return saved;
+      return localStorage.getItem(BEGINNER_MODE_KEY)==='false' ? 'advanced' : 'beginner';
     } catch {
-      return true;
+      return 'beginner';
     }
   });
+  const beginnerMode = guideLevel==='beginner';
   const timers = useRef({});
   const skipRemotePush = useRef(false);
   const skipRemotePrivatePush = useRef(false);
@@ -402,12 +404,19 @@ export function GameProvider({ children }) {
     }
     return new Promise((resolve) => {
       const request = { id: crypto.randomUUID(), title, dice };
-      const queued = { request, resolve };
+      const finish = result => {
+        const value = result?.rolls?.[0];
+        if (dice.length === 1 && dice[0] === 20 && (value === 20 || value === 1)) {
+          window.dispatchEvent(new CustomEvent('table-event', { detail: value + ' natural' }));
+        }
+        resolve(result);
+      };
+      const queued = { request, resolve: finish };
       if (diceRollResolverRef.current) {
         diceRollQueueRef.current.push(queued);
         return;
       }
-      diceRollResolverRef.current = resolve;
+      diceRollResolverRef.current = finish;
       setActiveDiceRequest(request);
     });
   }, []);
@@ -1029,11 +1038,11 @@ export function GameProvider({ children }) {
 
   useEffect(() => {
     try {
-      localStorage.setItem(BEGINNER_MODE_KEY, String(beginnerMode));
+      localStorage.setItem('dd5e-guide-level',guideLevel);
     } catch {
       /* storage unavailable */
     }
-  }, [beginnerMode]);
+  }, [guideLevel]);
 
   useEffect(() => {
     if (!Object.prototype.hasOwnProperty.call(rollHistoryByCampaign, activeCampaignId)) return;
@@ -1641,7 +1650,7 @@ export function GameProvider({ children }) {
     soundEnabled,
     toggleSound,
     beginnerMode,
-    setBeginnerMode,
+    guideLevel, setGuideLevel,
     campaigns,
     activeCampaign,
     combatUserId,

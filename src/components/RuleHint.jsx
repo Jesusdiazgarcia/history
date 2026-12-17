@@ -1,6 +1,14 @@
 import Icon from './Icon';
 
 const RULE_HINTS = {
+  PG: 'Puntos de golpe. Si llegas a cero, revisa las salvaciones contra muerte antes de actuar.',
+  Ventaja: 'Tira dos d20 y usa el mayor. Con desventaja usas el menor. Si tienes ambas, usa un solo d20.',
+  Reacción: 'Respuesta a un desencadenante, incluso fuera de tu turno. La recuperas al empezar tu siguiente turno.',
+  Acción: 'En tu turno puedes atacar, ayudar o esquivar, entre otras opciones. También puedes moverte.',
+  Cobertura: 'La cobertura media suma 2 a la CA. Tres cuartos de cobertura suman 5.',
+  'Dados de golpe': 'Durante un descanso corto puedes gastarlos para recuperar PG. El modificador de Constitución se aplica a cada tirada.',
+  CON: 'Constitución. Influye en tus puntos de golpe y en las salvaciones para mantener la concentración.',
+  Truco: 'Un conjuro de nivel cero que puedes lanzar sin gastar espacios.',
   CA: 'Clase de Armadura: un ataque impacta si su total iguala o supera este valor.',
   CD: 'Clase de Dificultad: número que debes igualar o superar con una prueba o salvación.',
   Concentración: 'Solo mantienes un conjuro de concentración a la vez. Al recibir daño, salva de Constitución contra CD 10 o la mitad del daño, lo que sea mayor.',

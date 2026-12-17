@@ -3,7 +3,11 @@ import { areSyncValuesEqual, mergeSyncValues } from './syncStatus';
 // Solo el estado de juego es reversible. Los recibos y las CD privadas no lo son.
 export function combatSnapshot(encounter, characters) {
   const { entries, activeId, round, log } = encounter;
-  return { encounter: { entries, activeId, round, log }, characters };
+  const snapshot = { entries, activeId, round, log };
+  for (const key of ['terrain', 'participants', 'encounterId', 'granted']) {
+    if (encounter[key] !== undefined) snapshot[key] = encounter[key];
+  }
+  return { encounter: snapshot, characters };
 }
 
 export function reverseCombatOperation(operation, encounter, characters) {
@@ -16,7 +20,7 @@ export function reverseCombatOperation(operation, encounter, characters) {
   return {
     conflicts,
     updates,
-    encounter: { ...encounter, ...value.encounter },
+    encounter: { ...encounter, terrain: undefined, participants: undefined, encounterId: undefined, granted: undefined, ...value.encounter },
     turnChanged: operation.turnBefore !== operation.turnAfter ||
       value.encounter.activeId !== encounter.activeId || value.encounter.round !== encounter.round,
   };

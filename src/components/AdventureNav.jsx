@@ -36,9 +36,9 @@ export default function AdventureNav({ children }) {
   const links = dm ? [main[0], tools[0], main[2], tools[1]] : main;
   const more = [
     ...(hero ? [['/hoja/' + hero.id, 'Ficha de ' + hero.name, 'person']] : []),
-    ...(dm ? [main[1], ...(hero ? [main[3]] : [])] : member ? [] : tools),
+    ...(dm ? [main[1], ...(hero ? [main[3]] : [])] : []),
     ...(hero || dm ? [['/forja', 'Crear personaje', 'person_add']] : []),
-    ['/#gestion', 'Herramientas de campaña', 'inventory_2'],
+    ['/#gestion', 'Gestión de campaña', 'inventory_2'],
     ['/aprender', 'Aprender a jugar', 'school'],
   ];
   const active = path => path === (pathname === '/' ? pathname + hash : pathname) ||

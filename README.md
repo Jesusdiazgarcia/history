@@ -20,6 +20,21 @@ En los modos Asistida y Automática, pulsa **Jugar como** antes de editar una fi
 
 Si no configuras Supabase, la campaña queda guardada solo en ese navegador.
 
+## Validar la mesa compartida
+
+Si ya usabas la mesa antes de añadir los susurros, las transferencias de oro y el nivel de ranura, vuelve a aplicar `supabase_combat.sql` en el SQL Editor del proyecto correspondiente. La versión anterior rechaza estas operaciones con `combat_permission_denied`.
+
+Para comprobar las tres migraciones en un PostgreSQL temporal con Node 22, ejecuta desde la raíz del proyecto
+
+```sh
+npm install --prefix tools --no-save --no-package-lock --ignore-scripts @electric-sql/pglite@0.6.3
+node tools/validate-multiplayer.mjs
+```
+
+La prueba utiliza tres identidades simuladas, una del DM y dos de jugadores. Ejecuta las políticas y los disparadores de PostgreSQL, prueba escrituras sobre versiones antiguas y combina los cambios con la misma función que usa la app. No lee `.env` ni envía datos a Supabase.
+
+Para comprobar Supabase Realtime en una campaña de prueba, usa perfiles de navegador independientes. Invita a dos jugadores y vincula una ficha distinta en cada perfil. Pide una tirada grupal, comprueba que llegan ambas respuestas sin recargar, prueba una tirada oculta y cierra el encuentro. Verifica que cada ficha recibe su recompensa una sola vez, incluso después de reconectar.
+
 ## Qué se puede hacer
 
 ### Grupo (pantalla de inicio)
@@ -60,6 +75,16 @@ Si no configuras Supabase, la campaña queda guardada solo en ese navegador.
 - Buscar un conjuro por lo que quieres lograr.
 
 ### Combate
+
+**Mesa táctica** se abre desde Combate. El DM puede mover miniaturas con un arrastre o tocando la ficha y luego la casilla de destino. Cada paso, incluidas las diagonales, equivale a 1,5 m. El alcance y la línea de visión son orientativos. Usa **Área** para seleccionar un círculo o un cuadrado y enviar las fichas a las acciones de grupo. Activa **Mostrar al compartir combate** para publicar el tablero en Mesa. Los jugadores pueden medir y consultar áreas sin mover las fichas. **Restablecer mapa** vuelve a las distancias manuales.
+
+**Asistente del DM** muestra las acciones del turno, los efectos a punto de expirar y las salvaciones de concentración pendientes. Para que tire el jugador, solicita una salvación de concentración con la misma CD desde la mesa compartida. Al resolverla se procesa el primer golpe pendiente de esa dificultad.
+
+**Monstruos** aparece al añadir una criatura. El perfil se puede editar para el encuentro y se conserva en las plantillas. Elige el tipo de daño para aplicar defensas. Los ataques múltiples se resuelven uno por uno. El DM decide los efectos narrativos y las salvaciones de guarida.
+
+**Campamento** se abre en Campaña → Mesa o Combate → Descanso y Botín. El DM inicia el descanso y los jugadores confirman en Mesa. El DM también puede marcar a los presentes que jueguen sin teléfono. Gastar un dado de golpe aplica la curación de inmediato, incluso si se cancela el descanso. El resto de la recuperación se aplica al completarlo. Para activar la protección de las confirmaciones compartidas en instalaciones existentes, vuelve a ejecutar `supabase_combat.sql`.
+
+En **Preferencias de apariencia y accesibilidad**, elige Principiante para ver consejos, Intermedio para consultarlos a demanda o Avanzado para ocultar la guía contextual. La preferencia se guarda en el dispositivo.
 
 - Armar un encuentro y tirar iniciativa.
 - Llevar el orden de turnos con la tarjeta del turno actual y el carrusel de próximos.

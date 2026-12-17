@@ -1,4 +1,7 @@
-import { effectiveRollMode, getAttackBonus, mod, saveTotal, skillTotal, diceSidesForFormula, parseAndRollFormula } from './character';
+import { adjustedDamage } from './monsterRules';
+import { closeAttack } from './tactics';
+import { isEncounterEnemy } from './combatNavigation';
+import { characterPactSlots, characterSpellSlots, effectiveRollMode, getAttackBonus, mod, saveTotal, skillTotal, diceSidesForFormula, parseAndRollFormula } from './character';
 import { resolveAttackRoll, isCriticalHit } from './combatRules';
 import { SKILLS } from '../data/skills';
 
@@ -6,7 +9,7 @@ export const modes = { manual: 'Manual', assisted: 'Asistida', auto: 'Automátic
 export const labels = {
   attack: 'Atacar', spell: 'Conjuro', dodge: 'Esquivar', move: 'Mover', item: 'Usar objeto',
   help: 'Ayudar', other: 'Otra acción', bonus: 'Acción adicional', end: 'Finalizar turno',
-  reaction: 'Reacción', pass: 'Dejar pasar', trade: 'Entregar objeto', inspire: 'Dar inspiración',
+  reaction: 'Reacción', pass: 'Dejar pasar', trade: 'Entregar objeto u oro', inspire: 'Dar inspiración',
 };
 export const checks = {
   initiative: 'Iniciativa', save: 'Salvación', skill: 'Habilidad', concentration: 'Concentración',
@@ -34,7 +37,9 @@ function cancelPending(session, matches) {
 
 export function releaseHero(session, hero) {
   const next = cancelPending(session, p => p.hero === hero);
-  return { ...next, claims: { ...session.claims, [hero]: '' } };
+  const whispers = { ...session.whispers };
+  delete whispers[hero];
+  return { ...next, whispers, claims: { ...session.claims, [hero]: '' } };
 }
 
 export function closeRequest(session, req) {
@@ -65,7 +70,7 @@ export function resolveDamage(result, adjust = {}) {
   const damage = Number(raw);
   if (String(raw).trim() === '' || !Number.isInteger(damage) || damage < 0 || damage > 9999)
     return { hit, error: 'Indica el daño del impacto (0 a 9999).' };
-  return { hit, damage };
+  return { hit, damage:adjustedDamage(result.target,damage,result.damageType) };
 }
 export const actionField = (kind, spell) => {
   if (kind === 'move') return 'movementUsed';
@@ -125,6 +130,14 @@ export function propose(session, table, proposal) {
   return { ...session, proposals: { ...session.proposals, [p.id]: p } };
 }
 
+export function combatSpellLevel(hero, spell) {
+  if (!spell.level) return 0;
+  const ordinary = characterSpellSlots(hero);
+  const levels = Object.keys(ordinary).map(Number).filter(level => ordinary[level]?.includes(true));
+  if (hero.pactLevel && characterPactSlots(hero).includes(true)) levels.push(Number(hero.pactLevel));
+  return levels.sort((a, b) => a - b).find(level => level >= spell.level);
+}
+
 export function evaluateProposal(session, table, p, entries, heroes, spells, near) {
   const hero = heroes[p.hero];
   const actor = entries.find(e => e.charId === p.hero);
@@ -146,22 +159,29 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
   const result = { hero, actor, field, ally, target, label: labels[p.kind] };
   if (p.kind === 'attack') {
     const attack = hero.attacks?.[p.index];
-    if (!attack || attack.name !== p.name || target?.kind !== 'npc' || target.hp <= 0 ||
+    if (!attack || attack.name !== p.name || !target || !isEncounterEnemy(target) || target.hp <= 0 ||
       !Number.isInteger(p.natural) || p.natural < 1 || p.natural > 20) return { error: 'Revisa el ataque y su objetivo' };
     const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, target.cover);
-    const critical = isCriticalHit(p.natural, target.conditions || [], target.distance === near);
+    const critical = isCriticalHit(p.natural, target.conditions || [], closeAttack(actor,target,target.distance === near));
     const sides = diceSidesForFormula(attack.dmg, critical);
     const rolls = p.rolls;
     const valid = sides && Array.isArray(rolls) && sides.length === rolls.length &&
       sides.every((s,i) => Number.isInteger(rolls[i]) && rolls[i] >= 1 && rolls[i] <= s);
     const damage = valid && parseAndRollFormula(attack.dmg, critical, rolls);
-    return { ...result, ...hit, critical, label: attack.name, damage: damage ? Math.max(0, damage.total) : 0,
+    return { ...result, ...hit, damageType:attack.type, critical, label: attack.name, damage: damage ? Math.max(0, damage.total) : 0,
       needsDamage: !damage || damage.total > 9999, manual: hit.hit && (!damage || damage.total > 9999) };
   }
   if (p.kind === 'spell' || (p.kind === 'reaction' && p.spell)) {
     if (!spell || !hero.preparedSpells?.includes(spell.id) || /reacci|reaction/i.test(spell.time) !== reaction ||
-        (spell.level > 0 && !hero.slots?.[spell.level]?.some(Boolean))) return { error: 'Conjuro o espacio no disponible' };
-    return { ...result, spell, label: spell.name, manual: true };
+        combatSpellLevel(hero, spell) == null) return { error: 'Conjuro o espacio no disponible' };
+    const level = combatSpellLevel(hero, spell);
+    if (p.level != null && p.level !== level) return { error: 'Cambió el espacio disponible. Vuelve a proponer el conjuro.' };
+    return { ...result, spell, level, label: spell.name + (level > spell.level ? ' · nivel ' + level : ''), manual: true };
+  }
+  if (p.kind === 'trade' && p.gold != null) {
+    if (!Number.isSafeInteger(p.gold) || p.gold <= 0 || (hero.coins?.po || 0) < p.gold || p.name !== p.gold + ' PO')
+      return { error: 'Revisa el oro disponible' };
+    return { ...result, gold: p.gold, label: 'Transferir ' + p.gold + ' PO', manual: true };
   }
   if (p.kind === 'item' || p.kind === 'trade') {
     const item = hero.inventory?.[p.index];
@@ -177,19 +197,27 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
 }
 
 export function spend(hero, p, result) {
+  if (result.gold) return { ...hero, coins: { ...hero.coins, po: hero.coins.po - result.gold } };
   if (result.item && (p.kind === 'trade' || p.consume)) {
     return { ...hero, inventory: hero.inventory.flatMap((item, i) => i !== p.index ? [item] :
       item.quantity > 1 ? [{ ...item, quantity: item.quantity - 1 }] : []) };
   }
   if (result.resource) return { ...hero, resources: hero.resources.map(r => r.name === result.resource.name ? { ...r, current: Math.max(0, r.current - 1) } : r) };
   if (!result.spell) return hero;
-  const { level, conc, name } = result.spell;
+  const { conc, name } = result.spell;
+  const level = result.level ?? result.spell.level;
   const next = { ...hero };
   if (conc) next.concentration = name;
   if (level) {
-    const slots = [...hero.slots[level]];
+    const ordinary = characterSpellSlots(hero);
+    const pact = !ordinary[level]?.includes(true);
+    const slots = [...(pact ? characterPactSlots(hero) : ordinary[level])];
+    if (!slots.includes(true)) return hero;
     slots[slots.indexOf(true)] = false;
-    next.slots = { ...hero.slots, [level]: slots };
+    if (pact) {
+      next.slots = ordinary;
+      next.pactSlots = slots;
+    } else next.slots = { ...ordinary, [level]: slots };
   }
   return next;
 }

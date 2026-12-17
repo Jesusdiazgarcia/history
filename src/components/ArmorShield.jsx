@@ -21,7 +21,7 @@ export default function ArmorShield({
   const numberSize = digits > 2 ? 13 : showLabel ? 20.5 : 23;
 
   return (
-    <div className={`inline-block shrink-0 ${className}`} role="img" aria-label={text} title={text}>
+    <span className={`inline-block shrink-0 ${className}`} role="img" aria-label={text} title={text}>
       <svg viewBox="0 0 42 54" className="h-full w-full" aria-hidden="true">
         <defs>
           <linearGradient id={`${uid}-steel`} x1="0" y1="0" x2="0.9" y2="1">
@@ -77,6 +77,6 @@ export default function ArmorShield({
           {value}
         </text>
       </svg>
-    </div>
+    </span>
   );
 }

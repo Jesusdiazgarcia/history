@@ -8,6 +8,8 @@ import AppSelect from './AppSelect';
 import './CombatLink.css';
 
 import { useLink } from './useLink';
+import { combatSpellLevel } from '../utils/combatSession';
+import Whispers from './Whispers';
 
 export function Chronicle({ session }) {
   return session.log.length > 0 && <details>
@@ -33,6 +35,8 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const [localDevice] = useState(deviceId);
   const device = activeCampaign?.isRemote ? combatUserId : localDevice;
   const [busy, setBusy] = useState(false);
+  const [gold, setGold] = useState(1);
+  const [affected, setAffected] = useState([]);
   const [choice, choose] = useState(hero.attacks?.length ? 'attack' : 'move');
   const [note, setNote] = useState('');
   const [selection, select] = useState('');
@@ -68,15 +72,24 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       <button className="primary" onClick={() => claim(device)}>Jugar como {hero.name}</button>}
     <Chronicle session={s} />
   </section>;
-  const spells = SPELLS.filter(sp => hero.preparedSpells?.includes(sp.id) && (!sp.level || hero.slots?.[sp.level]?.some(Boolean)));
+  const spells = SPELLS.filter(sp => hero.preparedSpells?.includes(sp.id) && combatSpellLevel(hero, sp) != null);
   const reactions = spells.filter(sp => /reacci|reaction/i.test(sp.time));
+  const inventory = hero.inventory || [];
+  const tradable = [...inventory, ...(hero.coins?.po > 0 ? [{ name: 'Monedas de oro', money: true }] : [])];
   const options = choice === 'attack' ? hero.attacks : choice === 'spell' ? spells.filter(sp => !reactions.includes(sp)) :
-    ['trade','item'].includes(choice) ? hero.inventory : null;
+    choice === 'trade' ? tradable : choice === 'item' ? inventory : null;
   const index = Number(selection || 0);
   const selected = options?.[index];
   const needAlly = ['help','inspire','trade'].includes(choice);
   const field = actionField(choice, selected);
-  const blocked = busy || own || (field && entry[field]) || (options && !selected) || (needAlly && !ally) ||
+  const unavailable = hero.dead || hero.hp.current <= 0 || effectiveRollMode(hero, 'attack').cannotAct;
+  const badAmount = selected?.money && (!Number.isSafeInteger(gold) || gold < 1 || gold > hero.coins.po);
+  const reason = unavailable ? 'Tus condiciones impiden actuar. Consulta al DM.' :
+    badAmount ? 'Comprueba las monedas disponibles.' : field && entry[field] ? 'Ese recurso ya se usó en este turno.' :
+    choice === 'attack' && table.combatants.find(t => t.id === target?.id)?.protectedTarget ? 'Este personaje no es enemigo.' :
+    choice === 'attack' && !target ? 'Elige primero un objetivo.' : needAlly && !ally ? 'Hace falta otro personaje presente.' :
+    ['other','bonus'].includes(choice) && !note.trim() ? 'Describe tu acción para proponerla.' : '';
+  const blocked = busy || reason || own || (field && entry[field]) || (options && !selected) || (needAlly && !ally) ||
     (choice === 'attack' && (!target || !selected)) || (['other','bonus'].includes(choice) && !note.trim()) ||
     (choice === 'spell' && !selected) || (['item','trade'].includes(choice) && !selected);
   async function run(task) {
@@ -92,12 +105,20 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       if (kind === 'reaction') {
         p.note = reactionNote.trim();
         p.spell = reactions.find(r => String(r.id) === String(reactionSpell))?.id || '';
+        if (p.spell) p.level = combatSpellLevel(hero, reactions.find(r => r.id === p.spell));
       } else if (!['end','pass'].includes(kind)) {
         p.note = note.trim();
         if (needAlly) p.ally = ally.id;
         if (['attack','trade','item'].includes(kind)) Object.assign(p, { index, name: selected.name });
+        if (kind === 'trade' && selected.money) Object.assign(p, { gold, name: gold + ' PO' });
         if (kind === 'item') p.consume = consume;
-        if (kind === 'spell') p.spell = selected.id;
+        if (kind === 'spell') {
+          p.spell = selected.id;
+          p.level = combatSpellLevel(hero, selected);
+          const names = table.combatants.filter(t => affected.includes(t.id)).map(t => t.name);
+          if (names.length) p.note = ['Objetivos · ' + names.join(', '), p.note].filter(Boolean).join(' · ');
+          setAffected([]);
+        }
         if (kind === 'attack') p.target = target.id;
       }
       if (kind === 'attack') {
@@ -131,6 +152,9 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       <span className="inline-flex items-center gap-xs"><Icon name="shield" size={16}/> CA {hero.ac}</span>
       <span>Movimiento · {effectiveSpeedMeters(hero)} m</span>
     </div>
+    <Whispers hero={hero} device={device}/>
+    {hero.inspiration && <button onClick={() => updateCharacter(hero.id, h => ({ ...h, inspiration: false }))}>Usar inspiración heroica</button>}
+    {entry.effects?.map(effect => <p key={effect.id}>{effect.name} · {effect.remainingTurns} turnos</p>)}
     {group?.characterIds.includes(id) && !partyCheck.results.some(r => r.characterId === id) &&
       <button className="primary" disabled={busy} onClick={() => run(async () => {
         const result = await rollCheck({ ...group, skill: group.skillKey }, hero, requestDiceRoll);
@@ -155,17 +179,27 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       <div className="flex flex-wrap gap-sm">{Object.entries({actionUsed:'Acción',bonusActionUsed:'Adicional',movementUsed:'Movimiento',reactionUsed:'Reacción'}).map(([key,label]) =>
         <span key={key} className={entry[key] ? 'line-through text-text-muted' : 'text-semantic-hp'}>{label}</span>)}</div>
       <div className="grid grid-cols-2 gap-xs sm:grid-cols-4">{actionKinds.map(k =>
-        <button key={k} aria-pressed={choice === k} onClick={() => { choose(k); select(''); setConsume(false); }}>{labels[k]}</button>)}</div>
+        <button key={k} disabled={k !== 'spell' && !!entry[actionField(k)]} aria-pressed={choice === k} onClick={() => { choose(k); setAffected([]); select(''); setConsume(false); }}>{labels[k]}</button>)}</div>
       {options && (options.length ? <AppSelect ariaLabel={labels[choice]} value={index} options={options.map((o,i) => ({value:i,label:o.name + (choice === 'attack' ? ' · ' + signed(getAttackBonus(hero,o)) : '')}))} onChange={select}/> : <p>Sin opciones disponibles.</p>)}
+      {choice === 'spell' && selected && <details>
+        <summary className="cursor-pointer py-sm text-accent-gold">Efecto y objetivos ({affected.length}) · {selected.level ? 'Espacio ' + combatSpellLevel(hero, selected) : 'Truco'}</summary>
+        <p>{selected.range} · {selected.desc}</p>
+        {selected.conc && hero.concentration && <p>Al aprobar se reemplazará la concentración en {hero.concentration}.</p>}
+        <div className="flex flex-wrap gap-xs">{table.combatants.map(t => <button key={t.id} aria-pressed={affected.includes(t.id)}
+          onClick={() => setAffected(ids => ids.includes(t.id) ? ids.filter(id => id !== t.id) : [...ids, t.id])}>{t.name}</button>)}</div>
+        <small>El DM resuelve el efecto y las salvaciones.</small>
+      </details>}
+      {selected?.money && <label>Oro disponible · {hero.coins.po} PO<input type="number" min="1" max={hero.coins.po} value={gold} onChange={e => setGold(Number(e.target.value))}/></label>}
+      {reason && <p role="status">{reason}</p>}
       {choice === 'item' && <label><input type="checkbox" checked={consume} onChange={e => setConsume(e.target.checked)}/> Consumir una unidad</label>}
       {needAlly && (ally ? <AppSelect ariaLabel="Aliado" value={ally.id} options={allies.map(a => ({value:a.id,label:a.name}))} onChange={setAlly}/> : <p>No hay aliados presentes.</p>)}
       {choice === 'attack' && <AppSelect ariaLabel="Objetivo del ataque" value={target?.id || ''}
-        options={[{value:'', label:'Elegir objetivo'}, ...table.combatants.filter(t => t.kind === 'enemy' && t.healthStatus !== 'Caído').map(t => ({ value:t.id, label:t.name }))]}
+        options={[{value:'', label:'Elegir objetivo'}, ...table.combatants.filter(t => t.kind === 'enemy' && !t.protectedTarget && t.healthStatus !== 'Caído').map(t => ({ value:t.id, label:t.name }))]}
         onChange={value => { if (value !== (target?.id || '')) changeTarget(value || target.id); }}/>}
       <input placeholder="Describe tu acción" aria-label="Descripción de la acción" value={note} maxLength={140} onChange={e => setNote(e.target.value)}/>
       <div className="flex flex-wrap gap-xs">
         <button className="primary grow" disabled={!!blocked} onClick={() => submit(choice)}>{entry[field] ? 'Ya utilizada' : choice === 'attack' ? 'Tirar y proponer' : 'Proponer acción'}</button>
-        <button disabled={busy || reactionOpen(s, table)} onClick={() => submit('end')}>Finalizar turno</button>
+        <button disabled={busy || reactionOpen(s, table)} onClick={() => { if (entry.actionUsed || window.confirm('Todavía tienes tu acción principal. ¿Finalizar el turno?')) submit('end'); }}>Finalizar turno</button>
         {reactionOpen(s, table) && <span>Esperando el cierre de las reacciones.</span>}
       </div>
     </>}

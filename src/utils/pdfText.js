@@ -12,7 +12,10 @@ const HEADING_START =
 
 const isHeading = (line) => {
   if (!line || line.length > MAX_HEADING_LENGTH) return false;
+  if (line.length < 3) return false;
+  if (/\.{4,}|…{2,}/.test(line)) return false;
   if (/^(?:CA|PG|AC|HP|clase de armadura|puntos de golpe|velocidad|armor class|hit points|speed)\s*:?\s*\d/i.test(line)) return false;
+  if (/^(?:escena|scene|encuentro|encounter|sala|room)\s+\d+.*:$/i.test(line)) return true;
   if (/[.:;,]$/.test(line)) return false;
   if (HEADING_START.test(line) && /^[A-ZÁÉÍÓÚÑÜ]/.test(line)) return true;
   if (/^\d+[.)]\s+\S/.test(line)) return true;
@@ -48,7 +51,15 @@ export async function extractPdfText(file, onProgress) {
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
 
   const data = new Uint8Array(await file.arrayBuffer());
-  const doc = await pdfjs.getDocument({ data }).promise;
+  const task = pdfjs.getDocument({ data });
+  try {
+    return await readPdfPages(await task.promise, onProgress);
+  } finally {
+    await task.destroy();
+  }
+}
+
+export async function readPdfPages(doc, onProgress) {
   const pages = [];
 
   for (let index = 1; index <= doc.numPages; index += 1) {
@@ -109,7 +120,7 @@ export function formatCampaignSections(rawText) {
       return;
     }
     const isolatedTitle = !lines[index - 1] && !lines[index + 1];
-    const explicitHeading = HEADING_START.test(line) || line === line.toUpperCase() || /^(?:\d+|[IVXLC]+)[.)]\s+/.test(line);
+    const explicitHeading = /^(?:sala|room)\s+\d+/i.test(line) || HEADING_START.test(line) || line === line.toUpperCase() || /^(?:\d+|[IVXLC]+)[.)]\s+/.test(line);
     if (isHeading(line) && (isolatedTitle || explicitHeading)) {
       flushParagraph();
       current = newSection(line, sectionType(line));
@@ -187,7 +198,7 @@ function parseCreatures(text) {
 }
 
 const reference = /^(?:resumen|sinopsis|usando esta aventura|cómo (?:usar|dirigir)|ganchos de aventura|instrucciones|cr[eé]ditos?|agradecimientos|credits?|acknowledg(?:e)?ments|using this adventure|summary|adventure hooks|roleplay|índice|table of contents|copyright)\b/i;
-const privateCue = /\b(?:solo (?:para (?:el )?)?(?:DM|DJ|director)|notas? (?:del|para el) (?:DM|DJ|director)|secretos?(?=\s*:)|DM only|GM only|DM notes)\b/i;
+const privateCue = /\b(?:solo (?:para (?:el )?)?(?:DM|DJ|director)|notas? (?:del|para el) (?:DM|DJ|director)|secretos?(?=\s*:)|para (?:el )?(?:DM|DJ|director)\s*(?=:)|DM only|GM only|(?:DM|GM) notes|informaci[oó]n secreta)\b/i;
 
 export function readingChunks(text) {
   const parts = [];
@@ -215,8 +226,19 @@ const firstUsableParagraph = (sections) => sections
 export function buildAdventureDmGuide(adventureText, statsText, previous = null) {
   const adventure = formatCampaignSections(adventureText);
   const stats = formatCampaignSections(statsText);
-  const sceneSections = adventure.sections.filter(section => section.paragraphs.length &&
-    section.type !== 'recompensa' && !reference.test(section.heading) && !privateCue.test(section.heading));
+  const sceneSections = [];
+  for (const section of adventure.sections) {
+    if (/^roleplay\b/i.test(section.heading)) {
+      sceneSections.at(-1)?.privateNotes.push(section.heading, ...section.paragraphs);
+      continue;
+    }
+    if (!section.paragraphs.length || section.type === 'recompensa' || reference.test(section.heading)) continue;
+    if (privateCue.test(section.heading) || /^secretos?$/i.test(section.heading)) {
+      sceneSections.at(-1)?.privateNotes.push(...section.paragraphs);
+      continue;
+    }
+    sceneSections.push({ ...section, privateNotes: [] });
+  }
   const creatures = parseCreatures(statsText);
   const oldScenes = [...(previous?.scenes || [])];
   const statSections = stats.sections;
@@ -224,15 +246,22 @@ export function buildAdventureDmGuide(adventureText, statsText, previous = null)
   return {
     title: adventure.title,
     opening: firstUsableParagraph(adventure.sections),
-    version: 2,
+    version: 3,
     encounterNotes: creatures?.intro || '',
     scenes: sceneSections.map((section, index) => {
       const match = oldScenes.findIndex(s => s.title === section.heading);
       const old = match < 0 ? null : oldScenes.splice(match, 1)[0];
-      const [first, ...notes] = section.paragraphs;
-      const split = first.search(privateCue);
-      if (split >= 0) notes.unshift(first.slice(split));
-      const passages = readingChunks(split < 0 ? first : first.slice(0, split));
+      const notes = [];
+      const passages = [];
+      for (const [i, paragraph] of section.paragraphs.entries()) {
+        const readAloud = /^(?:lee(?:r)? en voz alta|texto para (?:los )?jugadores|read aloud)\s*:\s*/i;
+        if (i && !readAloud.test(paragraph)) { notes.push(paragraph); continue; }
+        const content = paragraph.replace(readAloud, '');
+        const split = content.search(privateCue);
+        if (split >= 0) notes.push(content.slice(split));
+        passages.push(...readingChunks(split < 0 ? content : content.slice(0, split)));
+      }
+      notes.push(...section.privateNotes);
       return {
         id: old?.id || 'scene-' + index + '-' + section.id,
         title: section.heading, narration: passages[0] || '', passages,

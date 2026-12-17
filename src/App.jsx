@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import BeginnerModeToggle from './components/BeginnerModeToggle';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import Atmosphere, { SoundControls } from './components/Atmosphere';
 import { GameProvider, useGame } from './context/GameContext';
 import Icon from './components/Icon';
 import AdventureNav from './components/AdventureNav';
@@ -140,7 +142,7 @@ function AccessibilityControls() {
       <section
         id="accessibility-settings"
         aria-label="Preferencias de apariencia y accesibilidad"
-        className={`${isOpen ? 'absolute right-0 top-full z-50 mt-xs md:static md:mb-xs md:mt-0' : 'hidden'} w-[min(20rem,calc(100vw-2rem))] rounded-lg border-subtle bg-surface-1 p-md shadow-xl`}
+        className={`${isOpen ? 'absolute right-0 top-full z-50 mt-xs md:static md:mb-xs md:mt-0' : 'hidden'} w-[min(20rem,calc(100vw-2rem))] max-h-[75dvh] overflow-auto rounded-lg border-subtle bg-surface-1 p-md shadow-xl`}
       >
           <div className="flex items-center justify-between gap-sm">
             <h2 className="text-label-lg font-semibold text-text-primary">Preferencias</h2>
@@ -179,6 +181,8 @@ function AccessibilityControls() {
             />
             Más contraste
           </label>
+          <BeginnerModeToggle showLabel className="my-sm"/>
+          <SoundControls />
           <CampaignThemeControls key={themeKey} themeKey={themeKey} />
       </section>
       <button
@@ -416,7 +420,7 @@ function OfflineBanner() {
     syncNotice,
     retrySync,
     keepLocalConflictVersion,
-    useRemoteConflictVersion,
+    useRemoteConflictVersion: loadRemoteVersion,
   } = useGame();
   const fixedBarBottom = getFixedBarBottom(location);
   const hasRemoteSync = isCloudSync && activeCampaign?.isRemote;
@@ -451,17 +455,21 @@ function OfflineBanner() {
         <div className="flex shrink-0 flex-wrap gap-xs">
           <button
             type="button"
-            onClick={useRemoteConflictVersion}
+            onClick={() => {
+              if (window.confirm('¿Descartar los cambios locales pendientes y cargar la copia remota de esta campaña?')) loadRemoteVersion();
+            }}
             className="min-h-11 rounded bg-surface-2 px-sm text-label-sm font-semibold text-text-primary hover:bg-surface-hover"
           >
-            Usar remota
+            Cargar remota
           </button>
           <button
             type="button"
-            onClick={keepLocalConflictVersion}
+            onClick={() => {
+              if (window.confirm('¿Enviar la copia local? Puede reemplazar cambios recientes de otros jugadores en la campaña.')) keepLocalConflictVersion();
+            }}
             className="min-h-11 rounded bg-accent-gold px-sm text-label-sm font-semibold text-on-accent-gold hover:brightness-110"
           >
-            Conservar mi copia
+            Enviar mi copia
           </button>
         </div>
       ) : hasSyncError && isOnline && (
@@ -502,6 +510,7 @@ export default function App() {
 
   return (
     <GameProvider>
+      {!isProjector && <Atmosphere />}
       <div className={`min-h-screen bg-canvas text-text-primary antialiased ${isProjector ? '' : 'travel-shell'}`} data-screen={location.pathname.split('/')[1] || 'inicio'}>
         <ToastViewport />
         <OfflineBanner />

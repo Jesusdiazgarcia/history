@@ -1,3 +1,5 @@
+import PlayGuide from '../components/PlayGuide';
+import { spendCampDie } from '../utils/camp';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
@@ -129,6 +131,7 @@ export default function SheetPage() {
   const {
     characters,
     activeCampaign,
+    campaignState,
     updateCharacter,
     removeCharacter,
     toast,
@@ -140,7 +143,7 @@ export default function SheetPage() {
   const recentCharacterId = char?.id;
   const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.id || 'baldur'}-${id}`;
   const quickSkillsKey = `dd5e-quick-skills-v1-${activeCampaign?.id || 'baldur'}-${id}`;
-  const [tab, setTab] = useVisitState('sheetTab', 'combate');
+  const [tab, setTab] = useVisitState('sheetTab', window.location.hash === '#progreso' ? 'equipo' : 'combate');
   const [quickTurnOpen, setQuickTurnOpen] = useState(() => searchParams.get('turno') === '1');
   const [readingMode, setReadingMode] = useState(false);
   const [personalNotesState, setPersonalNotesState] = useState({ key: '', value: '' });
@@ -902,6 +905,7 @@ export default function SheetPage() {
       toast('Un personaje muerto no puede gastar dados de golpe', 'danger');
       return;
     }
+    if (char.hp.current>=effectiveMaxHp(char)) return toast('Ya tienes todos los PG.','gold');
     const sides = Number(chosenDieSides);
     if (!(remainingDiceByType[sides] > 0)) {
       toast(`No quedan dados de golpe d${sides}: descansa para recuperarlos`, 'danger');
@@ -910,21 +914,8 @@ export default function SheetPage() {
     const dieRoll = await requestDiceRoll({ title: `Dado de golpe d${sides}`, dice: [sides] });
     if (!dieRoll) return;
     const [value] = dieRoll.rolls;
-    const heal = Math.max(1, value + mod(char.stats.con));
-    update((c) => ({
-      ...c,
-      hp: { ...c.hp, current: Math.min(effectiveMaxHp(c), c.hp.current + heal) },
-      deathSaves: c.hp.current === 0 ? { ok: 0, fail: 0, stable: false, dead: false } : c.deathSaves,
-      dead: c.hp.current === 0 ? false : c.dead,
-      hitDiceSpentByType: {
-        ...hitDiceSpentByType(c),
-        [sides]: (hitDiceSpentByType(c)[sides] || 0) + 1,
-      },
-      hitDiceSpent: Object.values({
-        ...hitDiceSpentByType(c),
-        [sides]: (hitDiceSpentByType(c)[sides] || 0) + 1,
-      }).reduce((sum, count) => sum + count, 0),
-    }));
+    const heal = spendCampDie(char,sides,value).hp.current-char.hp.current;
+    update(c=>spendCampDie(c,sides,value));
     triggerFlash('heal');
     toast(`Dado de golpe: +${heal} PG (d${sides}: ${value})`, 'heal');
   };
@@ -932,7 +923,8 @@ export default function SheetPage() {
   const currentExp = getCharExp(char);
   const currentLevelXp = xpForLevel(char.level);
   const isMaxLevel = char.level >= MAX_LEVEL;
-  const canLevelUp = !isMaxLevel && currentExp >= nextLevelXp;
+  const milestones = campaignState.progression === 'milestones';
+  const canLevelUp = !isMaxLevel && (milestones ? char.milestones > 0 : currentExp >= nextLevelXp);
   const xpProgress = isMaxLevel
     ? 100
     : Math.max(
@@ -960,9 +952,9 @@ export default function SheetPage() {
       toast('Nivel máximo alcanzado (20)', 'gold');
       return;
     }
-    if (currentExp < nextLevelXp) {
+    if (!canLevelUp) {
       toast(
-        `Necesitas ${nextLevelXp.toLocaleString('es-ES')} PX para subir a nivel ${nextLvl}`,
+        milestones ? 'Espera a que el DM otorgue un hito.' : `Necesitas ${nextLevelXp.toLocaleString('es-ES')} PX para subir a nivel ${nextLvl}`,
         'danger',
       );
       return;
@@ -989,6 +981,7 @@ export default function SheetPage() {
 
   const confirmLevelUp = (e) => {
     e.preventDefault();
+    if (!canLevelUp) return;
     const activeDieSides = levelUpForm.multiclass
       ? CLASSES.find((definition) => definition.name === levelUpForm.multiClassName)?.die || 8
       : hitDieSides;
@@ -1081,6 +1074,7 @@ export default function SheetPage() {
           : [],
         pactLevel: slotProgression.pactLevel || 0,
         exp: getCharExp(c),
+        ...(milestones ? { milestones: Math.max(0, (c.milestones || 0) - 1) } : {}),
         levelHistory: [
           ...(c.levelHistory || []),
           `Nv. ${targetLevel}: +${gain} PG${
@@ -1094,6 +1088,7 @@ export default function SheetPage() {
       };
     });
     setLevelUpOpen(false);
+    window.dispatchEvent(new CustomEvent('table-event', { detail: 'Nivel ' + nextLvl }));
     toast(
       chosenFeat
         ? `¡Nivel ${nextLvl}! +${gain} PG máximos · Dote: ${chosenFeat.name}`
@@ -1473,6 +1468,7 @@ export default function SheetPage() {
       </header>
 
       <main className="max-w-5xl mx-auto px-lg py-lg pb-24 page-enter">
+        {!readingMode && <PlayGuide topic="sheet"/>}
         {explainedRoll && (
           <aside
             role="status"
@@ -2522,7 +2518,8 @@ export default function SheetPage() {
             className={`${sheetSectionVisibility('equipo')} flex-col gap-md`}
           >
             <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
-              <h2 className="epic-heading text-title-md text-accent-gold">Progreso</h2>
+              <h2 id="progreso" className="epic-heading text-title-md text-accent-gold">Progreso</h2>
+              {milestones ? <p className="text-accent-gold">Progresión por hitos · {char.milestones || 0} disponibles</p> : <>
               <div className="flex items-center justify-between gap-sm text-body-sm">
                 <label htmlFor="xp-input" className="text-text-secondary">
                   Experiencia (PX)
@@ -2568,6 +2565,7 @@ export default function SheetPage() {
                   </button>
                 ))}
               </div>
+              </>}
               <div className="flex items-center justify-between gap-sm text-body-sm">
                 <span className="text-text-secondary">
                   Nivel <strong className="text-text-primary tabular-data">{char.level}</strong>

@@ -1,3 +1,4 @@
+import PlayGuide from '../components/PlayGuide';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
@@ -5,6 +6,10 @@ import EmptyState from '../components/EmptyState';
 import BeginnerTip from '../components/BeginnerTip';
 import { useReturn, useVisitState, readHeroId } from '../utils/navigation';
 import { PlayerCombat } from '../components/CombatLink';
+import Camp from '../components/Camp';
+import { SharedMap } from '../components/TacticalBoard';
+import CampaignStats from '../components/CampaignStats';
+import { ResultsHistory, RewardNotice } from './combat/EncounterResults';
 import { useGame } from '../context/GameContext';
 import { markTableVisited } from '../utils/setupProgress';
 import {
@@ -76,7 +81,7 @@ const normalizeLiveCombatant = (turn, index, liveTable) => {
   const initiative = liveTable.showInitiative === false || turn.initiative === null
     ? null
     : Number.isFinite(Number(turn.initiative)) ? Number(turn.initiative) : null;
-  const enemyName = typeof turn.name === 'string' && /^Enemigo \d+$/.test(turn.name)
+  const enemyName = typeof turn.name === 'string' && /^(?:Enemigo|Aliado|Neutral|Invocación|Escenario|Compañero) \d+$/.test(turn.name)
     ? turn.name
     : `Enemigo ${index + 1}`;
 
@@ -113,6 +118,7 @@ export default function TablePage() {
     characters,
     activeCampaign,
     combatUserId,
+    dashboardRole,
     setTableHeroIds,
     campaignState,
     updateCampaignState,
@@ -579,7 +585,7 @@ export default function TablePage() {
           >
             <Icon name="groups" size={20} />
             <span className="min-w-0">
-              <span className="block text-body-sm font-semibold">En mesa</span>
+              <span className="block text-body-sm font-semibold">Partida</span>
               <span className="block text-label-sm">Turnos y misiones</span>
             </span>
           </button>
@@ -596,15 +602,15 @@ export default function TablePage() {
             <Icon name="menu_book" size={20} />
             <span className="min-w-0">
               <span className="block text-body-sm font-semibold">Crónica</span>
-              <span className="block text-label-sm">Diario, botín e historial</span>
+              <span className="block text-label-sm">Diario y recompensas</span>
             </span>
           </button>
         </nav>
         {beginnerMode && !previewMode && (
-          <BeginnerTip title={playerArea === 'mesa' ? 'En mesa · lo importante ahora' : 'Crónica · recupera el hilo'}>
+          <BeginnerTip title={playerArea === 'mesa' ? 'Partida · lo importante ahora' : 'Crónica · recupera el hilo'}>
             {playerArea === 'mesa'
               ? 'Revisa quién está presente y el turno activo. El selector cambia la ficha con la que participas.'
-              : 'Aquí se reúnen las notas, pistas, botín e historial de la campaña. Usa «En mesa» para volver al turno y las misiones.'}
+              : 'Aquí encontrarás el historial de encuentros, las notas y las pistas. Vuelve a «Partida» para ver el turno y las misiones.'}
           </BeginnerTip>
         )}
         <div className={playerAreaVisibility('mesa')}>
@@ -618,6 +624,10 @@ export default function TablePage() {
               Esta pantalla solo usa información compartida con la party. Las votaciones, el diario y las notas están en modo de solo lectura.
             </p>
           </aside>
+        )}
+        {!previewMode && !liveTable && selectedCharacter && (
+          <RewardNotice key={[campaignId, selectedCharacter.id, campaignState.encounterResults?.[0]?.id].join('/')}
+            campaignId={campaignId} results={campaignState.encounterResults} hero={selectedCharacter} />
         )}
         {!selectedCharacter && (
           <EmptyState
@@ -658,6 +668,9 @@ export default function TablePage() {
         )}
 
         <div id="acciones" className="-mb-md" />
+        {!previewMode && !projectorMode && selectedCharacter && <Camp hero={selectedCharacter} heroes={presentCharacters}/>}
+        <SharedMap table={liveTable} />
+        {!projectorMode && !previewMode && <PlayGuide topic="table" hero={selectedCharacter}/>}
         {!previewMode && !projectorMode && selectedCharacter && liveTable?.combatants && campaignState.combatSession && campaignState.combatSession.mode !== 'manual' && (
           <PlayerCombat key={campaignState.combatSession.id + selectedCharacter.id} hero={selectedCharacter} heroes={presentCharacters} target={selectedCombatTarget} changeTarget={toggleCombatTarget}/>
         )}
@@ -1065,6 +1078,11 @@ export default function TablePage() {
 
         </div>
         <div className={playerAreaVisibility('cronica')}>
+        <CampaignStats key={campaignId + '/' + selectedCharacter?.id} campaignId={campaignId}
+          hero={selectedCharacter} results={campaignState.encounterResults} rolls={rollHistory}
+          dm={!previewMode && dashboardRole === 'dm' && activeCampaign?.role !== 'member'} />
+        <ResultsHistory results={campaignState.encounterResults} hero={selectedCharacter}
+          player={previewMode || dashboardRole !== 'dm' || activeCampaign?.role === 'member'} />
         {rollHistory.length > 0 && (
           <details className="group rounded-lg border-subtle bg-surface-1 p-md">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">

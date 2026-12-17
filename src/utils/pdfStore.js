@@ -1,4 +1,5 @@
 import { buildAdventureDmGuide, extractPdfText, formatCampaignSections } from './pdfText';
+import { loadBuiltinPdfRecord } from './campaignLibrary';
 
 const DB_NAME = 'dd5e-pdfs';
 const STORE_NAME = 'files';
@@ -45,15 +46,26 @@ export const getPdfFile = (id) => runRequest('readonly', (store) => store.get(id
 // Las guías antiguas conservan sus archivos y los identificadores usados por los borradores.
 export async function getCampaignGuide(id) {
   const record = await getPdfFile(id);
-  if (!record?.guide || record.guide.version >= 2) return record;
+  if (!record) {
+    // Los PDFs de la biblioteca incluida se sirven desde public/campaign-library.
+    return loadBuiltinPdfRecord(id).catch(() => null);
+  }
+  if (!record?.guide || record.guide.version >= 3) return record;
   if (!record.adventureBlob || !record.statsBlob) return record;
-  const adventure = await extractPdfText(record.adventureBlob);
-  const stats = await extractPdfText(record.statsBlob);
-  const guide = buildAdventureDmGuide(adventure.text, stats.text, record.guide);
-  if (!guide.scenes.length || !guide.statBlocks.length) return record;
-  const updated = { ...record, guide, sections: formatCampaignSections(adventure.text).sections };
-  await savePdfFile(updated);
-  return updated;
+  try {
+    const adventure = await extractPdfText(record.adventureBlob);
+    const stats = await extractPdfText(record.statsBlob);
+    const guide = buildAdventureDmGuide(adventure.text, stats.text, record.guide);
+    if (!guide.scenes.length || !guide.statBlocks.length) return record;
+    const ids = new Set(guide.scenes.map(scene => scene.id));
+    if (record.guide.scenes?.some(scene => !ids.has(scene.id))) return record;
+    const updated = { ...record, guide, sections: formatCampaignSections(adventure.text).sections };
+    await savePdfFile(updated);
+    return updated;
+  } catch {
+    // Una guía legible se puede seguir usando aunque falle la actualización local.
+    return record;
+  }
 }
 
 export const deletePdfFile = (id) => runRequest('readwrite', (store) => store.delete(id));

@@ -2,6 +2,14 @@ import { useRef, useState } from 'react';
 import Icon from './Icon';
 import { buildAdventureDmGuide, extractPdfText, formatCampaignSections, groupStatBlocks } from '../utils/pdfText';
 import { deletePdfFile, getCampaignGuide, getPdfFile, savePdfFile } from '../utils/pdfStore';
+import { BUILTIN_PDFS } from '../data/builtinCampaigns';
+import {
+  BUILTIN_KIND_GROUPS,
+  buildBuiltinLibraryEntry,
+  builtinPdfId,
+} from '../utils/campaignLibrary';
+
+const SECTION_PAGE = 30;
 
 const TYPE_LABEL = {
   escena: 'Escena',
@@ -33,6 +41,8 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
   const [sections, setSections] = useState([]);
   const [guide, setGuide] = useState(null);
   const [loadingSections, setLoadingSections] = useState(false);
+  const [sectionQuery, setSectionQuery] = useState('');
+  const [sectionLimit, setSectionLimit] = useState(SECTION_PAGE);
   const inputRef = useRef(null);
   const selection = useRef(0);
   const adventureRef = useRef(null);
@@ -160,6 +170,8 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
 
   const toggleSections = async (id) => {
     const request = ++selection.current;
+    setSectionQuery('');
+    setSectionLimit(SECTION_PAGE);
     if (openId === id) {
       setOpenId('');
       setSections([]);
@@ -199,6 +211,22 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
     }
   };
 
+  const addBuiltinPdf = (book) => {
+    const id = builtinPdfId(book.id);
+    if (pdfs.some((pdf) => pdf.id === id)) return;
+    onChange([...pdfs, buildBuiltinLibraryEntry(book)]);
+    toast?.(`PDF agregado a la campaña: ${book.name}`, 'gold');
+  };
+
+  const sectionSearch = sectionQuery.trim().toLowerCase();
+  const listedSections = sections
+    .filter((section) => !guide || section.type === 'recompensa' || !guide.scenes.some((scene) => scene.title === section.heading))
+    .filter((section) =>
+      !sectionSearch ||
+      section.heading.toLowerCase().includes(sectionSearch) ||
+      section.paragraphs.some((paragraph) => paragraph.toLowerCase().includes(sectionSearch)));
+  const visibleSections = listedSections.slice(0, sectionLimit);
+
   const removePdf = async (id) => {
     try {
       await deletePdfFile(id);
@@ -223,6 +251,52 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
         </p>
       </div>
 
+      <div className="rounded-lg border border-accent-gold/25 bg-surface-2/50 p-md">
+        <div className="flex items-start gap-sm">
+          <Icon name="menu_book" size={20} className="mt-0.5 shrink-0 text-accent-gold" />
+          <div>
+            <h3 className="epic-heading text-title-md text-text-primary">Biblioteca de campaña</h3>
+            <p className="mt-1 text-body-sm text-text-secondary">PDFs ya pasados por el formateador. Agrégalos a esta campaña para leer sus secciones o dirigir sus escenas.</p>
+          </div>
+        </div>
+        <div className="mt-sm flex max-h-80 flex-col gap-sm overflow-y-auto pr-xs">
+          {BUILTIN_KIND_GROUPS.map(([kind, label]) => {
+            const books = BUILTIN_PDFS.filter((book) => book.kind === kind);
+            if (!books.length) return null;
+            return (
+              <div key={kind}>
+                <p className="text-label-sm font-semibold text-text-muted">{label}</p>
+                <ul className="mt-xs grid grid-cols-1 gap-xs sm:grid-cols-2">
+                  {books.map((book) => {
+                    const added = pdfs.some((pdf) => pdf.id === builtinPdfId(book.id));
+                    return (
+                      <li key={book.id} className="flex items-start justify-between gap-sm rounded border-subtle bg-surface-1 p-sm">
+                        <div className="min-w-0">
+                          <p className="text-body-sm font-semibold text-text-primary">{book.name}</p>
+                          <p className="text-label-sm text-text-muted">
+                            {[book.theme, `${book.pages} pág.`, `${book.sectionCount} secciones`, book.sceneCount ? `${book.sceneCount} escenas` : '', book.excerpt ? 'extracto' : '']
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => addBuiltinPdf(book)}
+                          disabled={added}
+                          className="min-h-11 shrink-0 rounded border border-accent-gold/40 px-sm text-label-sm font-semibold text-accent-gold hover:bg-surface-hover disabled:border-subtle disabled:text-text-muted"
+                        >
+                          {added ? 'En la campaña' : 'Agregar'}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="rounded-lg border border-accent-gold/35 bg-surface-2/65 p-md">
         <div className="flex items-start gap-sm">
           <Icon name="auto_stories" size={20} className="mt-0.5 shrink-0 text-accent-gold" />
@@ -239,9 +313,9 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
             <div key={label} className="rounded bg-surface-1 p-sm">
               <p className="text-label-sm font-semibold text-text-primary">{label}</p>
               <p className="mt-0.5 truncate text-label-sm text-text-muted">{file?.name || 'Aún no seleccionado'}</p>
-              <input ref={ref} type="file" accept="application/pdf,.pdf" onChange={(event) => chooseAdventureFile(event, setFile)} className="sr-only" />
+              <input ref={ref} type="file" accept="application/pdf,.pdf" aria-label={label} disabled={busy} onChange={(event) => chooseAdventureFile(event, setFile)} className="sr-only" />
               <button type="button" onClick={() => ref.current?.click()} disabled={busy} className="mt-sm min-h-11 rounded border border-outline/50 px-sm text-label-sm font-semibold text-accent-gold hover:border-accent-gold/60 disabled:opacity-60">
-                {file ? 'Cambiar PDF' : 'Elegir PDF'}
+                {file ? 'Cambiar' : 'Elegir'} PDF de {ref === adventureRef ? 'aventura' : 'estadísticas'}
               </button>
             </div>
           ))}
@@ -306,15 +380,17 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                   >
                     {openId === pdf.id ? 'Ocultar' : 'Ver secciones'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => openPdf(pdf.id)}
-                    className="min-h-11 rounded border border-subtle px-sm text-label-sm font-semibold text-text-secondary hover:text-text-primary"
-                  >
-                    {pdf.kind === 'adventure-guide' ? 'Abrir aventura' : 'Abrir PDF'}
-                  </button>
+                  {!pdf.builtin && (
+                    <button
+                      type="button"
+                      onClick={() => openPdf(pdf.id)}
+                      className="min-h-11 rounded border border-subtle px-sm text-label-sm font-semibold text-text-secondary hover:text-text-primary"
+                    >
+                      {pdf.kind === 'adventure-guide' ? 'Abrir aventura' : 'Abrir PDF'}
+                    </button>
+                  )}
                   {pdf.kind === 'adventure-guide' && <>
-                    <button type="button" className="min-h-11 px-sm text-label-sm text-text-secondary" onClick={() => openPdf(pdf.id, true)}>Abrir estadísticas</button>
+                    {!pdf.builtin && <button type="button" className="min-h-11 px-sm text-label-sm text-text-secondary" onClick={() => openPdf(pdf.id, true)}>Abrir estadísticas</button>}
                     <button type="button" className="min-h-11 rounded bg-accent-gold px-sm text-label-sm font-semibold text-on-accent-gold" onClick={() => onDirect(pdf.id)}>Dirigir aventura</button>
                   </>}
                   <button
@@ -373,7 +449,20 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                   {!loadingSections && sections.length === 0 && (
                     <p className="text-label-sm text-text-muted">No hay secciones guardadas para este PDF.</p>
                   )}
-                  {sections.filter((section) => !guide || section.type === 'recompensa' || !guide.scenes.some(scene => scene.title === section.heading)).map((section) => (
+                  {sections.length > 12 && (
+                    <input
+                      type="search"
+                      value={sectionQuery}
+                      onChange={(event) => {
+                        setSectionQuery(event.target.value);
+                        setSectionLimit(SECTION_PAGE);
+                      }}
+                      placeholder={`Buscar entre ${sections.length} secciones…`}
+                      aria-label="Buscar sección"
+                      className="min-h-11 w-full rounded border-subtle bg-surface-1 px-sm text-body-sm text-text-primary"
+                    />
+                  )}
+                  {visibleSections.map((section) => (
                     <details key={section.id} className="rounded bg-surface-1 px-sm">
                       <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
                         <span className="truncate text-label-sm font-semibold text-text-primary">{section.heading}</span>
@@ -388,6 +477,18 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                       </div>
                     </details>
                   ))}
+                  {!loadingSections && sections.length > 0 && listedSections.length === 0 && (
+                    <p className="text-label-sm text-text-muted">No hay secciones que coincidan con la búsqueda.</p>
+                  )}
+                  {listedSections.length > sectionLimit && (
+                    <button
+                      type="button"
+                      onClick={() => setSectionLimit((limit) => limit + SECTION_PAGE)}
+                      className="min-h-11 rounded border border-subtle px-sm text-label-sm font-semibold text-accent-gold hover:border-accent-gold/50"
+                    >
+                      Mostrar más secciones (quedan {listedSections.length - sectionLimit})
+                    </button>
+                  )}
                 </div>
               )}
             </li>

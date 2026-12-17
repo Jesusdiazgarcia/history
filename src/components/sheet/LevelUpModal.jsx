@@ -1,3 +1,5 @@
+import { useGame } from '../../context/GameContext';
+import { focusByClass } from '../../utils/guide';
 import Icon from '../Icon';
 import { ATTRS, CLASSES, FEATS, SUBCLASSES } from '../../data/dndData';
 import { mod, signed } from '../../utils/character';
@@ -16,6 +18,7 @@ export default function LevelUpModal({
   setForm,
   onRollHitDie,
 }) {
+  const { guideLevel } = useGame();
   if (!open) return null;
 
   const activeDieSides = form.multiclass
@@ -24,6 +27,7 @@ export default function LevelUpModal({
 
   const conMod = mod(char.stats.con);
   const showSubclass = nextClassLevel === 3 && Boolean(SUBCLASSES[className]);
+  const focus = focusByClass[form.multiclass ? form.multiClassName : className];
 
   return (
     <div
@@ -47,6 +51,12 @@ export default function LevelUpModal({
         </div>
 
         <form onSubmit={onConfirm} className="flex flex-col gap-md">
+          {guideLevel!=='advanced' && <aside className="rounded border border-accent-gold/30 p-sm text-body-sm text-text-secondary">
+            {focus && <p>Para {form.multiclass ? form.multiClassName : className}, considera priorizar {focus}.</p>}
+            {guideLevel==='beginner' && <p>El valor fijo asegura una ganancia predecible de PG. Si eliges tirar, usarás un d{activeDieSides} con tu modificador de Constitución ({signed(conMod)}).</p>}
+            {showSubclass && !form.multiclass && <p>Elige una subclase según cómo quieras participar en los encuentros.</p>}
+            {isAsiLevel && !form.multiclass && <p>Subir un atributo impar al siguiente número par aumenta su modificador en uno.</p>}
+          </aside>}
           <div className="flex flex-col gap-xs">
             <label className="inline-flex items-center gap-xs text-body-sm text-text-primary">
               <input

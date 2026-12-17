@@ -1,3 +1,4 @@
+import PlayGuide from '../components/PlayGuide';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon';
@@ -55,6 +56,17 @@ const loadCustomSpells = () => {
   }
 };
 
+function FavoriteSpell({ spell }) {
+  const { id } = useParams();
+  const { characters, updateCharacter } = useGame();
+  const favorite = characters.find(c => c.id === id)?.favoriteSpells?.includes(spell.id);
+  return <button className="self-start py-xs text-label-sm text-accent-gold" aria-pressed={!!favorite}
+    onClick={() => updateCharacter(id, c => {
+      const list = c.favoriteSpells || [];
+      return { ...c, favoriteSpells: list.includes(spell.id) ? list.filter(key => key !== spell.id) : [...list, spell.id] };
+    })}>{favorite ? '♥ Quitar de favoritos' : '♡ Guardar como favorito'}</button>;
+}
+
 function SpellDetails({
   spell,
   onCast,
@@ -66,7 +78,8 @@ function SpellDetails({
   castBlockReason = null,
   ritualBlockReason = null,
 }) {
-  const [castLevel, setCastLevel] = useState(spell.level);
+  const [chosenLevel, setCastLevel] = useState(spell.level);
+  const castLevel = spell.level === 0 ? 0 : availableLevels.includes(chosenLevel) ? chosenLevel : availableLevels[0] || spell.level;
   const [checkedBeforeCasting, setCheckedBeforeCasting] = useState(false);
 
   return (
@@ -85,6 +98,7 @@ function SpellDetails({
         ))}
       </div>
 
+      <FavoriteSpell spell={spell}/>
       <p className="text-body-md text-text-secondary leading-relaxed">{spell.desc}</p>
 
       {beginnerMode && showCast && (
@@ -142,6 +156,7 @@ function SpellDetails({
         <span className="text-text-secondary">{spell.upcast}</span>
       </div>
 
+      {showCast && castLevel > spell.level && <p className="text-label-sm text-accent-gold">Se usará una ranura de nivel {castLevel}.</p>}
       {showCast && spell.level > 0 && availableLevels.length > 1 && (
         <div className="flex items-center justify-between gap-sm flex-wrap">
           <span className="text-label-sm text-text-secondary">Nivel de ranura</span>
@@ -198,6 +213,7 @@ export default function GrimorioPage() {
   const { characters, updateCharacter, toast, beginnerMode } = useGame();
   const [filter, setFilter] = useVisitState('spellFilter', 'all');
   const [schoolFilter, setSchoolFilter] = useVisitState('schoolFilter', 'all');
+  const [usage, setUsage] = useVisitState('spellUsage', 'any');
   const [concOnly, setConcOnly] = useVisitState('concOnly', false);
   const [query, setQuery] = useVisitState('spellQuery', '');
   const [selectedId, setSelectedId] = useVisitState('selectedSpell', 2);
@@ -289,7 +305,7 @@ export default function GrimorioPage() {
 
   const schools = [...new Set(allSpells.map((s) => s.school))].sort((a, b) => a.localeCompare(b, 'es'));
 
-  const spells = allSpells.filter(
+  const matching = allSpells.filter(
     (s) =>
       (filter === 'all' ||
         (filter === 'prepared' ? preparedIds.includes(s.id) : String(s.level) === filter)) &&
@@ -298,7 +314,7 @@ export default function GrimorioPage() {
       s.name.toLowerCase().includes(query.trim().toLowerCase()),
   );
 
-  const selected = allSpells.find((s) => s.id === selectedId) || allSpells[0];
+  const favorites = char.favoriteSpells || [];
   const spellLevels = [...new Set(allSpells.map((s) => s.level))].sort((a, b) => a - b);
 
   const addHomebrewSpell = (e) => {
@@ -363,6 +379,8 @@ export default function GrimorioPage() {
       toast('No puedes lanzar conjuros con una armadura que no dominas', 'danger');
       return;
     }
+    if (spell.conc && char.concentration && char.concentration !== spell.name &&
+        !window.confirm('¿Terminar la concentración en ' + char.concentration + ' para lanzar ' + spell.name + '?')) return;
     setConcentration(spell);
     toast(`Ritual lanzado: ${spell.name} (+10 min, sin gastar ranura)`, 'gold');
   };
@@ -378,6 +396,8 @@ export default function GrimorioPage() {
       toast('No puedes lanzar conjuros con una armadura que no dominas', 'danger');
       return;
     }
+    if (spell.conc && char.concentration && char.concentration !== spell.name &&
+        !window.confirm('¿Terminar la concentración en ' + char.concentration + ' para lanzar ' + spell.name + '?')) return;
     if (spell.level === 0) {
       setConcentration(spell);
       toast(`Truco lanzado: ${spell.name}`, 'magic');
@@ -433,6 +453,15 @@ export default function GrimorioPage() {
       targetLevel,
       ritual,
     });
+  const spells = matching.filter(s => {
+    if (usage === 'favorites') return favorites.includes(s.id);
+    if (usage === 'ritual') return s.ritual;
+    if (usage === 'reaction') return /reacci|reaction/i.test(s.time);
+    if (usage === 'bonus') return /adicional|bonus/i.test(s.time);
+    if (usage === 'available') return !armorRuleEffects(char).nonProficient && (!getSpellBlockReason(s) || (s.ritual && !getSpellBlockReason(s, s.level, true)));
+    return true;
+  });
+  const selected = spells.find(s => s.id === selectedId) || spells[0];
   const tierLabel = (lvl) =>
     lvl === PACT_SLOT_KEY ? `Pacto (Nv. ${char.pactLevel})` : `Nivel ${lvl}`;
   const slotSummary = [
@@ -537,6 +566,7 @@ export default function GrimorioPage() {
       </header>
 
       <main className="relative z-10 max-w-[1440px] mx-auto px-lg py-lg pb-24 flex flex-col gap-lg page-enter">
+        <PlayGuide topic="spells"/>
         <section className="grid grid-cols-1 md:grid-cols-3 gap-md">
           {slotSummary.length > 0 && (
             <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-sm">
@@ -601,6 +631,16 @@ export default function GrimorioPage() {
                 ))}
               </div>
               <div className="flex items-center gap-xs flex-wrap">
+                <select
+                  value={usage} onChange={e => setUsage(e.target.value)} aria-label="Uso del conjuro"
+                  className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
+                  <option value="any">Cualquier uso</option>
+                  <option value="available">Disponibles ahora</option>
+                  <option value="reaction">Reacción</option>
+                  <option value="bonus">Acción adicional</option>
+                  <option value="ritual">Rituales</option>
+                  <option value="favorites">Favoritos</option>
+                </select>
                 <select
                   value={schoolFilter}
                   onChange={(e) => setSchoolFilter(e.target.value)}
@@ -727,7 +767,7 @@ export default function GrimorioPage() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (beginnerMode || !canCast) openDetail(spell);
+                          if (beginnerMode || !canCast || (spell.level && !availableCastingLevels.includes(spell.level)) || spell.conc) openDetail(spell);
                           else castSpell(spell);
                         }}
                         aria-label={
@@ -746,12 +786,17 @@ export default function GrimorioPage() {
                 );
               })}
               {spells.length === 0 && (
-                <p className="text-body-sm text-text-secondary py-md">Sin conjuros que coincidan.</p>
+                <div className="py-md text-body-sm text-text-secondary">
+                  <p>{usage === 'favorites' && !favorites.length ? 'Todavía no has guardado favoritos.' : 'Sin conjuros que coincidan.'}</p>
+                  <button className="py-sm text-accent-gold" onClick={() => {
+                    setQuery(''); setUsage('any'); setFilter('all'); setSchoolFilter('all'); setConcOnly(false); setDetailOpen(false);
+                  }}>Limpiar filtros</button>
+                </div>
               )}
             </div>
           </section>
 
-          <aside className="hidden lg:flex lg:col-span-5 bg-surface-1 border-ornate rounded-lg p-lg flex-col gap-md sticky top-24">
+          {selected && <aside className="hidden lg:flex lg:col-span-5 bg-surface-1 border-ornate rounded-lg p-lg flex-col gap-md sticky top-24">
             <div className="flex items-start justify-between gap-sm border-b border-outline/40 pb-md">
               <div>
                 <span className="text-label-sm text-accent-gold uppercase tracking-wider">
@@ -786,9 +831,9 @@ export default function GrimorioPage() {
               beginnerMode={beginnerMode}
               currentConcentration={char.concentration}
             />
-          </aside>
+          </aside>}
 
-          {detailOpen && (
+          {detailOpen && selected && selected.id === selectedId && (
             <div
               role="dialog"
               aria-modal="true"

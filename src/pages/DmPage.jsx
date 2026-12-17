@@ -1,3 +1,4 @@
+import Camp from '../components/Camp';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useReturn, useVisitState } from '../utils/navigation';
@@ -5,6 +6,8 @@ import Icon from '../components/Icon';
 import ArmorShield from '../components/ArmorShield';
 import CampaignPdfPanel from '../components/CampaignPdfPanel';
 import { getCampaignGuide } from '../utils/pdfStore';
+import { SceneMusic } from '../components/Atmosphere';
+import ScenePaths, { PrepareCreature } from '../components/ScenePaths';
 import { groupStatBlocks } from '../utils/pdfText';
 import RulesModal from '../components/RulesModal';
 import DmToolsPanel from '../components/DmToolsPanel';
@@ -14,6 +17,8 @@ import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
 import CampaignSharingStatus from '../components/CampaignSharingStatus';
 import { useGame } from '../context/GameContext';
 import { CAMPAIGN_MODULES } from '../data/dndData';
+import { BUILTIN_CAMPAIGN_MODULES, BUILTIN_PDFS } from '../data/builtinCampaigns';
+import { buildBuiltinLibraryEntry } from '../utils/campaignLibrary';
 import { countPlayerPollVotes, normalizePlayerPoll, revealPendingClue } from '../utils/sessionBoard';
 import { buildSessionArchiveDraft } from '../utils/sessionWrapUp';
 import { buildSessionContinuityNotices } from '../utils/sessionContinuity';
@@ -40,6 +45,8 @@ import {
   effectiveRollMode,
   saveTotal,
 } from '../utils/character';
+
+const CAMPAIGN_OPTIONS = [...CAMPAIGN_MODULES, ...BUILTIN_CAMPAIGN_MODULES];
 
 const DEFAULT_TOPICS = {
   quests: [],
@@ -95,10 +102,9 @@ const DEFAULT_TOPICS = {
 };
 
 const DM_AREAS = [
-  { key: 'resumen', label: 'Resumen', description: 'Alertas y continuidad', icon: 'dashboard' },
-  { key: 'preparar', label: 'Preparar', description: 'Sesión y aventuras', icon: 'edit_note' },
-  { key: 'director', label: 'Director', description: 'Escena y decisiones', icon: 'theater_comedy' },
-  { key: 'mesa', label: 'En mesa', description: 'Party y herramientas', icon: 'groups' },
+  { key: 'preparar', label: 'Preparar', description: 'Aventura y sesión', icon: 'edit_note' },
+  { key: 'director', label: 'Director', description: 'Narración y decisiones', icon: 'theater_comedy' },
+  { key: 'mesa', label: 'Grupo', description: 'Asistencia y recursos', icon: 'groups' },
 ];
 
 const normalizeLines = (value) =>
@@ -194,7 +200,7 @@ function DirectorMode({
   const sceneTitle = draft.title ?? (scene?.title || board.sceneTitle || topics.session.sceneTitle || sessionPrep.startingPlace || '');
   const sceneText = draft.text ?? (scene ? '' : board.sceneText || topics.session.openingScene || '');
   const note = draft.note ?? (scene ? scene.notes.join('\n\n') : sessionPrep.obstacle || sessionPrep.climax || '');
-  const edit = patch => onSave({ drafts: { ...director.drafts, [sceneId]: { title: sceneTitle, text: sceneText, note, ...patch } } });
+  const edit = patch => onSave({ drafts: { ...director.drafts, [sceneId]: { ...draft, title: sceneTitle, text: sceneText, note, ...patch } } });
   const published = board.sceneId === sceneId;
   const unchanged = published && board.sceneText === sceneText && board.sceneTitle === sceneTitle;
   const stats = groupStatBlocks(source?.statBlocks || []);
@@ -230,7 +236,7 @@ function DirectorMode({
                 <button key={item.id} type="button" aria-current={i === index ? 'step' : undefined}
                   className={'director-mode__scene-status w-full text-left' + (i === index ? ' is-current' : '')}
                   onClick={() => onDirect(book.id, item.id)}>
-                  <span>{i + 1}</span><b title={item.title}>{item.title}</b>
+                  <span>{i + 1}</span><b title={item.title}>{director.drafts?.[book.id + '/' + item.id]?.optional && '◇ '}{item.title}</b>
                   {i === index && <Icon name="play_circle" size={18} />}
                 </button>
               ))}
@@ -283,6 +289,9 @@ function DirectorMode({
         </section>
 
         <aside className="director-mode__sidebar">
+          <article><SceneMusic /></article>
+          {scene && <ScenePaths key={sceneId} {...{ scene, scenes, book, director, draft, edit, onDirect, stats, onOpenCombat }}
+            text={[sceneTitle, sceneText, note, ...(scene.passages || [scene.narration])].join(' ')} />}
           {!!stats.length && <article>
             <h3 className="epic-heading text-accent-gold">Estadísticas · {stats.length}</h3>
             {source.encounterNotes && <details className="text-body-sm">
@@ -294,10 +303,11 @@ function DirectorMode({
               {stats.filter(block => block.title.toLowerCase().includes(query.trim().toLowerCase())).map(block =>
                 <details key={block.id}><summary className="cursor-pointer py-sm">{block.title}</summary>
                   {block.details.map((item, i) => <p key={i} className="mb-xs text-text-secondary">{item}</p>)}
+                  <PrepareCreature block={block} onOpenCombat={onOpenCombat} />
                 </details>)}
             </div>
           </article>}
-          <article className="director-mode__encounter"><div><span><Icon name="swords" size={17} /> Combate</span><Icon name="bolt" size={17} /></div><h3>{activeLiveTurn ? 'Encuentro en curso' : 'Encuentro listo cuando lo necesites'}</h3><p>{activeLiveTurn ? `Ronda ${liveTable?.round || 1} · turno de ${activeLiveTurn.name}` : 'Abre el tablero táctico sin perder el contexto de la escena.'}</p><button type="button" onClick={onOpenCombat}><Icon name="play_arrow" size={16} /> {activeLiveTurn ? 'Volver al combate' : 'Abrir combate'}</button></article>
+          <article className="director-mode__encounter"><div><span><Icon name="swords" size={17} /> Combate</span><Icon name="bolt" size={17} /></div><h3>{activeLiveTurn ? 'Encuentro en curso' : 'Encuentro listo cuando lo necesites'}</h3><p>{activeLiveTurn ? `Ronda ${liveTable?.round || 1} · turno de ${activeLiveTurn.name}` : 'Abre el tablero táctico sin perder el contexto de la escena.'}</p><button type="button" onClick={() => onOpenCombat()}><Icon name="play_arrow" size={16} /> {activeLiveTurn ? 'Volver al combate' : 'Abrir combate'}</button></article>
           <article className="director-mode__decision"><span><Icon name="history" size={16} /> Registrar decisión</span><form onSubmit={onAddDecision}><input value={decisionDraft} onChange={(event) => setDecisionDraft(event.target.value)} placeholder="Ej. El grupo confía en Noke" aria-label="Nueva decisión de la mesa" /><button type="submit" disabled={!decisionDraft.trim()}><Icon name="add" size={17} /> Añadir a la crónica</button></form>{topics.campaignDecisions?.slice(0, 2).map((decision) => <p key={decision.id}><Icon name="check" size={14} /> {decision.text}</p>)}</article>
         </aside>
       </div>
@@ -525,10 +535,14 @@ export default function DmPage() {
     }
   };
   const [tab, setTab] = useVisitState('dmTab', 'quests');
-  const [dmArea, setDmArea] = useVisitState('dmArea', searchParams.get('area') === 'director' ? 'director' : 'resumen');
+  const [dmArea, setDmArea] = useVisitState('dmArea', searchParams.get('area') === 'director' ? 'director' : 'preparar');
   const saveDirector = patch => setTopics(current => ({ ...current, director: { ...current.director, ...patch } }));
   const direct = (bookId, sceneId) => {
-    saveDirector(sceneId ? { bookId, positions: { ...topics.director?.positions, [bookId]: sceneId } } : { bookId });
+    const route = topics.director?.routes?.[bookId] || [];
+    saveDirector(sceneId ? {
+      bookId, positions: { ...topics.director?.positions, [bookId]: sceneId },
+      routes: { ...topics.director?.routes, [bookId]: route.at(-1) === sceneId ? route : [...route, sceneId].slice(-20) },
+    } : { bookId });
     setDmArea('director');
     window.requestAnimationFrame(() => document.getElementById('director-mode-title')?.scrollIntoView({ block: 'center' }));
   };
@@ -568,8 +582,8 @@ export default function DmPage() {
 
   const visibleModules =
     moduleFilter === 'recommended'
-      ? CAMPAIGN_MODULES.filter((m) => avgPartyLevel >= m.minLevel && avgPartyLevel <= m.maxLevel)
-      : CAMPAIGN_MODULES;
+      ? CAMPAIGN_OPTIONS.filter((m) => avgPartyLevel >= m.minLevel && avgPartyLevel <= m.maxLevel)
+      : CAMPAIGN_OPTIONS;
   const sessionPrep = { ...DEFAULT_TOPICS.sessionPrep, ...(topics.sessionPrep || {}) };
   const hasSessionFoundation = [sessionPrep.hook, sessionPrep.startingPlace]
     .some((value) => typeof value === 'string' && value.trim());
@@ -647,11 +661,24 @@ export default function DmPage() {
       ...current,
       ...buildCampaignModuleLoadPatch(current, mod, mode),
     }));
+    let addedPdf = false;
+    if (mod?.fromPdf && mod.pdfId) {
+      const meta = BUILTIN_PDFS.find((pdf) => pdf.id === mod.pdfId);
+      if (meta) {
+        const entry = buildBuiltinLibraryEntry(meta);
+        updateCampaignState((current) => {
+          const library = Array.isArray(current.pdfLibrary) ? current.pdfLibrary : [];
+          if (library.some((pdf) => pdf.id === entry.id)) return {};
+          addedPdf = true;
+          return { pdfLibrary: [...library, entry] };
+        });
+      }
+    }
     setCampaignModuleToLoad(null);
     toast(
-      mode === 'merge'
+      `${mode === 'merge'
         ? `Guía cargada y listas integradas sin duplicar: ${mod.name}`
-        : `Listas reemplazadas por la campaña: ${mod.name}`,
+        : `Listas reemplazadas por la campaña: ${mod.name}`}${addedPdf ? ' · PDF añadido a la campaña' : ''}`,
       'heal',
     );
   };
@@ -1372,6 +1399,7 @@ export default function DmPage() {
         onAction: () => {
           setPrepStep(0);
           setDmArea('preparar');
+          requestAnimationFrame(() => document.getElementById('session-prep')?.scrollIntoView({ block: 'start' }));
         },
       };
     }
@@ -1415,12 +1443,11 @@ export default function DmPage() {
             </div>
             <div className="min-w-0">
               <h1 className="fantasy-title epic-heading font-display text-title-lg text-text-primary truncate sm:text-headline-lg">
-                Mesa del DM
+                Campaña
               </h1>
               <p className="flex min-w-0 items-center gap-xs text-body-sm text-text-secondary">
                 <span className="min-w-0 flex-1 truncate">
-                  {activeCampaign?.name || 'Campaña'} ·{' '}
-                  {activeCampaign?.isRemote ? 'Campaña compartida' : 'Solo en este dispositivo'}
+                  {activeCampaign?.name || 'Sesión del DM'}
                 </span>
                 {isCloudSync && activeCampaign?.isRemote ? (
                   <span
@@ -1477,8 +1504,8 @@ export default function DmPage() {
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter flex flex-col gap-lg">
         <nav
-          aria-label="Secciones de la mesa del DM"
-          className="grid grid-cols-2 gap-xs rounded-lg border-subtle bg-surface-1 p-xs sm:grid-cols-4 sm:gap-sm sm:p-sm"
+          aria-label="Secciones de campaña"
+          className="grid grid-cols-3 gap-xs rounded-lg border-subtle bg-surface-1 p-xs sm:gap-sm sm:p-sm"
         >
           {DM_AREAS.map((area) => (
             <button
@@ -1488,16 +1515,16 @@ export default function DmPage() {
               onClick={() => setDmArea(area.key)}
               className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded px-1 text-center transition-colors sm:min-h-16 sm:gap-1 sm:px-sm ${
                 dmArea === area.key
-                  ? 'bg-accent-gold text-on-accent-gold'
+                  ? 'border border-accent-gold/60 bg-accent-gold/10 text-accent-gold'
                   : 'bg-surface-2 text-text-secondary hover:text-text-primary'
               }`}
             >
-              <span className="inline-flex items-center gap-xs text-label-lg font-semibold">
+              <span className="inline-flex flex-col sm:flex-row items-center gap-xs text-label-lg font-semibold">
                 <Icon name={area.icon} size={16} />
                 {area.label}
               </span>
               <span className={`hidden text-label-sm sm:block ${
-                dmArea === area.key ? 'text-on-accent-gold/80' : 'text-text-muted'
+                dmArea === area.key ? 'text-accent-gold' : 'text-text-muted'
               }`}>
                 {area.description}
               </span>
@@ -1532,7 +1559,7 @@ export default function DmPage() {
             onPublishScene={publishScene}
             onRevealClue={revealSessionClue}
             onAddDecision={addCampaignDecision}
-            onOpenCombat={() => navigate('/combate')}
+            onOpenCombat={npc => navigate('/combate', { state: npc?.name ? { npc, campaign: activeCampaign?.id || 'baldur' } : null })}
             onOpenPlayerView={() => window.open('/mesa?projector=1', 'dm-projector', 'popup=yes,width=1280,height=800')}
           />
         )}
@@ -1583,6 +1610,15 @@ export default function DmPage() {
           </section>
         )}
 
+        {dmArea === 'mesa' && <Camp dm heroes={characters.filter(h=>topics.attendance[h.id]!==false)}/>}
+        {dmArea === 'mesa' && <details className="rounded-lg border-subtle bg-surface-1 p-md">
+          <summary className="cursor-pointer text-accent-gold">Progresión · {campaignState.progression === 'milestones' ? 'Hitos' : 'Experiencia'}</summary>
+          <p className="my-sm text-body-sm text-text-secondary">Cada hito concedido al finalizar un encuentro permite subir un nivel desde Equipo. Cambiar de modo conserva los PX y los hitos pendientes.</p>
+          <div className="flex gap-sm">{[['xp','Experiencia'],['milestones','Hitos']].map(([mode,label]) =>
+            <button key={mode} aria-pressed={(campaignState.progression || 'xp') === mode}
+              className="min-h-11 rounded border-subtle bg-surface-2 px-md aria-pressed:text-accent-gold"
+              onClick={() => updateCampaignState({ progression: mode })}>{label}</button>)}</div>
+        </details>}
         {dmArea === 'mesa' && (
           <section
             id="session-focus"
@@ -1594,7 +1630,7 @@ export default function DmPage() {
                   {activeSession ? 'Sesión en curso' : 'Vista de mesa'}
                 </p>
                 <h2 className="mt-xs epic-heading text-title-md text-text-primary">
-                  {activeSession ? topics.session.title || 'Seguimiento de sesión' : 'En mesa'}
+                  {activeSession ? topics.session.title || 'Seguimiento de sesión' : 'Gestión del grupo'}
                 </h2>
                 <p className="mt-xs text-body-sm text-text-secondary">
                   {sessionFocus
@@ -1701,14 +1737,14 @@ export default function DmPage() {
         )}
 
         <section
-          hidden={dmArea !== 'resumen'}
-          className={dmArea === 'resumen' ? 'grid grid-cols-1 gap-md lg:grid-cols-2' : 'hidden'}
+          hidden={dmArea !== 'preparar'}
+          className={dmArea === 'preparar' ? 'grid grid-cols-1 gap-md lg:grid-cols-2' : 'hidden'}
           aria-label="Resumen de atención"
         >
           <div className="lg:col-span-2 rounded-lg border border-accent-gold/40 bg-accent-gold/5 p-md">
             <div className="flex flex-col gap-sm sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="epic-heading text-title-md text-accent-gold">Qué hago ahora</h2>
+                <h2 className="epic-heading text-title-md text-accent-gold">Siguiente paso</h2>
                 <h3 className="mt-xs text-body-md font-semibold text-text-primary">{nextStep.title}</h3>
                 <p className="mt-xs text-body-sm text-text-secondary">{nextStep.description}</p>
               </div>
@@ -1723,6 +1759,11 @@ export default function DmPage() {
               </button>
             </div>
           </div>
+          <details className="lg:col-span-2 rounded-lg border-subtle bg-surface-1 p-md">
+            <summary className="cursor-pointer text-accent-gold font-semibold">
+              Resumen de sesión {needsAttention.length > 0 && `· Atención pendiente (${needsAttention.length})`}
+            </summary>
+            <div className="mt-md grid grid-cols-1 gap-md lg:grid-cols-2">
           <div className="lg:col-span-2">
             <CampaignSharingStatus
               campaign={activeCampaign}
@@ -1806,6 +1847,8 @@ export default function DmPage() {
               Continuar preparando sesión
             </button>
           </div>
+            </div>
+          </details>
         </section>
 
         <section
@@ -1899,9 +1942,15 @@ export default function DmPage() {
                 {campaignGuide.twist && (
                   <p><strong className="text-text-primary">Revelación:</strong> {campaignGuide.twist}</p>
                 )}
-                <p><strong className="text-text-primary">Encuentros:</strong> {campaignGuide.encounters.join(' · ')}</p>
-                <p><strong className="text-text-primary">Recompensas:</strong> {campaignGuide.rewards}</p>
-                <p className="text-semantic-hp"><strong>Consejo para el DM:</strong> {campaignGuide.dmTips}</p>
+                {campaignGuide.encounters.length > 0 && (
+                  <p><strong className="text-text-primary">Encuentros:</strong> {campaignGuide.encounters.join(' · ')}</p>
+                )}
+                {campaignGuide.rewards && (
+                  <p><strong className="text-text-primary">Recompensas:</strong> {campaignGuide.rewards}</p>
+                )}
+                {campaignGuide.dmTips && (
+                  <p className="text-semantic-hp"><strong>Consejo para el DM:</strong> {campaignGuide.dmTips}</p>
+                )}
                 <button
                   type="button"
                   onClick={() => updateSessionPrep({ campaignGuide: null })}
@@ -2015,6 +2064,11 @@ export default function DmPage() {
                         Nv. {mod.minLevel}–{mod.maxLevel}
                       </span>
                       <div className="flex flex-wrap justify-end gap-xs">
+                        {mod.fromPdf && (
+                          <span className="rounded bg-accent-gold/10 px-1.5 py-0.5 text-label-sm font-semibold text-accent-gold">
+                            PDF
+                          </span>
+                        )}
                         {mod.original && (
                           <span className="rounded bg-accent-gold/10 px-1.5 py-0.5 text-label-sm font-semibold text-accent-gold">
                             Original
@@ -2032,7 +2086,7 @@ export default function DmPage() {
                     <p className="text-label-sm text-text-secondary mt-1">{mod.summary}</p>
                     <details className="mt-2 text-body-sm leading-relaxed text-text-secondary">
                       <summary className="min-h-11 cursor-pointer py-xs text-label-lg font-semibold text-accent-gold">
-                        {mod.original ? 'Leer campaña completa' : 'Guía rápida del DM'}
+                        {mod.original ? 'Leer campaña completa' : mod.fromPdf ? 'Guía rápida del PDF' : 'Guía rápida del DM'}
                       </summary>
                       <div className="mt-1.5 flex flex-col gap-sm border-t border-outline/20 pt-sm">
                         {mod.synopsis && (
@@ -2048,7 +2102,7 @@ export default function DmPage() {
                             <div>
                               <h4 className="font-semibold text-text-primary">Desarrollo por capítulos</h4>
                               <ol className="mt-xs flex list-decimal flex-col gap-sm pl-lg">
-                                {mod.chapters.map((chapter) => (
+                                {(mod.chapters || []).map((chapter) => (
                                   <li key={chapter.title}>
                                     <strong className="text-text-primary">{chapter.title}.</strong>{' '}
                                     {chapter.text}
@@ -2056,17 +2110,24 @@ export default function DmPage() {
                                 ))}
                               </ol>
                             </div>
-                            <p>
-                              <strong className="text-text-primary">Lo que no parece:</strong>{' '}
-                              {mod.twist}
-                            </p>
+                            {mod.twist && (
+                              <p>
+                                <strong className="text-text-primary">Lo que no parece:</strong>{' '}
+                                {mod.twist}
+                              </p>
+                            )}
                           </>
                         )}
-                        <p><strong className="text-text-primary">Gancho:</strong> {mod.hook}</p>
-                        <p><strong className="text-text-primary">Antagonista:</strong> {mod.antagonist}</p>
-                        <p><strong className="text-text-primary">Encuentros:</strong> {mod.encounters.join(' · ')}</p>
-                        <p><strong className="text-text-primary">Recompensas:</strong> {mod.rewards}</p>
-                        <p className="text-semantic-hp"><strong>Tip DM:</strong> {mod.dmTips}</p>
+                        {mod.hook && <p><strong className="text-text-primary">Gancho:</strong> {mod.hook}</p>}
+                        {mod.antagonist && <p><strong className="text-text-primary">Antagonista:</strong> {mod.antagonist}</p>}
+                        {!mod.fromPdf && mod.encounters?.length > 0 && <p><strong className="text-text-primary">Encuentros:</strong> {mod.encounters.join(' · ')}</p>}
+                        {mod.rewards && <p><strong className="text-text-primary">Recompensas:</strong> {mod.rewards}</p>}
+                        {mod.dmTips && <p className="text-semantic-hp"><strong>Tip DM:</strong> {mod.dmTips}</p>}
+                        {mod.fromPdf && (
+                          <p className="text-label-sm text-text-secondary">
+                            PDF formateado con {mod.chapters?.length || 0} capítulos. Al cargar la campaña, el PDF se añade a la lista para leer sus secciones y dirigir sus escenas.
+                          </p>
+                        )}
                       </div>
                     </details>
                   </div>

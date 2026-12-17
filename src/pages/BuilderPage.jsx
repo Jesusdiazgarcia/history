@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useReturn, useVisitState } from '../utils/navigation';
+import { useReturn } from '../utils/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import Icon from '../components/Icon';
 import ArmorShield from '../components/ArmorShield';
@@ -202,24 +202,61 @@ const LINEAGE_GLOWS = {
   Tiefling: 'rgba(166, 74, 84, 0.2)',
 };
 
+const playStyles = {
+  Proteger: ['Paladín', 'Guerrero'], Magia: ['Mago', 'Hechicero', 'Brujo'],
+  Sigilo: ['Pícaro', 'Explorador'], Curación: ['Clérigo', 'Druida'],
+  Persuasión: ['Bardo'], 'Cuerpo a cuerpo': ['Bárbaro', 'Monje'],
+};
+
 export default function BuilderPage() {
+  const { activeCampaign } = useGame();
+  const draftKey = 'dd5e-forge-v1-' + (activeCampaign?.id || 'baldur');
+  const [version, reset] = useState(0);
+  return <Forge key={draftKey + ':' + version} draftKey={draftKey} onReset={() => reset(v => v + 1)}/>;
+}
+
+function Forge({ draftKey, onReset }) {
+  const [draft] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(draftKey));
+      if (saved?.step >= 1 && saved.step <= 5 && saved.bases && saved.originSelection?.keys &&
+          Array.isArray(saved.pickedSkills) && CLASSES.some(c => c.name === saved.cls) &&
+          LINEAGES.some(c => c.name === saved.lineage) && BACKGROUNDS.some(c => c.name === saved.background)) return saved;
+    } catch { /* No hay un borrador compatible. */ }
+    return {};
+  });
+  const [style, setStyle] = useState(draft.style || '');
+  const failed = useRef(false);
   const navigate = useNavigate();
   const goBack = useReturn();
   const { addCharacter, toast, beginnerMode } = useGame();
 
-  const [step, setStep] = useVisitState('builder_step', 1);
-  const [name, setName] = useVisitState('builder_name', 'Nuevo Héroe');
-  const [lineage, setLineage] = useVisitState('builder_lineage', LINEAGES[0]);
-  const [background, setBackground] = useVisitState('builder_background', BACKGROUNDS[0]);
-  const [originSelection, setOriginSelection] = useVisitState('builder_originSelection', () => originSelectionFor(BACKGROUNDS[0]));
-  const [alignment, setAlignment] = useVisitState('builder_alignment', ALIGNMENTS[0]);
-  const [cls, setCls] = useVisitState('builder_cls', CLASSES[0]);
-  const [subclass, setSubclass] = useVisitState('builder_subclass', '');
-  const [level, setLevel] = useVisitState('builder_level', 1);
-  const [pickedSkills, setPickedSkills] = useVisitState('builder_pickedSkills', ['atletismo', 'intimidación']);
-  const [bases, setBases] = useVisitState('builder_bases', INITIAL_BASES);
-  const [portrait, setPortrait] = useVisitState('builder_portrait', null);
-  const [portraitFocus, setPortraitFocus] = useVisitState('builder_portraitFocus', DEFAULT_PORTRAIT_FOCUS);
+  const [step, setStep] = useState(() => draft.step ?? 1);
+  const [name, setName] = useState(() => draft.name ?? 'Nuevo Héroe');
+  const [lineage, setLineage] = useState(() => LINEAGES.find(c => c.name === draft.lineage) ?? LINEAGES[0]);
+  const [background, setBackground] = useState(() => BACKGROUNDS.find(c => c.name === draft.background) ?? BACKGROUNDS[0]);
+  const [originSelection, setOriginSelection] = useState(() => draft.originSelection ?? originSelectionFor(BACKGROUNDS[0]));
+  const [alignment, setAlignment] = useState(() => draft.alignment ?? ALIGNMENTS[0]);
+  const [cls, setCls] = useState(() => CLASSES.find(c => c.name === draft.cls) ?? CLASSES[0]);
+  const [subclass, setSubclass] = useState(() => draft.subclass ?? '');
+  const [level, setLevel] = useState(() => draft.level ?? 1);
+  const [pickedSkills, setPickedSkills] = useState(() => draft.pickedSkills ?? ['atletismo', 'intimidación']);
+  const [bases, setBases] = useState(() => draft.bases ?? INITIAL_BASES);
+  const [portrait, setPortrait] = useState(() => draft.portrait ?? null);
+  const [portraitFocus, setPortraitFocus] = useState(() => draft.portraitFocus ?? DEFAULT_PORTRAIT_FOCUS);
+
+  useEffect(() => {
+    const data = { step, name, lineage: lineage.name, background: background.name, originSelection, alignment,
+      cls: cls.name, subclass, level, pickedSkills, bases, portrait, portraitFocus, style };
+    try { localStorage.setItem(draftKey, JSON.stringify(data)); }
+    catch {
+      if (!failed.current) toast('No hay espacio para guardar el borrador de la Forja.', 'danger');
+      failed.current = true;
+    }
+  }, [draftKey, step, name, lineage, background, originSelection, alignment, cls, subclass, level, pickedSkills, bases, portrait, portraitFocus, style, toast]);
+  const clearDraft = () => {
+    try { localStorage.removeItem(draftKey); } catch { toast('No se pudo borrar el borrador.', 'danger'); }
+  };
 
   const originBonuses = useMemo(() => {
     const amount = originSelection.mode === 'threeOne' ? 1 : null;
@@ -321,8 +358,8 @@ export default function BuilderPage() {
     setBases(Object.fromEntries(ATTRS.map((a) => [a.key, 8])));
   };
 
-  const distributeRecommended = () => {
-    const priority = RECOMMENDED_ATTRS[cls.name] || [];
+  const distributeRecommended = (role = cls) => {
+    const priority = RECOMMENDED_ATTRS[role.name] || [];
     const ordered = [...priority, ...ATTRS.map((attr) => attr.key).filter((key) => !priority.includes(key))];
     const scores = [15, 14, 13, 12, 10, 8];
     setBases(Object.fromEntries(ordered.map((key, index) => [key, scores[index]])));
@@ -340,6 +377,11 @@ export default function BuilderPage() {
     if (pickedSkills.length !== skillLimit) {
       toast(`Elige ${skillLimit} habilidades de clase antes de crear la hoja`, 'danger');
       setStep(3);
+      return;
+    }
+    if (remaining < 0 || level < 1 || level > 20 || !Number.isInteger(level)) {
+      toast('Revisa el nivel y el presupuesto de atributos.', 'danger');
+      setStep(4);
       return;
     }
     const id = uuidv4();
@@ -398,6 +440,7 @@ export default function BuilderPage() {
     });
 
     toast(`${name.trim() || 'Nuevo Héroe'} guardado y listo para combate`, 'heal');
+    clearDraft();
     navigate(`/hoja/${id}`, { replace: true });
   };
 
@@ -474,6 +517,17 @@ export default function BuilderPage() {
       </header>
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-28 lg:pb-lg">
+        <details className="mb-md rounded-lg border-subtle bg-surface-1 p-md">
+          <summary className="cursor-pointer text-accent-gold">Creación guiada · {cls.name} · {hpMax} PG · CA {finalAc}</summary>
+          <p className="my-sm text-text-secondary">¿Cómo quieres jugar? Al elegir una clase se recomiendan habilidades y atributos. Puedes ajustarlos en los pasos siguientes.</p>
+          <div className="flex flex-wrap gap-xs">{Object.keys(playStyles).map(label => <button key={label} aria-pressed={style === label}
+            className="rounded bg-surface-2 p-sm aria-pressed:text-accent-gold" onClick={() => setStyle(label)}>{label}</button>)}</div>
+          {CLASSES.filter(c => playStyles[style]?.includes(c.name)).map(c => <button key={c.name}
+            className="mt-sm block rounded border-subtle bg-surface-2 p-sm text-left" onClick={() => { chooseClass(c); distributeRecommended(c); toast('Clase y atributos recomendados aplicados', 'gold'); }}>
+            <strong className="text-accent-gold">{c.name} · {RECOMMENDED_ATTRS[c.name]?.join(' / ').toUpperCase()}</strong> {c.desc}
+          </button>)}
+          <button className="mt-md text-text-secondary" onClick={() => { if (window.confirm('¿Descartar el borrador local y empezar de nuevo?')) { clearDraft(); onReset(); } }}>Descartar borrador local</button>
+        </details>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
           <div
             className={
@@ -762,7 +816,7 @@ export default function BuilderPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={distributeRecommended}
+                      onClick={() => distributeRecommended()}
                       className="px-md py-sm rounded bg-accent-gold/15 border border-accent-gold/45 text-accent-gold hover:bg-accent-gold/25 text-label-sm font-semibold"
                     >
                       Usar distribución sugerida

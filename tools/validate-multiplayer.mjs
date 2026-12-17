@@ -1,0 +1,228 @@
+// Ejecutar con Node 22+. Solo utiliza un PostgreSQL efímero. No lee .env.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
+import { mergeSyncValues } from '../src/utils/syncStatus.js';
+import { openMailbox, readLetter, seal } from '../src/utils/whispers.js';
+
+const db = new PGlite({ extensions: { pgcrypto } });
+const [dm, first, second] = Array.from({ length: 3 }, () => crypto.randomUUID());
+const invite = crypto.randomUUID().replaceAll('-', '');
+const session = { id:'session', mode:'assisted', claims:{}, proposals:{}, plans:{}, requests:{}, signals:{}, log:[] };
+const heroes = ['ada','bea'].map(id => ({ id, coins:{po:10}, hp:{current:10} }));
+const board = { turnId:'turn', round:1, activeCharacterId:'ada', turns:[{id:'hero-ada'}],
+  combatants:heroes.map(h => ({kind:'hero',characterId:h.id,id:'hero-'+h.id})) };
+const state = { combatSession:session, liveTable:board, combatTargets:{} };
+let passed = 0;
+let failed = 0;
+
+async function as(actor, sql, params = []) {
+  return db.transaction(async tx => {
+    await tx.exec('set local role authenticated');
+    await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [actor]);
+    return (await tx.query(sql, params)).rows;
+  });
+}
+
+async function read(actor) {
+  const [row] = await as(actor, "select state, characters, updated_at::text as version from campaigns where id = 'test'");
+  assert.ok(row, 'La campaña debe ser visible');
+  return row;
+}
+
+async function update(actor, row) {
+  const rows = await as(actor, "update campaigns set state=$1::jsonb, characters=$2::jsonb, updated_at=greatest(clock_timestamp(),updated_at+interval '1 millisecond') where id='test' and updated_at=$3::timestamptz returning id",
+    [JSON.stringify(row.state), JSON.stringify(row.characters), row.version]);
+  return rows.length;
+}
+
+async function edit(actor, change) {
+  const row = await read(actor);
+  change(row.state.combatSession, row);
+  assert.equal(await update(actor,row), 1);
+}
+
+async function test(label, fn) {
+  try {
+    await fn();
+    console.log('OK', label);
+    passed++;
+  } catch (error) {
+    console.error('FALLO', label, error.message.slice(0,180));
+    failed++;
+  }
+}
+
+async function validate() {
+  await db.exec(`
+    create role anon;
+    create role authenticated;
+    create schema auth;
+    create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as $$
+      select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid
+    $$;
+    grant usage on schema auth to authenticated, anon;
+    create publication supabase_realtime;
+  `);
+  await db.query('insert into auth.users values($1),($2),($3)', [dm,first,second]);
+  for (const file of ['supabase_schema.sql','supabase_improvements.sql','supabase_combat.sql']) {
+    await db.exec(await readFile(new URL('../' + file,import.meta.url), 'utf8'));
+  }
+  await as(dm, "select * from create_campaign_with_invite('test','Mesa de prueba',$1::jsonb,$2::jsonb,$3::jsonb,$4)",
+    [JSON.stringify(heroes), JSON.stringify(state), JSON.stringify({dmTopics:{secret:'pista'}}),invite]);
+  for (const actor of [first,second]) {
+    assert.equal((await as(actor,'select * from campaigns')).length,0);
+    await as(actor, 'select * from join_campaign_by_invite($1)',[invite]);
+  }
+  await test('Reaplicar la migración mantiene la campaña y sus miembros', async () => {
+    const before = await read(dm);
+    await db.exec(await readFile(new URL('../supabase_combat.sql',import.meta.url),'utf8'));
+    for (const actor of [dm,first,second]) assert.deepEqual(await read(actor),before);
+  });
+  await test('Notas privadas del DM', async () => {
+    assert.equal((await as(dm,'select * from campaign_private_state')).length,1);
+    assert.equal((await as(first,'select * from campaign_private_state')).length,0);
+  });
+  await test('Dos jugadores eligen ficha desde la misma versión y reintentan', async () => {
+    const a = await read(first);
+    const base = await read(second);
+    const b = structuredClone(base);
+    a.state.combatSession.claims.ada = first;
+    b.state.combatSession.claims.bea = second;
+    assert.equal(await update(first,a),1);
+    assert.equal(await update(second,b),0);
+    const latest = await read(second);
+    const merged = mergeSyncValues(base,b,latest);
+    assert.deepEqual(merged.conflicts,[]);
+    assert.equal(await update(second,merged.value),1);
+    assert.deepEqual((await read(dm)).state.combatSession.claims,{ada:first,bea:second});
+  });
+  const denied = (actor,change) => assert.rejects(edit(actor,change), {code:'42501'});
+  await test('Campamento compartido y confirmaciones por ficha', async () => {
+    await edit(dm,(_,r)=>{r.state.camp={members:['ada','bea'],type:'short',confirmations:{}};});
+    await edit(first,(_,r)=>{r.state.camp.confirmations.ada={by:first,ready:true};});
+    await denied(first,(_,r)=>{r.state.camp.confirmations.bea={by:first,ready:true};});
+    await denied(second,(_,r)=>{r.state.camp.confirmations.ada={by:second,ready:false};});
+    await denied(first,(_,r)=>{r.state.camp=null;});
+    await denied(first,(_,r)=>{r.state.campReport={};});
+    await edit(dm,(_,r)=>{r.state.camp=null;});
+  });
+  await test('Una ficha vinculada no se puede reclamar desde otra sesión', () =>
+    denied(second,s => {s.claims.ada = second;}));
+  await test('Un jugador no edita la ficha de otro', () =>
+    denied(first,(_,r) => {r.characters[1].hp.current = 1;}));
+  await test('Plan y objetivo compartidos', async () => {
+    await edit(first,(s,r) => {s.plans.ada = 'Esperar'; r.state.combatTargets.ada = 'ogro';});
+    assert.equal((await read(second)).state.combatTargets.ada,'ogro');
+  });
+  const proposal = {hero:'ada',device:first,turn:'turn/1/hero-ada'};
+  await test('La ficha que vuelve a estar en línea conserva el turno actualizado por el DM', async () => {
+    const before = await read(second);
+    const local = structuredClone(before);
+    local.state.combatSession.signals.bea = 'Necesito curación';
+    await edit(dm,(_,row) => {row.state.liveTable.combatants[0].actionUsed = true;});
+    const merged = mergeSyncValues(before, local, await read(second));
+    assert.deepEqual(merged.conflicts,[]);
+    assert.equal(await update(second,merged.value),1);
+    const {state:result} = await read(first);
+    assert.equal(result.liveTable.combatants[0].actionUsed,true);
+    assert.equal(result.combatSession.signals.bea,'Necesito curación');
+    await edit(dm,(_,row) => {row.state.liveTable.combatants[0].actionUsed = false;});
+  });
+  await test('La edición simultánea de los mismos PG pide resolución', async () => {
+    const before = await read(first);
+    const local = structuredClone(before);
+    local.characters[0].hp.current = 7;
+    await edit(dm,(_,row) => {row.characters[0].hp.current = 8;});
+    const merged = mergeSyncValues(before,local,await read(first));
+    assert.deepEqual(merged.conflicts,['characters[ada].hp.current']);
+    assert.equal((await read(dm)).characters[0].hp.current,8);
+  });
+  await test('Dos respuestas a la misma tirada grupal y rechazo de un segundo envío', async () => {
+    await edit(dm,s => {s.requests.check = {id:'check',kind:'skill',sides:20,heroes:['ada','bea'],answers:{}};});
+    const base = await read(first);
+    const local = structuredClone(base);
+    local.state.combatSession.requests.check.answers.ada = {natural:15,total:17,autoFail:false};
+    await edit(second,s => {s.requests.check.answers.bea = {natural:9,total:10,autoFail:false};});
+    const merged = mergeSyncValues(base,local,await read(first));
+    assert.deepEqual(merged.conflicts,[]);
+    assert.equal(await update(first,merged.value),1);
+    const answers = (await read(dm)).state.combatSession.requests.check.answers;
+    assert.equal(answers.ada.total + answers.bea.total,27);
+    await denied(first,s => {s.requests.check.answers.ada.total = 99;});
+  });
+  await test('El nivel, el oro y el turno se validan antes de guardar', async () => {
+    for (const item of [
+      {kind:'spell',spell:1,level:10},
+      {kind:'trade',gold:-1,name:'-1 PO',ally:'bea'},
+      {kind:'trade',gold:3,name:'1 PO',ally:'bea'},
+      {kind:'move',gold:3,name:'3 PO',ally:'bea'},
+      {kind:'move',turn:'anterior/1/hero-ada'},
+    ]) {
+      await denied(first,s => {s.proposals.invalid = {...proposal,id:'invalid',...item};});
+    }
+  });
+  await test('Proponer conjuro con nivel de ranura', async () => {
+    await edit(first,s => {s.proposals.magic = {...proposal,id:'magic',kind:'spell',spell:1,level:2};});
+    await edit(dm,s => {s.proposals.magic.status = 'aprobada';});
+  });
+  await test('Proponer oro, aceptar y resolver por el DM', async () => {
+    await edit(first,s => {s.proposals.trade = {...proposal,id:'trade',kind:'trade',gold:3,name:'3 PO',ally:'bea',index:0};});
+    await edit(second,s => {Object.assign(s.proposals.trade,{accepted:true,status:''});});
+    await edit(dm,(s,r) => {
+      assert.equal(s.proposals.trade.accepted,true);
+      s.proposals.trade.status = 'aprobada';
+      r.characters[0].coins.po -= 3;
+      r.characters[1].coins.po += 3;
+    });
+    assert.deepEqual((await read(first)).characters.map(c=>c.coins.po),[7,13]);
+  });
+  await test('Activar susurros y devolver el d20 al director', async () => {
+    const player = await openMailbox();
+    const director = await openMailbox();
+    const context = 'session/ada/' + first;
+    await edit(first,s => {s.whispers = {ada:{owner:first,address:player.address,letter:null,request:null,answer:null}};});
+    const box = (await read(dm)).state.combatSession.whispers.ada;
+    const letter = await seal(box.address, 'Pista', context);
+    await edit(dm,s => {Object.assign(s.whispers.ada,{letter,request:director.address});});
+    const received = (await read(first)).state.combatSession.whispers.ada;
+    assert.equal(await readLetter(player.privateKey,received.letter,context),'Pista');
+    const answer = await seal(received.request,'d20 · 14',context);
+    await edit(first,s => {s.whispers.ada.answer = answer;});
+    assert.equal(await readLetter(director.privateKey,(await read(dm)).state.combatSession.whispers.ada.answer,context),'d20 · 14');
+    await denied(second,s => {s.whispers.ada.answer = letter;});
+    await denied(first,s => {s.whispers.ada.letter = answer;});
+    await denied(first,s => {s.whispers.ada.answer = letter;});
+  });
+  await test('Una reacción de otro jugador requiere una solicitud del DM', async () => {
+    const reaction = {id:'react',hero:'bea',device:second,turn:proposal.turn,kind:'reaction',request:'r',spell:1,level:1};
+    await denied(second,s => {s.proposals.react = reaction;});
+    await edit(dm,s => {s.requests.r = {id:'r',kind:'reaction',turn:proposal.turn,heroes:['bea'],answers:{}};});
+    await edit(second,s => {s.proposals.react = reaction;});
+    assert.equal((await read(dm)).state.combatSession.proposals.react.level,1);
+  });
+  await test('El cierre sincroniza recompensas y rechaza operaciones de la sesión caducada', async () => {
+    const stale = await read(first);
+    await edit(dm,(_,row) => {
+      row.state = {combatSession:null,liveTable:null,combatTargets:{},
+        encounterResults:[{id:'end',rows:row.characters.map(h=>({id:h.id,xp:50}))}]};
+      for (const hero of row.characters) hero.exp = 50;
+    });
+    assert.equal(await update(first,stale),0);
+    for (const actor of [first,second]) {
+      const row = await read(actor);
+      assert.equal(row.state.liveTable,null);
+      assert.equal(row.state.encounterResults.length,1);
+      assert.deepEqual(row.characters.map(h=>h.exp),[50,50]);
+    }
+    await denied(first,(_,row) => {row.state.combatSession = stale.state.combatSession;});
+  });
+  console.log(passed, 'correctas,',failed,'fallidas');
+  if (failed) process.exitCode = 1;
+}
+
+try { await validate(); }
+catch (error) { console.error(error.message, error.detail || '', error.where || '', error.stack?.split('\n')[1]); process.exitCode = 1; }
+finally { await db.close(); }
