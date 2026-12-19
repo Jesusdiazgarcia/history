@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildAdventureDmGuide, groupStatBlocks } from './pdfText';
+import { buildAdventureDmGuide, formatCampaignSections, groupStatBlocks } from './pdfText';
 import { reconcileDmTopics, splitDmTopics } from './dmTopicState';
 
 it('separa fichas con títulos partidos y conserva las instrucciones del encuentro', () => {
@@ -15,6 +15,18 @@ it('separa fichas con títulos partidos y conserva las instrucciones del encuent
   expect(guide.statBlocks.map(b => b.title)).toEqual(['Level 1 Guz', 'Lobo Polimorfizado (Modificado lvl 1)', 'Noke Nivel 1', 'Dragón-cama Reducido']);
   expect(guide.statBlocks.map(b => b.details.find(d => d.startsWith('PG')))).toEqual(['PG 20', 'PG 5', 'PG 15', 'PG 16']);
   expect(guide.statBlocks.at(-1).details).toContain('criatura en esa área debe realizar un lanzamiento de');
+});
+
+it('genera identificadores estables para secciones, escenas y recompensas', () => {
+  const text = '1. Entrada\nLa puerta se abre.\n\nRecompensas\nOro.';
+  const first = formatCampaignSections(text);
+  const second = formatCampaignSections(text);
+  expect(first.sections.map(section => section.id)).toEqual(['sec-1', 'sec-2']);
+  expect(second.sections.map(section => section.id)).toEqual(first.sections.map(section => section.id));
+
+  const guide = buildAdventureDmGuide(text, '');
+  expect(guide.scenes.map(scene => scene.id)).toEqual(['scene-0-sec-1']);
+  expect(guide.rewards.map(reward => reward.id)).toEqual(['sec-2']);
 });
 
 it('separa instrucciones, créditos y secretos del extracto y conserva identificadores', () => {

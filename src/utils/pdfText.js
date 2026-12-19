@@ -35,7 +35,6 @@ const sectionType = (heading) => {
 };
 
 const newSection = (heading, type) => ({
-  id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `sec-${Math.random().toString(36).slice(2)}`,
   heading,
   type,
   paragraphs: [],
@@ -136,7 +135,8 @@ export function formatCampaignSections(rawText) {
       ...section,
       paragraphs: section.paragraphs.filter((paragraph) => paragraph.length > 1),
     }))
-    .filter((section) => section.paragraphs.length > 0 || section.heading !== 'Contenido');
+    .filter((section) => section.paragraphs.length > 0 || section.heading !== 'Contenido')
+    .map((section, index) => ({ id: `sec-${index + 1}`, ...section }));
 
   return {
     title: cleaned[0]?.heading || 'Documento',

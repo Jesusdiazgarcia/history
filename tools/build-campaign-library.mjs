@@ -860,6 +860,11 @@ function buildModule(book, chapters, sections) {
   };
 }
 
+const writeIfChanged = (filePath, content) => {
+  if (fs.existsSync(filePath) && fs.readFileSync(filePath, 'utf8') === content) return;
+  fs.writeFileSync(filePath, content);
+};
+
 async function processBook(book) {
   const source = book.source || path.join(SOURCE_DIR, book.file);
   if (!fs.existsSync(source)) {
@@ -914,7 +919,7 @@ async function processBook(book) {
   const moduleData = playable ? buildModule(book, chapters, sections) : null;
   applyLocalization(book, guide, moduleData);
   const target = path.join(OUT_DIR, `${book.id}.json`);
-  fs.writeFileSync(target, JSON.stringify(record));
+  writeIfChanged(target, JSON.stringify(record));
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   console.log(
     `[ok] ${book.name} · ${pages} pág. · ${sections.length} secciones` +
@@ -953,11 +958,11 @@ async function main() {
     module: moduleData,
   });
   const writeOutputs = (manifest) => {
-    fs.writeFileSync(path.join(OUT_DIR, 'index.json'), JSON.stringify(manifest, null, 2));
+    writeIfChanged(path.join(OUT_DIR, 'index.json'), JSON.stringify(manifest, null, 2));
     const builtinPdfs = manifest.map(({ module: _module, ...meta }) => meta);
     const builtinModules = manifest.map((entry) => entry.module).filter(Boolean);
     const generated = `// Generado por tools/build-campaign-library.mjs. No editar a mano.\nexport const BUILTIN_PDFS = ${JSON.stringify(builtinPdfs, null, 2)};\n\nexport const BUILTIN_CAMPAIGN_MODULES = ${JSON.stringify(builtinModules, null, 2)};\n`;
-    fs.writeFileSync(path.join(ROOT, 'src', 'data', 'builtinCampaigns.js'), generated);
+    writeIfChanged(path.join(ROOT, 'src', 'data', 'builtinCampaigns.js'), generated);
   };
   if (filter) {
     const indexPath = path.join(OUT_DIR, 'index.json');
