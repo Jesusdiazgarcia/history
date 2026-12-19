@@ -15,6 +15,155 @@ const MAX_PIECE_CHARS = 3000;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Corrige erratas del OCR (é por g, â por û, etc.) en los valores en español.
+// El orden importa: las frases más largas van primero.
+export const OCR_FIXES = [
+  // Títulos y familia Dra* (orden: frases más largas primero)
+  ['Hoard of the Draéon Queen', 'Hoard of the Dragon Queen'],
+  ['Mask of the Draéon Queen', 'Mask of the Dragon Queen'],
+  ['Draéon Queen', 'Dragon Queen'],
+  ['Tyranny of Draéons', 'Tyranny of Dragons'],
+  ['Tyrannyof Draéons', 'Tyranny of Dragons'],
+  ['TyrannyofDraéons', 'Tyranny of Dragons'],
+  ['La Tiranía de Draéons', 'La Tiranía de Dragones'],
+  ['Draéonéleam', 'Dragongleam'],
+  ['Draéones', 'Dragones'],
+  ['draéones', 'dragones'],
+  ['Draéons', 'Dragones'],
+  ['draéons', 'dragones'],
+  ['Draéon', 'Dragón'],
+  ['draéon', 'dragón'],
+
+  // Dracorage / Mythal / Faerûn
+  ['Dracoraée rnythal', 'Dracorage mythal'],
+  ['Dracoraée myta/', 'Dracorage mythal'],
+  ['Mytal Dracoraée', 'Mythal Dracorage'],
+  ['Dracoraée', 'Dracorage'],
+  ['Mytal', 'Mythal'],
+  ['Faerân', 'Faerûn'],
+
+  // Nombres propios
+  ['B1aéothkus', 'Blagothkus'],
+  ['OyaviéWon', 'Oyaviggaton'],
+  ['LaiAnéesstun', 'Laiangestun'],
+  ['Samardaé', 'Samardag'],
+  ['Sulesdeé', 'Sulesdeg'],
+  ['Lonénose', 'Longnose'],
+  ['Aéetul', 'Agetul'],
+  ['caité', 'Caite'],
+
+  // Líneas de PNJ con alineación/raza/clase
+  ['Chaotic éood woman moon elffiéhter', 'Elfa de la luna guerrera caótica buena'],
+  ['Lawfu/ éood paladín humano masculino', 'Paladín humano masculino legal bueno'],
+  ['Neutral éood male halfelfranéer', 'Hombre semelfo explorador neutral bueno'],
+  ['Hechicera humana de éood caótica', 'Hechicera humana caótica buena'],
+  ['Legal éood male escudo dwarffiéhter', 'Enano de escudo guerrero masculino legal bueno'],
+  ['Elffiéhter/druida salvaje masculino neutro', 'Guerrero elfo/druida salvaje masculino neutro'],
+  ['Fiéhter humano masculino neutral legal', 'Guerrero humano masculino neutral legal'],
+  ['Liéhtfoot Halfliné', 'Mediano Piesligeros'],
+  ['Liéhtfoot', 'Piesligeros'],
+  ['Halfliné', 'Mediano'],
+  ['halfliné', 'mediano'],
+
+  // Conjuros, objetos y monstruos
+  ['maéicjar', 'frasco mágico'],
+  ['detectar mal andéood', 'detectar el bien y el mal'],
+  ['andéood', 'bueno'],
+  ['antimaéico', 'antimágico'],
+  ['maéica', 'mágica'],
+  ['maéico', 'mágico'],
+  ['maéic', 'magia'],
+  ['auéury', 'augurio'],
+  ['baé de Holdiné', 'bolsa de retención'],
+  ['baé de tenencia', 'bolsa de retención'],
+  ['baé', 'bolsa'],
+  ['Holdiné', 'retención'],
+  ['Banishiné Tiamat', 'Desterrar a Tiamat'],
+  ['banishiné', 'destierro'],
+  ['Bullywués', 'Bullywugs'],
+  ['bullywués', 'bullywugs'],
+  ['Ceilinés', 'Techos'],
+  ['Ceiliné', 'Techo'],
+  ['ceilinés', 'techos'],
+  ['ceiliné', 'techo'],
+  ['daééers', 'dagas'],
+  ['daééer', 'daga'],
+  ['Damaée', 'Daño'],
+  ['damaée', 'daño'],
+  ['Dunéeon', 'Dungeon'],
+  ['gaseous fbrm', 'forma gaseosa'],
+  ['fbrm fácil', 'forma gaseosa'],
+  ['Froés', 'Ranas'],
+  ['froés', 'ranas'],
+  ['Foé.', 'Niebla.'],
+  ['foé', 'niebla'],
+  ['Scraés', 'Scrags'],
+  ['scraés', 'scrags'],
+  ['Shambliné', 'Montículo arrastrador'],
+  ['shambliné', 'montículo arrastrador'],
+  ['Usiné the Pool de Diderius', 'Uso del estanque de Diderius'],
+  ['Usiné', 'Usando'],
+  ['usiné', 'usando'],
+  ['Partido Yuan-ti Huntiné', 'Partida de caza yuan-ti'],
+  ['Huntiné', 'de caza'],
+  ['huntiné', 'de caza'],
+  ['Cazadores de Hielo en Barcos Fishiné', 'Cazadores de Hielo en barcos de pesca'],
+  ['Fishiné', 'de pesca'],
+  ['fishiné', 'de pesca'],
+  ['Dragon Siéht', 'Vista de dragón'],
+  ['Siéhted', 'Avistado'],
+  ['siéhted', 'avistado'],
+  ['siéht', 'vista'],
+  ['slayiné', 'asesinas'],
+  ['suééestion', 'sugerencia'],
+  ['tifliné', 'tiflin'],
+  ['Dragón Tonéue', 'Lengua de dragón'],
+  ['Tonéue', 'Lengua'],
+  ['tonéue', 'lengua'],
+  ['élifo ofwardiné', 'glifo de protección'],
+  ['élyph ofwardiné', 'glifo de protección'],
+  ['ofwardiné', 'de protección'],
+  ['élyph', 'glifo'],
+  ['élifo', 'glifo'],
+  ['eneréy', 'energía'],
+  ['enéréy', 'energía'],
+  ['éreater healiné', 'curación superior'],
+  ['éreater', 'superior'],
+  ['healiné', 'curación'],
+  ['éreatsword', 'espada grande'],
+  ['leéendary', 'legendaria'],
+  ['Leéend', 'leyenda'],
+  ['leéend', 'leyenda'],
+  ['cinturón de hill éiant strenéth', 'cinturón de fuerza de gigante de las colinas'],
+  ['hill éiant strenéth', 'fuerza de gigante de las colinas'],
+  ['éiant strenéth', 'fuerza de gigante'],
+  ['éiant', 'gigante'],
+  ['éem', 'gema'],
+  ['halfelfranéer', 'explorador semelfo'],
+  ['dwarffiéhter', 'guerrero enano'],
+  ['Elffiéhter', 'Guerrero elfo'],
+  ['elffiéhter', 'guerrero elfo'],
+  ['Fiéhter', 'Guerrero'],
+  ['fiéhter', 'guerrero'],
+  ['liéhtniné', 'relámpago'],
+  ['mendiné', 'reparación'],
+  ['Neéotiatiné con Talis', 'Negociar con Talis'],
+  ['neéotiatiné', 'negociando'],
+  ['Sendiné', 'Envío'],
+  ['sendiné', 'envío'],
+  ['éood', 'bueno'],
+  ['ésta', 'esta'],
+  ['éste', 'este'],
+];
+
+export function fixOcr(text) {
+  let out = text;
+  for (const [from, to] of OCR_FIXES) {
+    if (out.includes(from)) out = out.split(from).join(to);
+  }
+  return out;
+}
+
 async function translate(texts) {
   const body = new URLSearchParams();
   for (const text of texts) body.append('q', text);
@@ -63,6 +212,14 @@ async function main() {
   const raw = fs.readFileSync(OCR_FILE, 'utf8').replace(/^===== PAGE \d+ =====$/gm, '');
   const { sections } = formatCampaignSections(raw);
   const map = fs.existsSync(OUT_FILE) ? JSON.parse(fs.readFileSync(OUT_FILE, 'utf8')) : {};
+  let normalized = false;
+  for (const key of Object.keys(map)) {
+    const fixed = fixOcr(map[key]);
+    if (fixed !== map[key]) {
+      map[key] = fixed;
+      normalized = true;
+    }
+  }
   const needed = new Set();
   for (const section of sections) {
     if (section.heading?.trim()) needed.add(section.heading);
@@ -82,7 +239,7 @@ async function main() {
     batchChars = 0;
     const out = await translate(texts);
     texts.forEach((text, index) => {
-      map[text] = out[index];
+      map[text] = fixOcr(out[index]);
     });
     done += texts.length;
     save();
@@ -98,7 +255,7 @@ async function main() {
         translated.push((await translate([piece]))[0]);
         await sleep(120);
       }
-      map[text] = translated.join(' ');
+      map[text] = fixOcr(translated.join(' '));
       done += 1;
       save();
       console.log(`Traducidos ${done}/${pending.length}`);
@@ -109,10 +266,13 @@ async function main() {
     batchChars += text.length;
   }
   await flush();
+  if (normalized) save();
   console.log(`Listo: ${Object.keys(map).length} textos en ${path.relative(ROOT, OUT_FILE)}`);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
