@@ -1,0 +1,140 @@
+/* El motor 3D necesita medir el tablero también con el diálogo cerrado. */
+dialog.dice-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: .5rem;
+  margin: 0;
+  background: transparent;
+  color: inherit;
+  border: 0;
+}
+.dice-overlay:not([open]) { visibility: hidden; pointer-events: none; }
+.dice-overlay::backdrop { background: #000b; backdrop-filter: blur(4px); }
+body:has(.dice-overlay[open]) { overflow: hidden; }
+
+.dice-stage {
+  --halo: color-mix(in srgb, var(--aura) 22%, transparent);
+  isolation: isolate;
+  margin: .6rem 0;
+  height: clamp(10rem, 30dvh, 18rem);
+  background:
+    radial-gradient(ellipse at center, var(--halo), #080a12bb 74%),
+    url('../assets/art/arcane-parchment.jpg') center / cover, #11141e;
+}
+.dice-stage :is(#dice-box-stage,.die-preview,.die-orbit) { position: absolute; inset: 0; }
+#dice-box-stage { z-index: 2; }
+.dice-stage .dice-box-stage-hint {
+  top: auto;
+  bottom: .65rem;
+  text-align: center;
+  color: var(--text-primary);
+  z-index: 3;
+}
+.dice-stage .magic-trail {
+  opacity: .72;
+  filter: blur(4px) drop-shadow(0 0 10px var(--aura));
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+.die-preview { display: grid; place-items: center; }
+.die-preview svg {
+  grid-area: 1 / 1;
+  position: relative;
+  width: auto;
+  height: min(60%, 8.8rem);
+  filter: drop-shadow(0 12px 6px #000a) drop-shadow(0 0 14px var(--halo));
+}
+.die-orbit {
+  height: 88%;
+  aspect-ratio: 1;
+  margin: auto;
+  border-radius: 50%;
+  border: 1px solid var(--halo);
+  background: repeating-conic-gradient(from -1deg, var(--aura) 0 1deg, transparent 1deg 10deg);
+  mask: radial-gradient(closest-side, transparent 90%, #0009 91% 95%, transparent 96% 99%, black 100%);
+}
+.die-preview::before, .die-preview::after {
+  content: '';
+  position: absolute;
+  width: 18%;
+  height: 1px;
+  background: linear-gradient(90deg,transparent,var(--aura));
+  opacity: .7;
+  left: 4%;
+}
+.die-preview::after { left: auto; right: 4%; transform: scaleX(-1); }
+.dice-dialog:has([data-dice-step="reveal"],[data-dice-step="rolling"]) .die-preview,
+.dice-dialog:has([data-dice-step="choose"]) #dice-box-stage { visibility: hidden; }
+.dice-dialog:has([data-dice-step="physical"],[data-dice-step="confirm"]) .dice-viewport {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.dice-appearance { color: var(--text-secondary); font-size: .88rem; }
+.dice-custom-bar, .dice-custom-bar button, .dice-swatches button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  min-height: 44px;
+}
+.dice-custom-bar { justify-content: space-between; flex-wrap: wrap; }
+.dice-custom-bar strong { color: var(--text-primary); }
+.dice-custom-bar button[aria-pressed=true] { color: var(--accent-gold); }
+.dice-custom-bar button:disabled { opacity: .62; cursor: not-allowed; }
+.dice-custom-bar button > span:last-child {
+  display: flex;
+  width: 1.8rem;
+  padding: 3px;
+  border-radius: 1rem;
+  background: #79859a55;
+}
+.dice-custom-bar button > span:last-child::before {
+  content: '';
+  width: .62rem;
+  height: .62rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dice-custom-bar button[aria-pressed=true] > span:last-child {
+  background: #d5a94942;
+  justify-content: flex-end;
+}
+.dice-swatches { display: grid; grid-template-columns: repeat(5,1fr); gap: .4rem; }
+.dice-swatches button {
+  background: var(--bg-surface-2);
+  border-radius: .55rem;
+  border: 1px solid #8895b12b;
+}
+.dice-swatches button:hover { border-color: var(--shine); }
+.dice-swatches button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--base) 24%, var(--bg-surface-2));
+  border-color: var(--accent-gold);
+  box-shadow: inset 0 -2px var(--accent-gold);
+}
+.dice-swatches button span {
+  width: 1.65rem;
+  aspect-ratio: 1;
+  clip-path: polygon(50% 0%,96% 25%,96% 75%,50% 100%,4% 75%,4% 25%);
+  background: var(--pattern) center/180%, conic-gradient(from 0deg, #fff5 60deg, #0001 60deg 120deg, #0004 120deg 180deg, #0002 180deg 240deg, #fff1 240deg 300deg, #fff6 300deg),
+    linear-gradient(155deg,var(--shine),var(--base) 51%, #16131d);
+  background-blend-mode: soft-light, normal, normal;
+}
+@media (max-width: 380px) {
+  .dice-dialog { padding: .85rem; }
+  .dice-appearance { font-size: .8rem; }
+  .dice-swatches { gap: .25rem; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  [data-effects=true] .die-preview svg { animation: die-in .32s ease-out; }
+  [data-effects=true] .die-orbit { animation: dice-orbit 48s linear infinite; }
+}
+@keyframes die-in { from { opacity: .3; transform: translateY(-6px) rotate(-9deg); } }
+@keyframes dice-orbit { to { transform: rotate(360deg); } }

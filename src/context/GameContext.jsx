@@ -1,3 +1,5 @@
+import { announceRest } from '../utils/gameArt';
+import { playSound, readSoundSettings, saveSoundSettings, subscribeSoundSettings } from '../utils/gameSound';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import kaelenPortrait from '../assets/art/kaelen.jpg';
 import lyraPortrait from '../assets/art/lyra.jpg';
@@ -7,6 +9,7 @@ import { extractInviteCode } from '../utils/inviteLinks';
 import { separateCampaignData, stripPrivateCampaignData } from '../utils/campaignState';
 import { appendRollHistory, normalizeRollHistory } from '../utils/rollHistory';
 import DiceRollDialog from '../components/DiceRollDialog';
+import { dieEvent } from '../utils/diceStyle';
 import {
   areSyncValuesEqual,
   hasRemoteVersionConflict,
@@ -17,7 +20,6 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 const STORAGE_KEY = 'dd5e-characters-v1';
 const CAMPAIGNS_KEY = 'dd5e-campaigns-v1';
 const ACTIVE_CAMPAIGN_KEY = 'dd5e-active-campaign-v1';
-const SOUND_KEY = 'dd5e-sound-v1';
 const BEGINNER_MODE_KEY = 'dd5e-beginner-mode-v1';
 const EMPTY_CAMPAIGN_STATE = {};
 const EMPTY_PRIVATE_CAMPAIGN_STATE = {};
@@ -142,27 +144,6 @@ const loadCampaigns = () => {
   return [{ id: 'baldur', name: 'La Caída de Baldur' }];
 };
 
-const playTone = (tone) => {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const freq = tone === 'heal' ? 587.33 : tone === 'danger' ? 220 : 440;
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, ctx.currentTime);
-    gain.gain.setValueAtTime(0.03, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.16);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.16);
-  } catch {
-    /* audio unavailable */
-  }
-};
-
 const PORTRAIT_MIGRATIONS = { kaelen: kaelenPortrait, lyra: lyraPortrait };
 
 const loadCharacters = (campaignId = 'baldur') => {
@@ -213,7 +194,7 @@ export function GameProvider({ children }) {
     [activeCampaignId]: loadRollHistory(activeCampaignId),
   }));
   const [activeDiceRequest, setActiveDiceRequest] = useState(null);
-  const diceRollResolverRef = useRef(null);
+  const currentDiceRollRef = useRef(null);
   const diceRollQueueRef = useRef([]);
   const rollHistory = useMemo(
     () => rollHistoryByCampaign[activeCampaignId] ?? loadRollHistory(activeCampaignId),
@@ -268,13 +249,9 @@ export function GameProvider({ children }) {
     isSupabaseConfigured ? null : activeCampaignId,
   );
   const [toasts, setToasts] = useState([]);
-  const [soundEnabled, setSoundEnabled] = useState(() => {
-    try {
-      return localStorage.getItem(SOUND_KEY) !== 'false';
-    } catch {
-      return true;
-    }
-  });
+  const [soundSettings, setSoundSettings] = useState(readSoundSettings);
+  const soundEnabled = soundSettings.volume > 0;
+  useEffect(() => subscribeSoundSettings(setSoundSettings), []);
   const [guideLevel, setGuideLevel] = useState(() => {
     try {
       const saved = localStorage.getItem('dd5e-guide-level');
@@ -397,7 +374,7 @@ export function GameProvider({ children }) {
     }));
   }, [activeCampaignId]);
 
-  const requestDiceRoll = useCallback(({ title, dice }) => {
+  const requestDiceRoll = useCallback(({ title, dice, mode, attack, deferCritical }) => {
     if (!Array.isArray(dice) || dice.length === 0 ||
       dice.some((sides) => !Number.isInteger(sides) || sides < 2 || sides > 1000)) {
       return Promise.reject(new Error('La solicitud de dados no es válida.'));
@@ -405,35 +382,29 @@ export function GameProvider({ children }) {
     return new Promise((resolve) => {
       const request = { id: crypto.randomUUID(), title, dice };
       const finish = result => {
-        const value = result?.rolls?.[0];
-        if (dice.length === 1 && dice[0] === 20 && (value === 20 || value === 1)) {
-          window.dispatchEvent(new CustomEvent('table-event', { detail: value + ' natural' }));
-        }
+        const detail = dieEvent({ dice, mode, attack, deferCritical }, result?.rolls);
+        if (detail) window.dispatchEvent(new CustomEvent('table-event', { detail }));
         resolve(result);
       };
       const queued = { request, resolve: finish };
-      if (diceRollResolverRef.current) {
+      if (currentDiceRollRef.current) {
         diceRollQueueRef.current.push(queued);
         return;
       }
-      diceRollResolverRef.current = finish;
+      currentDiceRollRef.current = queued;
       setActiveDiceRequest(request);
     });
   }, []);
 
   const completeDiceRoll = useCallback((result) => {
-    const resolve = diceRollResolverRef.current;
-    if (!resolve) return;
-    resolve(result);
+    // Un segundo clic o un temporizador anterior no debe resolver la siguiente tirada.
+    const current = currentDiceRollRef.current;
+    if (!current || current.request !== activeDiceRequest) return;
     const next = diceRollQueueRef.current.shift();
-    if (next) {
-      diceRollResolverRef.current = next.resolve;
-      setActiveDiceRequest(next.request);
-      return;
-    }
-    diceRollResolverRef.current = null;
-    setActiveDiceRequest(null);
-  }, []);
+    currentDiceRollRef.current = next || null;
+    setActiveDiceRequest(next?.request || null);
+    current.resolve(result);
+  }, [activeDiceRequest]);
 
   const applyPartyCheckEvent = useCallback((event) => {
     if (!event || event.campaignId !== activeCampaignId) return;
@@ -590,17 +561,14 @@ export function GameProvider({ children }) {
     };
   }, [reportCloudError, syncRetryCount]);
 
+  const changeSound = useCallback(patch => {
+    const next = { ...soundSettings, ...patch, lastVolume: patch.volume || soundSettings.lastVolume };
+    setSoundSettings(next);
+    saveSoundSettings(next);
+  }, [soundSettings]);
   const toggleSound = useCallback(() => {
-    setSoundEnabled((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(SOUND_KEY, String(next));
-      } catch {
-        /* storage unavailable */
-      }
-      return next;
-    });
-  }, []);
+    changeSound({ volume: soundEnabled ? 0 : soundSettings.lastVolume });
+  }, [changeSound, soundEnabled, soundSettings.lastVolume]);
 
   useEffect(() => {
     try {
@@ -1564,14 +1532,14 @@ export function GameProvider({ children }) {
       const actions = (Array.isArray(action) ? action : action ? [action] : []).filter(
         (item) => item && typeof item.label === 'string' && typeof item.onClick === 'function',
       );
-      if (soundEnabled) playTone(tone);
+      playSound(tone === 'danger' ? 'alert' : 'notice');
       setToasts((list) => [...list, { id, message, tone, action: actions }]);
       timers.current[id] = setTimeout(() => {
         setToasts((list) => list.filter((t) => t.id !== id));
         delete timers.current[id];
       }, actions.length ? 5200 : 3200);
     },
-    [soundEnabled],
+    [],
   );
   useEffect(() => {
     toastRef.current = toast;
@@ -1592,9 +1560,10 @@ export function GameProvider({ children }) {
     return blocked;
   }, [activeCampaign?.role, campaignState.combatSession, campaignState.liveTable, combatUserId]);
   const updateCharacter = useCallback((id, updater) => {
-    if (blockedCombatEdit(id)) return;
+    if (blockedCombatEdit(id)) return false;
     markSyncPending();
     setCharacters((list) => list.map((c) => (c.id === id ? updater(c) : c)));
+    return true;
   }, [markSyncPending, blockedCombatEdit]);
 
   const addCharacter = useCallback((character) => {
@@ -1635,7 +1604,9 @@ export function GameProvider({ children }) {
     if (blockedCombatEdit(null)) return;
     markSyncPending();
     setCharacters((list) => list.map((c) => applyRest(c, type)));
-  }, [markSyncPending, blockedCombatEdit]);
+    if (type === 'long' && characters.some(h => applyRest(h, type).hp.current > h.hp.current)) playSound('heal');
+    announceRest(type);
+  }, [markSyncPending, blockedCombatEdit, characters]);
 
   const value = {
     characters,
@@ -1648,6 +1619,8 @@ export function GameProvider({ children }) {
     dismissToast,
     toasts,
     soundEnabled,
+    soundSettings,
+    changeSound,
     toggleSound,
     beginnerMode,
     guideLevel, setGuideLevel,
@@ -1697,6 +1670,7 @@ export function GameProvider({ children }) {
     <GameContext.Provider value={value}>
       {children}
       <DiceRollDialog
+        effects={soundSettings.effects}
         request={activeDiceRequest}
         onComplete={completeDiceRoll}
       />

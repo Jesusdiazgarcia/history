@@ -5,6 +5,7 @@ import { ATTRS, CLASSES, FEATS, SUBCLASSES } from '../../data/dndData';
 import { mod, signed } from '../../utils/character';
 
 export default function LevelUpModal({
+  abilities,
   open,
   onClose,
   onConfirm,
@@ -113,6 +114,12 @@ export default function LevelUpModal({
             )}
           </div>
 
+          {!!abilities.length && (
+            <div className="text-body-sm text-text-secondary" aria-live="polite">
+              <p className="font-semibold text-accent-gold">{className} · Nivel {nextClassLevel}</p>
+              {abilities.map(([title]) => title).join(' · ')}
+            </div>
+          )}
           <div className="flex flex-col gap-xs">
             <span className="text-label-sm text-text-secondary uppercase">
               Puntos de Golpe (1d{activeDieSides} {signed(conMod)} CON)

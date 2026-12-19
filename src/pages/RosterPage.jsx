@@ -1,3 +1,4 @@
+import { ClassFrame, LifeFill } from '../components/GameArt';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaDragon } from 'react-icons/fa6';
@@ -1183,6 +1184,7 @@ export default function RosterPage() {
                       </div>
                     )}
                     <div className="absolute inset-0 rounded-t-lg bg-gradient-to-t from-surface-1 via-surface-1/20 to-transparent" />
+                    <ClassFrame hero={hero} large />
                     <button
                       type="button"
                       aria-label={hero.isFavorite
@@ -1252,16 +1254,8 @@ export default function RosterPage() {
                     </div>
 
                     <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden">
-                      <div
-                        className={
-                          hpPct(hero) >= 50
-                            ? 'h-full bg-semantic-hp'
-                            : hpPct(hero) >= 25
-                              ? 'h-full bg-semantic-warning'
-                              : 'h-full bg-semantic-danger'
-                        }
-                        style={{ width: `${hpPct(hero)}%` }}
-                      />
+                      <LifeFill pct={hpPct(hero)} value={effectiveCurrentHp(hero)}
+                        tone={hpPct(hero) >= 50 ? 'bg-semantic-hp' : hpPct(hero) >= 25 ? 'bg-semantic-warning' : 'bg-semantic-danger'} />
                     </div>
                   </div>
 

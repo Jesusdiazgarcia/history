@@ -1,8 +1,9 @@
 import { publicMap } from './tactics';
+import { inTurnOrder, isLairAction } from './combatRules';
 import { isEncounterEnemy } from './combatNavigation';
 
 const getEnemyHealthStatus = (entry, showHealth) => {
-  if (entry.kind === 'hero' || !showHealth) return null;
+  if (entry.kind === 'hero' || isLairAction(entry) || !showHealth) return null;
   const current = Number(entry.hp);
   const max = Number(entry.maxHp);
   if (!Number.isFinite(current) || !Number.isFinite(max) || max <= 0) return null;
@@ -30,7 +31,8 @@ export function createLiveTableSnapshot({
 }) {
   if (!Array.isArray(entries) || entries.length === 0) return null;
   // El listado de la escena conserva a los caídos y sus números públicos.
-  const order = turnOrder ?? entries.filter(entry => entry.kind !== 'npc' || entry.hp == null || entry.hp > 0);
+  const order = turnOrder ?? entries.filter(entry => isLairAction(entry)
+    ? inTurnOrder(entry,entries) : entry.kind !== 'npc' || entry.hp == null || entry.hp > 0);
   const activeIndex = order.findIndex((entry) => entry.id === activeId);
 
   const enemyLabels = new Map();

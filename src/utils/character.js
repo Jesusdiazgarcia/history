@@ -1,4 +1,4 @@
-import { SKILLS } from '../data/skills';
+import { SKILLS } from '../data/skills.js';
 
 export const mod = (score) => Math.floor((score - 10) / 2);
 
@@ -608,6 +608,7 @@ export const applyCharacterDamage = (char, rawDamage, critical = false) => {
       ...char,
       hp: { ...hp, current, temp: temp - absorbed },
       concentration: current === 0 ? '' : char.concentration,
+      ...(current === 0 ? { concentrationId: null } : {}),
       deathSaves,
       dead,
     },
@@ -933,6 +934,7 @@ export const applyRest = (char, type) => {
     exhaustion: nextEx,
     hp: { ...char.hp, current: char.dead ? char.hp.current : nextMax, temp: 0 },
     concentration: null,
+    concentrationId: null,
     ...recoverHitDice(char),
     deathSaves: !char.dead && char.hp.current === 0
       ? { ok: 0, fail: 0, stable: false, dead: false }

@@ -1,0 +1,88 @@
+.scene-change, .critical-strike {
+  position: fixed;
+  top: 18%;
+  inset-inline: 0;
+  margin-inline: auto;
+  z-index: 9999;
+  width: min(100%,32rem);
+  padding: .65rem 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  font-weight: 700;
+  font-size: clamp(1rem,4.5vw,1.4rem);
+  color: #ffe3ad;
+  text-shadow: 0 2px 6px black;
+  background: linear-gradient(90deg,transparent,#0b101cef 22% 78%,transparent);
+}
+.scene-change::before,.scene-change::after,.critical-strike::before,.critical-strike::after {
+  content: '';
+  position: absolute;
+  inset: 0 5% auto;
+  height: 1px;
+  background: linear-gradient(90deg,transparent,#e5b567,#fff6dd,#e5b567,transparent);
+}
+.scene-change::after,.critical-strike::after { inset-block: auto 0; }
+.critical-strike {
+  --spark: #ffd675;
+  color: #ffe6a8;
+  font-size: clamp(1.38rem,6.5vw,2.1rem);
+  background: linear-gradient(90deg,transparent,#382412f5 20%,#140f12 50%,#382412f5 80%,transparent);
+  text-shadow: 0 1px 3px black,0 0 18px #ffc44a85;
+}
+.critical-strike[data-fumble=true] {
+  --spark: #ff5066;
+  color: #ffc8be;
+  text-shadow: 0 1px 3px black,0 0 17px #ff294fa1;
+  background: linear-gradient(90deg,transparent,#48121df5 20%,#170b14 50%,#48121df5 80%,transparent);
+}
+.critical-strike::before,.critical-strike::after {
+  background: linear-gradient(90deg,transparent,var(--spark),#fff6dd,var(--spark),transparent);
+}
+.die-burst { position: absolute; inset: 0; z-index: -1; }
+.die-burst i {
+  position: absolute;
+  top: 12%;
+  width: 4px;
+  height: 4px;
+  background: var(--spark);
+  box-shadow: 0 0 7px 1px var(--spark);
+  opacity: 0;
+}
+[data-fumble=true] .die-burst i { top: 86%; height: 9px; transform: skew(-24deg); }
+@media (prefers-reduced-motion:no-preference) {
+  [data-effects=true] .scene-change { animation: stage-in 1.55s ease both; }
+  [data-effects=true] .critical-strike { animation: strike 1.75s ease-out both; }
+  [data-effects=true] .critical-strike::before { animation: slash .52s ease-out; }
+  [data-effects=true] .critical-strike::after { animation: slash .52s .1s ease-out; }
+  [data-effects=true] .critical-strike[data-fumble=true] { animation: dice-fracture 1.75s ease-out both; }
+  [data-effects=true] .die-burst i { animation: dice-sparks 1.15s ease-out; }
+}
+@keyframes dice-sparks {
+  14% { opacity: 1; }
+  to { opacity: 0; transform: translate(var(--drift),var(--distance)) rotate(215deg) scale(.3); }
+}
+@keyframes dice-fracture {
+  from { opacity: 0; transform: translateY(-10px); }
+  9%,18% { transform: translateX(-4px); }
+  14%,22% { transform: translateX(4px); }
+  26%,75% { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(12px); }
+}
+@keyframes stage-in {
+  0%,100% { opacity: 0; clip-path: inset(0 48%); }
+  23%,77% { opacity: 1; clip-path: inset(0); }
+}
+@keyframes strike {
+  0% { opacity: 0; transform: scale(.72); }
+  12% { transform: scale(1.08); }
+  20%,76% { transform: scale(1); opacity: 1; }
+  100% { opacity: 0; transform: translateY(-12px); }
+}
+@keyframes slash {
+  from { transform: rotate(-16deg) scaleX(.1); }
+  40% { transform: rotate(-9deg) scaleX(1.1); box-shadow: 0 0 9px 2px #f7b964; }
+  to { transform: none; }
+}

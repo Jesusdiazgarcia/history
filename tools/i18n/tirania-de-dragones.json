@@ -1,0 +1,247 @@
+{
+  "hook": "Un pueblo tranquilo llamado Greenest sufre el ataque de un dragón azul y de los cultistas del Dragón; el gobernador Nighthill pide ayuda a los héroes.",
+  "synopsis": "El Culto del Dragón, liderado por Severin, busca reunir las cinco máscaras de dragón para traer a Tiamat de vuelta al mundo. La campaña une Hoard of the Dragon Queen y The Rise of Tiamat: los héroes persiguen a los saqueadores desde Greenest hasta el campamento, el criadero de dragones, el Castillo Naerytar, el Pabellón de Caza y el Castillo Skyreach. Después reúnen aliados en el Consejo de Aguasprofundas, viajan al Mar del Hielo Errante, al Bosque de la Niebla, a la Torre de Xonthal y a Thay, y dan la batalla final en el Pozo de Dragones.",
+  "openingScene": "Sin aviso, cinco humanos salen de entre dos edificios a tu izquierda. Un hombre cojeando y tres niños cruzan la calle entre las sombras mientras un dragón azul y sus aliados del Culto del Dragón atacan Greenest.",
+  "antagonist": "Severin y el Culto del Dragón",
+  "chapters": [
+    {
+      "title": "Capítulo 1: Greenest en llamas",
+      "text": "Un dragón azul y un ejército de cultistas y kobolds atacan Greenest al anochecer. Los héroes cruzan la aldea en llamas y llegan a la fortaleza, donde el gobernador Nighthill organiza la defensa y pide ayuda.",
+      "hook": "Un pueblo tranquilo es atacado por un dragón azul y fuerzas del Culto del Dragón.",
+      "obstacle": "Las calles están llenas de saqueadores, kobolds y lagartos gigantes; la fortaleza está sitiada.",
+      "climax": "El culto se retira con el botín tras poner a prueba a los defensores y a los héroes.",
+      "narration": "Al ponerse el sol, los héroes ven Greenest a pocos kilómetros. De repente, un dragón azul sobrevuela el pueblo y columnas de humo se alzan entre las casas.",
+      "notes": [
+        "Los cultistas roban tesoros para ofrecerlos a Tiamat cuando llegue al mundo.",
+        "El gobernador Nighthill recibe a los héroes en la fortaleza y les pide ayuda."
+      ]
+    },
+    {
+      "title": "Capítulo 2: El campamento de los saqueadores",
+      "text": "Los héroes siguen el rastro de los saqueadores por la llanura hasta un campamento oculto. Allí descubren a Leosin Erlanthar, un monje prisionero que investiga al culto, y pueden espiar el campamento o rescatar prisioneros.",
+      "hook": "Nighthill pide averiguar quién está detrás del ataque y hacia dónde se retiran los saqueadores.",
+      "obstacle": "El campamento está vigilado por cultistas, kobolds y mercenarios.",
+      "climax": "Los héroes liberan a Leosin o consiguen información sobre los planes del culto.",
+      "narration": "El rastro de los saqueadores cruza la hierba pisada de los Campos Verdes y lleva a una zona de colinas rocosas donde se esconde el campamento del culto.",
+      "notes": [
+        "Leosin Erlanthar está atado a una estaca en la zona 3 del campamento.",
+        "El culto recluta iniciados desde jóvenes y les exige pasar pruebas duras."
+      ]
+    },
+    {
+      "title": "Capítulo 3: El criadero de dragones",
+      "text": "Leosin pide a los héroes que vuelvan al campamento abandonado. Bajo las cuevas encuentran un criadero del culto con huevos de dragón, dragones de barro y las cámaras de Frulam Mondath.",
+      "hook": "Leosin se recupera y pide a los héroes una última misión en el campamento del culto.",
+      "obstacle": "La mazmorra de cuevas está llena de trampas, kobolds, murciélagos y guardias.",
+      "climax": "Los héroes destruyen los huevos o descubren la ruta del tesoro hacia el norte.",
+      "narration": "Cuando los héroes regresan al campamento, lo encuentran casi vacío. Las chozas de los kobolds están quemadas, pero las cuevas siguen guardando secretos.",
+      "notes": [
+        "El criadero oculta tres huevos que Rezmir espera eclosionar.",
+        "En las cuevas aparece Frulam Mondath, una líder del culto."
+      ]
+    },
+    {
+      "title": "Capítulo 4: En el camino",
+      "text": "El tesoro robado viaja hacia el norte en carros vigilados por el culto. Los héroes se unen a la caravana en Elturel o en Puerta de Baldur y cruzan cientos de kilómetros hacia Aguasprofundas.",
+      "hook": "El botín del culto sube por la Ruta Comercial escondido en carros sin marcas.",
+      "obstacle": "El viaje dura semanas y está lleno de peligros, espías y encuentros en el camino.",
+      "climax": "Los héroes llegan a Aguasprofundas y siguen el rastro de la caravana hacia el norte.",
+      "narration": "La caravana avanza despacio por la Ruta Comercial. Entre mercaderes y guardias se esconden agentes del culto que transportan el tesoro robado.",
+      "notes": [
+        "Los héroes pueden viajar como guardias de caravana.",
+        "Varios viajeros del convoy ocultan su lealtad al culto."
+      ]
+    },
+    {
+      "title": "Capítulo 5: Obras en la carretera",
+      "text": "La caravana pasa Aguasprofundas y llega al Brezal de los Muertos, donde el culto usa una posada fortificada para enviar el tesoro a través del pantano. Los héroes se infiltran entre los trabajadores de la carretera.",
+      "hook": "La ruta sigue más allá de Aguasprofundas, hacia el Brezal de los Muertos.",
+      "obstacle": "El campamento de trabajo está vigilado y el tesoro viaja por un pasadizo oculto.",
+      "climax": "Los héroes descubren el portal que lleva al Castillo Naerytar.",
+      "narration": "La carretera desaparece bajo las aguas del Brezal de los Muertos. Una posada fortificada sirve de almacén al culto y de refugio a los trabajadores.",
+      "notes": [
+        "La posada sirve de depósito para el tesoro del culto.",
+        "El culto contrata guardias y obreros para construir la carretera."
+      ]
+    },
+    {
+      "title": "Capítulo 6: El castillo Naerytar",
+      "text": "Los héroes cruzan el pantano hasta las ruinas del Castillo Naerytar, donde el culto, los bullywugs y los lagartos de la tribu Muerte Escamosa luchan por el control. Un círculo de teletransporte lleva hacia las montañas.",
+      "hook": "El Castillo Naerytar se alza a quince millas del campamento de trabajo.",
+      "obstacle": "El castillo está dividido entre cultistas, bullywugs, lagartos y un dragón negro.",
+      "climax": "Los héroes activan el círculo de teletransporte y salen del Brezal de los Muertos.",
+      "narration": "Hace más de un siglo, un mago semielfo construyó un castillo al borde del pantano. Hoy el culto lo usa como paso hacia el norte.",
+      "notes": [
+        "Pharblex Spattergoo lidera a los bullywugs del culto.",
+        "El portal del sótano transporta a quien lo usa hasta las Montañas Pico Gris."
+      ]
+    },
+    {
+      "title": "Capítulo 7: El pabellón de caza",
+      "text": "El portal lleva a los héroes a las montañas, junto a un pabellón de caza controlado por Talis la Blanca. Allí conocen a Rezmir, a Trepsin el Trol y a otros cultistas, y descubren cómo llegar al Castillo Skyreach.",
+      "hook": "Rezmir y Azbara Jos llegan por el portal a las Montañas Pico Gris.",
+      "obstacle": "Talis, Trepsin y los guardias del pabellón reciben a los héroes con hostilidad.",
+      "climax": "Los héroes descubren el destino del tesoro: el Castillo Skyreach, cerca de Parnast.",
+      "narration": "El viento frío golpea al grupo al salir del portal. Entre los árboles se ve un pabellón de caza de madera y piedra.",
+      "notes": [
+        "Talis custodia un cofre cerrado con la única llave que ella tiene.",
+        "Trepsin el Trol es un cazador fanático y muy peligroso."
+      ]
+    },
+    {
+      "title": "Capítulo 8: El castillo en las nubes",
+      "text": "Los héroes llegan a Parnast y abordan el Castillo Skyreach, una fortaleza voladora gobernada por el gigante de las nubes Blagothkus. Dentro viajan el culto, dragones menores y el tesoro robado.",
+      "hook": "El Castillo Skyreach es una fortaleza voladora construida por gigantes de las nubes.",
+      "obstacle": "El castillo está en el aire y lo custodian gigantes, gárgolas, cultistas y el dragón Rezmir.",
+      "climax": "Los héroes toman el control del castillo o escapan con el tesoro y la máscara negra.",
+      "narration": "Al pie del Castillo Skyreach, en lo alto de una roca, los héroes ven cómo la fortaleza flota sobre las nubes.",
+      "notes": [
+        "Blagothkus es un gigante de las nubes que desconfía de Severin.",
+        "En el castillo viaja la máscara negra de dragón."
+      ]
+    },
+    {
+      "title": "Capítulo 9: El Consejo de Aguasprofundas",
+      "text": "Tras los eventos del Castillo Skyreach, los héroes regresan a Aguasprofundas y son llamados al Consejo de Aguasprofundas. Allí se reúnen las facciones de la Costa de la Espada y suena el Cuerno de Dragón, señal de que el culto prepara su siguiente paso.",
+      "hook": "Los héroes vuelven a Aguasprofundas tras la caída del Castillo Skyreach.",
+      "obstacle": "Las facciones desconfían entre sí y el Cuerno de Dragón llama a los dragones de la región.",
+      "climax": "El consejo decide investigar el Cuerno de Dragón y enviar misiones contra el culto.",
+      "narration": "Las salas del Consejo de Aguasprofundas están llenas de delegados. Los heraldos anuncian la llegada de los héroes.",
+      "notes": [
+        "Cada facción ofrece tropas y recursos para la lucha final.",
+        "El sonido del Cuerno de Dragón se oye en toda la Costa de la Espada."
+      ]
+    },
+    {
+      "title": "Capítulo 10: El mar del Hielo Errante",
+      "text": "Los héroes viajan al norte, al Mar del Hielo Errante, y buscan al dragón blanco Arauthator y a la maga Maccath la Carmesí en la isla de hielo de Oyaviggaton.",
+      "hook": "El Cuerno de Dragón suena una y otra vez desde el norte.",
+      "obstacle": "El mar está lleno de icebergs, trolls de hielo y la aldea de Oyaviggaton controlada por Arauthator.",
+      "climax": "Los héroes rescatan a Maccath y descubren que el Cuerno está en poder del culto.",
+      "narration": "Enormes icebergs flotan en el mar gélido. Uno de ellos, Oyaviggaton, es una isla con una aldea y cuevas de hielo.",
+      "notes": [
+        "Arauthator, el Viejo Muerte Blanca, acecha en el Mar del Hielo Errante.",
+        "Maccath la Carmesí lleva tiempo prisionera en Oyaviggaton."
+      ]
+    },
+    {
+      "title": "Capítulos 11 y 12: Muerte a los portavoces de dragones",
+      "text": "Los héroes persiguen a dos portavoces de dragones: Varram el Blanco, en una cripta tomada por yuan-ti en las Colinas Serpientes, y Neronvain, el portavoz verde, en su fortaleza del Bosque de la Niebla.",
+      "hook": "Los héroes tienen dos oportunidades de enfrentarse a los portavoces del círculo de Severin.",
+      "obstacle": "Varram se esconde entre yuan-ti y Neronvain ataca a los elfos del Bosque de la Niebla con su dragón Chuth.",
+      "climax": "Los héroes recuperan las máscaras blanca y verde y debilitan al culto.",
+      "narration": "Las pistas de los Arpistas llevan a los héroes hasta Varram el Blanco. Cada portavoz custodia una de las cinco máscaras de dragón.",
+      "notes": [
+        "Varram el Blanco perdió la máscara blanca y huye de Severin.",
+        "Neronvain y su dragón verde Chuth atacan a los elfos del Bosque de la Niebla."
+      ]
+    },
+    {
+      "title": "Capítulo 13: El culto contraataca",
+      "text": "El culto considera a los héroes una amenaza y lanza tres ataques sucesivos contra ellos. Cada ataque es más fuerte que el anterior y pone a prueba su capacidad de supervivencia.",
+      "hook": "El culto decide eliminar a los héroes antes de que arruinen sus planes.",
+      "obstacle": "Los ataques del culto pueden ocurrir en cualquier lugar y no respetan a los inocentes.",
+      "climax": "Los héroes rechazan el tercer ataque y el culto deja de subestimarlos.",
+      "narration": "Los rumores de la oposición de los héroes llegan al culto. Unos asesinos del Dragón preparan el primer golpe.",
+      "notes": [
+        "El primer ataque del culto es un aviso medido.",
+        "El segundo ataque lo lidera un miembro de los Dragones Elegidos."
+      ]
+    },
+    {
+      "title": "Capítulo 14: Dragones metálicos, alzaos",
+      "text": "El Cuerno de Dragón sacude el Norte y los dragones metálicos convocan un concilio en las Montañas Nether. Los héroes deben ganarse su alianza frente a la amenaza de Tiamat.",
+      "hook": "Los temblores del Cuerno de Dragón se sienten en todo el Norte.",
+      "obstacle": "Los dragones metálicos desconfían de los humanos y de sus promesas.",
+      "climax": "El concilio acepta luchar contra el culto si los héroes logran un acuerdo.",
+      "narration": "La dragona plateada Otaaryliakkarnos, bajo la apariencia de la humana Elia, invita a los héroes al concilio de dragones en las Montañas Nether.",
+      "notes": [
+        "El dragón dorado Protanther convoca el concilio.",
+        "Otaaryliakkarnos puede llevar a los héroes volando en dos días."
+      ]
+    },
+    {
+      "title": "Capítulo 15: La torre de Xonthal",
+      "text": "Severin ha reunido poder, pero dentro del culto quedan tradicionalistas que añoran la veneración de los dracoliches. Los héroes viajan a la Torre de Xonthal, donde Iskander, segundo al mando, quiere traicionar al culto y entregarles una máscara de dragón falsa.",
+      "hook": "Dentro del culto crece la división entre los seguidores de Severin y los tradicionalistas.",
+      "obstacle": "La Torre de Xonthal está protegida por un laberinto de setos mágico y por cultistas desconfiados.",
+      "climax": "Los héroes consiguen la máscara azul falsa y descubren la traición de Severin.",
+      "narration": "La Torre de Xonthal se alza en el centro de un laberinto de setos. Sus defensas mágicas son legendarias entre los magos de Faerûn.",
+      "notes": [
+        "Iskander, segundo al mando de la torre, mide casi dos metros y es muy observador.",
+        "Iskander quiere cambiar de bando y ofrecer la máscara azul a los héroes."
+      ]
+    },
+    {
+      "title": "Capítulo 16: Misión a Thay",
+      "text": "Severin reclutó a un grupo de exiliados thayanos para abrir el portal entre Avernus y el Pozo de Dragones. Los héroes viajan a Thay, la tierra de Szass Tam, para convencer a los magos rojos de que retiren su apoyo al culto.",
+      "hook": "Severin depende de los Magos Rojos para completar el ritual que liberará a Tiamat.",
+      "obstacle": "Thay es una meseta árida gobernada por muertos vivientes y por el señor lich Szass Tam.",
+      "climax": "Los héroes logran que los Magos Rojos abandonen a Severin o fracasan en el intento.",
+      "narration": "Thay se extiende como una meseta seca y barrida por el viento, a más de tres mil kilómetros al este de Aguasprofundas. Su cielo oscuro está cubierto de ceniza volcánica.",
+      "notes": [
+        "Szass Tam y los magos exiliados comparten enemigo con los héroes.",
+        "Si la misión fracasa, los Magos Rojos siguen apoyando a Severin."
+      ]
+    },
+    {
+      "title": "Capítulo 17: El regreso de Tiamat",
+      "text": "En el Pozo de Dragones, ejércitos, gigantes, dragones y lanzadores de conjuros chocan alrededor del Templo de Tiamat. Los héroes deben entrar en el templo y enfrentarse a los sirvientes de la Reina de los Dragones antes de que su diosa regrese.",
+      "hook": "La batalla final se libra alrededor del Templo de Tiamat, en el Pozo de Dragones.",
+      "obstacle": "El templo está lleno de cultistas, dragones y peligros; el ritual avanza.",
+      "climax": "Los héroes impiden el regreso de Tiamat al mundo.",
+      "narration": "La caldera del Pozo de Dragones es un hervidero de ejércitos. En el centro se alza el Templo de Tiamat, recién salido de la tierra.",
+      "notes": [
+        "El desarrollo de la batalla depende de las alianzas logradas en el consejo.",
+        "El Cuerno de Dragón suena más fuerte que nunca durante la batalla final."
+      ]
+    }
+  ],
+  "npcs": [
+    { "name": "Severin", "role": "Humanoide Mediano (humano), neutral maligno. Portavoz de los dragones y líder del Culto del Dragón." },
+    { "name": "Talis", "role": "Humanoide Mediano (semielfo), legal maligno. Guardiana del Pabellón de Caza." },
+    { "name": "Rezmir", "role": "Humanoide Mediano (semidragón negro), neutral maligno. Portavoz de los dragones y dueña de la máscara negra." },
+    { "name": "Rath Modar", "role": "Humanoide Mediano (humano), legal maligno. Mago rojo de Thay aliado de Severin." },
+    { "name": "Trepsin el Trol", "role": "Trol de cuatro brazos, adorador de demonios y cazador fanático de piezas mayores." },
+    { "name": "Gobernador Nighthill", "role": "Gobierna Greenest; es Tarbaw Nighthill, un humano de sesenta años." },
+    { "name": "Castellano Escobert el Rojo", "role": "Enano de escudo de pelo rojo encrespado; maestro de la fortaleza de Greenest." },
+    { "name": "Leosin Erlanthar", "role": "Monje semielfo capturado por el culto; investiga a los saqueadores para los Arpistas." },
+    { "name": "Frulam Mondath", "role": "Humanoide Mediano (humano), legal maligno. Líder del culto en el criadero de dragones." },
+    { "name": "Langdedrosa Cyanwrath", "role": "Humanoide Mediano (semidragón), legal maligno. Campeón del culto en Greenest." },
+    { "name": "Pharblex Spattergoo", "role": "Humanoide Mediano (bullywug), caótico maligno. Sacerdote bullywug del culto." },
+    { "name": "Hermano Caemon", "role": "Sacerdote humano de Amaunator, prisionero del culto." },
+    { "name": "Miresella", "role": "Joven de Puerta de Baldur capturada por el culto en Parnast." },
+    { "name": "Craggnor el Enano", "role": "Enano del culto y amigo de Varram el Blanco; Talis lo tiene prisionero." },
+    { "name": "Blagothkus", "role": "Gigante Enorme (gigante de las nubes), neutral maligno. Amo del Castillo Skyreach." },
+    { "name": "Maccath la Carmesí", "role": "Miembro de la Hermandad Arcana, prisionera en Oyaviggaton." },
+    { "name": "Neronvain", "role": "Humanoide Mediano (elfo), neutral maligno. Portavoz verde de los dragones." },
+    { "name": "Remallia Haventree", "role": "Elfa lunar, caótica buena; representante de los Arpistas." },
+    { "name": "Ontharr Frume", "role": "Paladín humano de Torm, legal bueno; representante de la Orden del Guantelete." },
+    { "name": "Delaan Winterhound", "role": "Semielfo montaraz, neutral bueno; representante del Enclave Esmeralda." },
+    { "name": "Lady Laeral Mano de Plata", "role": "Maga humana, caótica buena; señora de Aguasprofundas." },
+    { "name": "Lord Dagult Neverember", "role": "Guerrero humano, legal neutral; representante de los Lores de la Alianza." },
+    { "name": "Embajador Connerad Brawnanvil", "role": "Guerrero enano de escudo, legal bueno; representante de la Alianza de los Lores." },
+    { "name": "Mariscal Ulder Ravengard", "role": "Guerrero humano, legal neutral; representante de Puerta de Baldur." },
+    { "name": "Rey Melandrach", "role": "Elfo salvaje guerrero/druida, neutral; representante de los elfos." },
+    { "name": "Sir Isteval", "role": "Paladín humano, legal bueno; representante de los Lores de la Alianza." },
+    { "name": "Rian Nightshade", "role": "Tiefling bruja, legal maligna; representante de los Zhentarim." },
+    { "name": "Naergoth Bladelord", "role": "No muerto Mediano, neutral maligno. Dragón Elegido al servicio de Severin." },
+    { "name": "Azbara Jos", "role": "Humanoide Mediano (humano), legal maligno. Mago rojo de Thay." }
+  ],
+  "places": [
+    { "name": "Greenest", "secret": "Sin aviso, cinco humanos salen de entre dos edificios a tu izquierda. Un hombre cojeando y tres niños cruzan la calle entre las sombras." },
+    { "name": "Castillo Naerytar", "secret": "Hace más de un siglo, un mago semielfo construyó un castillo al borde del Brezal de los Muertos; el culto lo usa como paso hacia el norte." },
+    { "name": "Pabellón de Caza", "secret": "Refugio de cazadores en las Montañas Pico Gris; allí están Talis, Trepsin el Trol y los guardias del culto." },
+    { "name": "Castillo Skyreach", "secret": "Fortaleza voladora construida por gigantes de las nubes para llevar su guerra contra los dragones al cielo." },
+    { "name": "Castillo en las Nubes", "secret": "La fortaleza flotante del culto, atracada cerca de Parnast y custodiada por nieblas, magia y monstruos." },
+    { "name": "Aguasprofundas", "secret": "Al llegar la caravana tras dos meses de viaje, los mercaderes se reparten por los mercados, almacenes y establos de la ciudad." },
+    { "name": "Mar del Hielo Errante", "secret": "Mar gélido al norte de Icewind Dale; enormes icebergs flotan a la deriva y allí se oyó por última vez el Cuerno de Dragón." },
+    { "name": "Oyaviggaton", "secret": "Guarida de hielo de Arauthator: una isla flotante que se alza del mar, con una aldea y cuevas de hielo." },
+    { "name": "Tumba de Diderius", "secret": "Tumba y piscina mágica escondidas en un complejo de cámaras talladas en un acantilado." },
+    { "name": "Bosque de la Niebla", "secret": "Bosque inmenso cubierto de niebla espesa y lluvia, hogar élfico donde acecha Neronvain." },
+    { "name": "Torre de Xonthal", "secret": "Torre legendaria entre los magos por sus defensas mágicas, rodeada de un laberinto de setos." },
+    { "name": "Pozo de Dragones", "secret": "Caldera de un volcán extinto al norte de las Montañas del Ocaso; allí el culto quiere liberar a Tiamat." },
+    { "name": "Templo de Tiamat", "secret": "Templo que se alza en la caldera del Pozo de Dragones cuando los magos rojos completan el ritual." },
+    { "name": "Cuevas de Hielo", "secret": "Red de cuevas bajo la aldea de Oyaviggaton, habitada por Arauthator y sus sirvientes." }
+  ]
+}

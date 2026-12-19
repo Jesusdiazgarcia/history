@@ -102,6 +102,8 @@ const CATALOG = [
     file: 'Tyranny of Dragons (DD Adventure Book combines Hoard of the Dragon Queen + The Rise of Tiamat) (Dungeons  Dragons) (Wizards RPG Team) (z-library.sk, 1lib.sk, z-lib.sk).pdf',
     source: 'C:/Users/Atomikray/Downloads/dyd/Tyranny of Dragons (DD Adventure Book combines Hoard of the Dragon Queen + The Rise of Tiamat) (Dungeons  Dragons) (Wizards RPG Team) (z-library.sk, 1lib.sk, z-lib.sk).pdf',
     ocrText: 'tools/ocr/tirania-de-dragones.txt',
+    i18n: 'tools/i18n/tirania-de-dragones.json',
+    i18nSections: 'tools/i18n/tirania-de-dragones.sections.json',
     npcNames: [
       'Severin',
       'Talis',
@@ -753,6 +755,65 @@ function derivePlaces(sections, book) {
   return queue.slice(0, limit).map(({ name, secret }) => ({ name, secret }));
 }
 
+function applySectionTranslation(book, sections) {
+  if (!book.i18nSections) return;
+  const map = JSON.parse(fs.readFileSync(path.join(ROOT, book.i18nSections), 'utf8'));
+  let missing = 0;
+  const translate = (value) => {
+    if (!value?.trim()) return value;
+    if (value in map) return map[value];
+    missing += 1;
+    return value;
+  };
+  for (const section of sections) {
+    section.heading = translate(section.heading);
+    section.paragraphs = section.paragraphs.map(translate);
+  }
+  if (missing > 0) console.warn(`[traducción incompleta] ${book.i18nSections}: ${missing} textos sin traducir`);
+}
+
+function applyLocalization(book, guide, moduleData) {
+  if (!book.i18n) return;
+  const es = JSON.parse(fs.readFileSync(path.join(ROOT, book.i18n), 'utf8'));
+  if (moduleData) {
+    Object.assign(moduleData, {
+      hook: es.hook,
+      synopsis: es.synopsis,
+      openingScene: es.openingScene,
+      antagonist: es.antagonist,
+    });
+    moduleData.chapters = es.chapters.map((chapter, index) => ({
+      title: chapter.title,
+      text: chapter.text,
+      sessionPlan: {
+        hook: chapter.hook,
+        startingPlace: '',
+        obstacle: chapter.obstacle,
+        climax: chapter.climax,
+        nextLead: es.chapters[index + 1]?.title || '',
+      },
+    }));
+    moduleData.encounters = es.chapters.slice(0, 8).map((chapter) => chapter.title);
+    moduleData.quests = es.chapters.map((chapter) => ({ title: chapter.title, status: 'Activa' }));
+    moduleData.npcs = es.npcs.map((npc) => ({ ...npc, attitude: 'Neutral' }));
+    moduleData.places = es.places;
+  }
+  if (guide) {
+    guide.scenes = es.chapters.map((chapter, index) => {
+      const passages = readingChunks(trimTo(chapter.narration, 1400));
+      return {
+        id: `scene-${book.id}-${index}`,
+        title: chapter.title,
+        narration: passages[0] || '',
+        passages,
+        notes: (chapter.notes || []).map((note) => trimTo(note, 260)),
+        type: 'escena',
+      };
+    });
+    guide.opening = guide.scenes[0]?.narration || '';
+  }
+}
+
 function buildModule(book, chapters, sections) {
   const first = chapters[0];
   const npcs = deriveNpcs(sections, book).map((npc) => ({
@@ -822,6 +883,7 @@ async function processBook(book) {
   }
   const formatted = formatCampaignSections(text);
   const sections = formatted.sections;
+  applySectionTranslation(book, sections);
   if (!sections.some((section) => section.paragraphs.length > 0)) {
     console.warn(`[sin texto] ${book.name} (${pages} pág.) — escaneado o sin capa de texto`);
     return null;
@@ -844,6 +906,7 @@ async function processBook(book) {
     ...(guide ? { guide } : {}),
   };
   const moduleData = playable ? buildModule(book, chapters, sections) : null;
+  applyLocalization(book, guide, moduleData);
   const target = path.join(OUT_DIR, `${book.id}.json`);
   fs.writeFileSync(target, JSON.stringify(record));
   const seconds = ((Date.now() - started) / 1000).toFixed(1);

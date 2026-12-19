@@ -1,6 +1,15 @@
+import { isLairAction } from './combatRules';
+
 export function isEncounterEnemy(entry) {
-  return entry.kind === 'npc' && (!entry.side || entry.side === 'enemy') && !entry.companionOf && !entry.lair &&
-    !/^Acción de Guarida(?: \(\d+\))?$/i.test(entry.name || '');
+  return entry.kind === 'npc' && (!entry.side || entry.side === 'enemy') && !entry.companionOf && !isLairAction(entry);
+}
+
+export function bossTitle(entry, entries) {
+  if (!isEncounterEnemy(entry)) return '';
+  if (entry.profile?.legendary > 0) return 'Enemigo legendario';
+  if (entry.profile?.phase > 0) return 'Jefe de encuentro';
+  if (entries.some(e => e.lairOwner === entry.id)) return 'Señor de la guarida';
+  return entry.profile?.boss ? 'Jefe de encuentro' : '';
 }
 
 export function combatPhase(encounter) {

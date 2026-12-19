@@ -1633,469 +1633,469 @@
       "maxLevel": 15,
       "theme": "Campaña completa · Dragones y culto",
       "summary": "Hoard of the Dragon Queen y The Rise of Tiamat en un solo libro: el Culto del Dragón reúne las máscaras para liberar a Tiamat.",
-      "hook": "by the halfling Dharva Scatterheart, a rogue who fancied herself the queen of the Greenfields.",
-      "synopsis": "by the halfling Dharva Scatterheart, a rogue who fancied herself the queen of the Greenfields. Scatterheart passed away without ever achieving that level of eminence, but her town grew into a thriving community. Its success isn't surprising, since Greenest is the only town of any size astride the Uldoon Trail, the most direct road between the eastern cities of the Dragon Coast, Cormyr, and Sembia with the Coast Way running south to the great cities ofAmn, Tethyr, and far Calimshan. The trade caravans that pass through Greenest bring gold to the town's merchants and craftsfolk, and Governor Nighthill runs the town at the behest of the inhabitants.",
-      "openingScene": "by the halfling Dharva Scatterheart, a rogue who fancied herself the queen of the Greenfields. Scatterheart passed away without ever achieving that level of eminence, but her town grew into a thriving community. Its success isn't surprising, since Greenest is the only town of any size astride the Uldoon Trail, the most direct road between the eastern cities of the Dragon Coast, Cormyr, and Sembia with the Coast Way…",
-      "antagonist": "",
+      "hook": "Un pueblo tranquilo llamado Greenest sufre el ataque de un dragón azul y de los cultistas del Dragón; el gobernador Nighthill pide ayuda a los héroes.",
+      "synopsis": "El Culto del Dragón, liderado por Severin, busca reunir las cinco máscaras de dragón para traer a Tiamat de vuelta al mundo. La campaña une Hoard of the Dragon Queen y The Rise of Tiamat: los héroes persiguen a los saqueadores desde Greenest hasta el campamento, el criadero de dragones, el Castillo Naerytar, el Pabellón de Caza y el Castillo Skyreach. Después reúnen aliados en el Consejo de Aguasprofundas, viajan al Mar del Hielo Errante, al Bosque de la Niebla, a la Torre de Xonthal y a Thay, y dan la batalla final en el Pozo de Dragones.",
+      "openingScene": "Sin aviso, cinco humanos salen de entre dos edificios a tu izquierda. Un hombre cojeando y tres niños cruzan la calle entre las sombras mientras un dragón azul y sus aliados del Culto del Dragón atacan Greenest.",
+      "antagonist": "Severin y el Culto del Dragón",
       "encounters": [
-        "CHAPTER 1: GREENEST IN FLAMES",
-        "CHAPTER 2: RAIDERS' CAMP",
-        "CHAPTER 3: DRAGON HATCHERY",
-        "CHAPTER 4: ON THE ROAD",
-        "CHAPTER 5: CONSTRUCTION AHEAD",
-        "CHAPTER 6: CASTLE NAERYTAR",
-        "CHAPTER 7: HUNTING LODGE",
-        "CHAPTER 8: CASTLE IN THE CLOUDS"
+        "Capítulo 1: Greenest en llamas",
+        "Capítulo 2: El campamento de los saqueadores",
+        "Capítulo 3: El criadero de dragones",
+        "Capítulo 4: En el camino",
+        "Capítulo 5: Obras en la carretera",
+        "Capítulo 6: El castillo Naerytar",
+        "Capítulo 7: El pabellón de caza",
+        "Capítulo 8: El castillo en las nubes"
       ],
       "rewards": "",
       "dmTips": "",
       "chapters": [
         {
-          "title": "CHAPTER 1: GREENEST IN FLAMES",
-          "text": "by the halfling Dharva Scatterheart, a rogue who fancied herself the queen of the Greenfields. Scatterheart passed away without ever achieving that level of eminence, but her town grew into a thriving community. Its success isn't surprising, since Greenest is the only town of any size astride the Uldoon Trail, the most direct road between the eastern cities of the Dragon Coast, Cormyr, and Sembia with the Coast Way running south to the great cities ofAmn, Tethyr, and far Calimshan.",
+          "title": "Capítulo 1: Greenest en llamas",
+          "text": "Un dragón azul y un ejército de cultistas y kobolds atacan Greenest al anochecer. Los héroes cruzan la aldea en llamas y llegan a la fortaleza, donde el gobernador Nighthill organiza la defensa y pide ayuda.",
           "sessionPlan": {
-            "hook": "by the halfling Dharva Scatterheart, a rogue who fancied herself the queen of the Greenfields.",
+            "hook": "Un pueblo tranquilo es atacado por un dragón azul y fuerzas del Culto del Dragón.",
             "startingPlace": "",
-            "obstacle": "To tie the characters' backstories to the Tyranny of Draéons campaign more closely, see appendix A.",
-            "climax": "automatically kills one villager each round unless characters attack the kobolds, cut them off from their victims, or interfere some Other way.",
-            "nextLead": "CHAPTER 2: RAIDERS' CAMP"
+            "obstacle": "Las calles están llenas de saqueadores, kobolds y lagartos gigantes; la fortaleza está sitiada.",
+            "climax": "El culto se retira con el botín tras poner a prueba a los defensores y a los héroes.",
+            "nextLead": "Capítulo 2: El campamento de los saqueadores"
           }
         },
         {
-          "title": "CHAPTER 2: RAIDERS' CAMP",
-          "text": "and other leaders want to know who was behind the attack on Greenest, and why the town was a target. The raiders retreated toward the southeast, and their trail is easy to spot. A small, stealthy group could follow the trail to the raiders' camp and gather information. Governor Nighthill approaches the characters with a proposal: If they locate the raiders' camp and find out certain information, he offers to pay them 250 gp apiece.",
+          "title": "Capítulo 2: El campamento de los saqueadores",
+          "text": "Los héroes siguen el rastro de los saqueadores por la llanura hasta un campamento oculto. Allí descubren a Leosin Erlanthar, un monje prisionero que investiga al culto, y pueden espiar el campamento o rescatar prisioneros.",
           "sessionPlan": {
-            "hook": "and other leaders want to know who was behind the attack on Greenest, and why the town was a target.",
+            "hook": "Nighthill pide averiguar quién está detrás del ataque y hacia dónde se retiran los saqueadores.",
             "startingPlace": "",
-            "obstacle": "\"Leosin has been investigating these raiders for months.",
-            "climax": "For getting into and out of the cultists' camp without causing an alarm or being caught: 100 XP per character.",
-            "nextLead": "CHAPTER 3: DRAGON HATCHERY"
+            "obstacle": "El campamento está vigilado por cultistas, kobolds y mercenarios.",
+            "climax": "Los héroes liberan a Leosin o consiguen información sobre los planes del culto.",
+            "nextLead": "Capítulo 3: El criadero de dragones"
           }
         },
         {
-          "title": "CHAPTER 3: DRAGON HATCHERY",
-          "text": "needs several days to recover. When he's healthy again, he intends to travel north to Elturel to convey what he's learned to Ontharr Frume, a paladin of Torm who shares his concern over the Cult of the Dragon's recent surge in activity. He has a favor to ask of the characters. \"After all you've done already for me personally and for the people of Greenest, I hate to ask anything more from you. But the need is great, and I dare to hope that you can aid me one time more. I need you to return to the cultists' camp.",
+          "title": "Capítulo 3: El criadero de dragones",
+          "text": "Leosin pide a los héroes que vuelvan al campamento abandonado. Bajo las cuevas encuentran un criadero del culto con huevos de dragón, dragones de barro y las cámaras de Frulam Mondath.",
           "sessionPlan": {
-            "hook": "needs several days to recover.",
+            "hook": "Leosin se recupera y pide a los héroes una última misión en el campamento del culto.",
             "startingPlace": "",
-            "obstacle": "If the characters were working as caravan guards, Leosin offers to match whatever their previous employer was paying them plus 20 percent.",
-            "climax": "This area is warm and humid.",
-            "nextLead": "CHAPTER 4: ON THE ROAD"
+            "obstacle": "La mazmorra de cuevas está llena de trampas, kobolds, murciélagos y guardias.",
+            "climax": "Los héroes destruyen los huevos o descubren la ruta del tesoro hacia el norte.",
+            "nextLead": "Capítulo 4: En el camino"
           }
         },
         {
-          "title": "CHAPTER 4: ON THE ROAD",
-          "text": "is headed north on the Trade Way, hidden in unmarked freight wagons that are part of the regular merchant traffic of that well-traveled road. The heroes must find out where all that loot is going, which means taking a long, danger-filled trip northward. The characters should travel from the abandoned cult camp southeast of Greenest to the City of Elturel on the River Chionthar.",
+          "title": "Capítulo 4: En el camino",
+          "text": "El tesoro robado viaja hacia el norte en carros vigilados por el culto. Los héroes se unen a la caravana en Elturel o en Puerta de Baldur y cruzan cientos de kilómetros hacia Aguasprofundas.",
           "sessionPlan": {
-            "hook": "is headed north on the Trade Way, hidden in unmarked freight wagons that are part of the regular merchant traffic of that well-traveled road.",
+            "hook": "El botín del culto sube por la Ruta Comercial escondido en carros sin marcas.",
             "startingPlace": "",
-            "obstacle": "Elturel, a large, orderly City overlooking the River Chionthar, is filled with merchants, river traders, and farmers' markets.",
-            "climax": "The stretch of road from Baldur's Gate to Waterdeep is a journey of 750 miles.",
-            "nextLead": "CHAPTER 5: CONSTRUCTION AHEAD"
+            "obstacle": "El viaje dura semanas y está lleno de peligros, espías y encuentros en el camino.",
+            "climax": "Los héroes llegan a Aguasprofundas y siguen el rastro de la caravana hacia el norte.",
+            "nextLead": "Capítulo 5: Obras en la carretera"
           }
         },
         {
-          "title": "CHAPTER 5: CONSTRUCTION AHEAD",
-          "text": "possible, following the Trade Way past Waterdeep to where the great road was swallowed up by the ever-expanding Mere of Dead Men. A fortified roadhouse that once served merchants and teamsters now feeds laborers and safeguards road-building supplies, and it also aids the Cult of the Dragon in smuggling its treasure. When the caravan rolls into Waterdeep after two months on the road, most of the merchants disperse to the city's markets, warehouses, and stables.",
+          "title": "Capítulo 5: Obras en la carretera",
+          "text": "La caravana pasa Aguasprofundas y llega al Brezal de los Muertos, donde el culto usa una posada fortificada para enviar el tesoro a través del pantano. Los héroes se infiltran entre los trabajadores de la carretera.",
           "sessionPlan": {
-            "hook": "possible, following the Trade Way past Waterdeep to where the great road was swallowed up by the ever-expanding Mere of Dead Men.",
+            "hook": "La ruta sigue más allá de Aguasprofundas, hacia el Brezal de los Muertos.",
             "startingPlace": "",
-            "obstacle": "When the caravan rolls into Waterdeep after two months on the road, most of the merchants disperse to the city's markets, warehouses, and stables.",
-            "climax": "A friend of the cultist murdered byJamna has nurtured a grudge against a character since that incident.",
-            "nextLead": "CHAPTER 6: CASTLE NAERYTAR"
+            "obstacle": "El campamento de trabajo está vigilado y el tesoro viaja por un pasadizo oculto.",
+            "climax": "Los héroes descubren el portal que lleva al Castillo Naerytar.",
+            "nextLead": "Capítulo 6: El castillo Naerytar"
           }
         },
         {
-          "title": "CHAPTER 6: CASTLE NAERYTAR",
-          "text": "in a spot nearby that's screened by trees and brush from the camp. As characters approach through the tunnel, any of them with a passive Wisdom (Perception) score of 10 or higher hears bestial voices ahead, growling and murmuring indistinctly in Draconic. From there, a trail leads into the Mere of Dead Men, where a mix of swamp denizens and cultists of the dragon vie for power at the ruins of Castle Naerytar.",
+          "title": "Capítulo 6: El castillo Naerytar",
+          "text": "Los héroes cruzan el pantano hasta las ruinas del Castillo Naerytar, donde el culto, los bullywugs y los lagartos de la tribu Muerte Escamosa luchan por el control. Un círculo de teletransporte lleva hacia las montañas.",
           "sessionPlan": {
-            "hook": "in a spot nearby that's screened by trees and brush from the camp.",
+            "hook": "El Castillo Naerytar se alza a quince millas del campamento de trabajo.",
             "startingPlace": "",
-            "obstacle": "Castle Naerytar sits fifteen miles from the work camp— fifteen cold, muddy, difficult miles.",
-            "climax": "Characters should not encounter either of these dragons face to face in this adventure (they are likely to meet in The Rise of Tiamat).",
-            "nextLead": "CHAPTER 7: HUNTING LODGE"
+            "obstacle": "El castillo está dividido entre cultistas, bullywugs, lagartos y un dragón negro.",
+            "climax": "Los héroes activan el círculo de teletransporte y salen del Brezal de los Muertos.",
+            "nextLead": "Capítulo 7: El pabellón de caza"
           }
         },
         {
-          "title": "CHAPTER 7: HUNTING LODGE",
-          "text": "Rezmir orAzbaraJos with the aid of the teleportation circle in Castle Naerytar's dungeon are deposited high in the Greypeak Mountains. The change in climate is very stark; the portal and a nearby lodge are buffeted by chill winds, and the surrounding countryside is heavily forested. The portal is one of several that predate the Cult of the Dragon, and it helps the cult leaders gather over large distances. Next to the portal is a hunting lodge used by a succession of local lords over the years.",
+          "title": "Capítulo 7: El pabellón de caza",
+          "text": "El portal lleva a los héroes a las montañas, junto a un pabellón de caza controlado por Talis la Blanca. Allí conocen a Rezmir, a Trepsin el Trol y a otros cultistas, y descubren cómo llegar al Castillo Skyreach.",
           "sessionPlan": {
-            "hook": "Rezmir orAzbaraJos with the aid of the teleportation circle in Castle Naerytar's dungeon are deposited high in the Greypeak Mountains.",
+            "hook": "Rezmir y Azbara Jos llegan por el portal a las Montañas Pico Gris.",
             "startingPlace": "",
-            "obstacle": "Parnast and aboard Skyreach Castle (see chapter 8)— but negotiations are fairly hazardous and might easily result in combat rather than a deal.",
-            "climax": "Talis keeps a locked chest in this room and she carries the only key.",
-            "nextLead": "CHAPTER 8: CASTLE IN THE CLOUDS"
+            "obstacle": "Talis, Trepsin y los guardias del pabellón reciben a los héroes con hostilidad.",
+            "climax": "Los héroes descubren el destino del tesoro: el Castillo Skyreach, cerca de Parnast.",
+            "nextLead": "Capítulo 8: El castillo en las nubes"
           }
         },
         {
-          "title": "CHAPTER 8: CASTLE IN THE CLOUDS",
-          "text": "in Skyreach Castle, a flying fortress built by cloud giants. T his castle is docked near the village of Parnast and guarded by mists, magic, and monsters. The fortress contains much of the treasure and valuables that the cult has looted from the surrounding region—treasure that Will be added to an even more monstrous hoard at the Well of Dragons, where the cult plans to summon forth Tiamat.",
+          "title": "Capítulo 8: El castillo en las nubes",
+          "text": "Los héroes llegan a Parnast y abordan el Castillo Skyreach, una fortaleza voladora gobernada por el gigante de las nubes Blagothkus. Dentro viajan el culto, dragones menores y el tesoro robado.",
           "sessionPlan": {
-            "hook": "in Skyreach Castle, a flying fortress built by cloud giants.",
+            "hook": "El Castillo Skyreach es una fortaleza voladora construida por gigantes de las nubes.",
             "startingPlace": "",
-            "obstacle": "l.",
-            "climax": "The stone giants collect small-but-perfect gemstones, primarily amethysts but also diamonds, opals, rubies, and topaz.",
-            "nextLead": "CHAPTER 9: COUNCIL OF WATERDEEP"
+            "obstacle": "El castillo está en el aire y lo custodian gigantes, gárgolas, cultistas y el dragón Rezmir.",
+            "climax": "Los héroes toman el control del castillo o escapan con el tesoro y la máscara negra.",
+            "nextLead": "Capítulo 9: El Consejo de Aguasprofundas"
           }
         },
         {
-          "title": "CHAPTER 9: COUNCIL OF WATERDEEP",
-          "text": "after the conclusion of Hoard of the Draéon Queen, and assumes that the characters have returned to Waterdeep in the aftermath of that adventure. W hile in the city, the adventurers are summoned to the first meeting of the Council of Waterdeep. While at that gathering, they hear the sounding of the ancient Draakhorn that heralds the next stage of the Cult of the Dragon's plots.",
+          "title": "Capítulo 9: El Consejo de Aguasprofundas",
+          "text": "Tras los eventos del Castillo Skyreach, los héroes regresan a Aguasprofundas y son llamados al Consejo de Aguasprofundas. Allí se reúnen las facciones de la Costa de la Espada y suena el Cuerno de Dragón, señal de que el culto prepara su siguiente paso.",
           "sessionPlan": {
-            "hook": "after the conclusion of Hoard of the Draéon Queen, and assumes that the characters have returned to Waterdeep in the aftermath of that adventure.",
+            "hook": "Los héroes vuelven a Aguasprofundas tras la caída del Castillo Skyreach.",
             "startingPlace": "",
-            "obstacle": "The Rise of Tiamat begins i n Waterdeep.",
-            "climax": "Every faction Will donate troops and resources to the struggle against the Cult of the Dragon.",
-            "nextLead": "CHAPTER 10: THE SEA OF MOVING ICE"
+            "obstacle": "Las facciones desconfían entre sí y el Cuerno de Dragón llama a los dragones de la región.",
+            "climax": "El consejo decide investigar el Cuerno de Dragón y enviar misiones contra el culto.",
+            "nextLead": "Capítulo 10: El mar del Hielo Errante"
           }
         },
         {
-          "title": "CHAPTER 10: THE SEA OF MOVING ICE",
-          "text": "of Waterdeep. When they are ready to seek more inforthe World and above even Icewind Dale, mation on the ancient relic, Dala provides it. lies the Sea of Moving Ice. Gigantic icebergs wander listlessly through this glass- \"The Sea of Moving Ice was the last known location of like sea, or are sent smashing and grinding the Draakhorn.",
+          "title": "Capítulo 10: El mar del Hielo Errante",
+          "text": "Los héroes viajan al norte, al Mar del Hielo Errante, y buscan al dragón blanco Arauthator y a la maga Maccath la Carmesí en la isla de hielo de Oyaviggaton.",
           "sessionPlan": {
-            "hook": "of Waterdeep.",
+            "hook": "El Cuerno de Dragón suena una y otra vez desde el norte.",
             "startingPlace": "",
-            "obstacle": "Each time the Draakhorn sounds out, its unearthly call echoes across the Sword Coast.",
-            "climax": "Arauthator has attracted a number Ofice toads to Oyaviggaton, where they help to maintain the iceberg and the dragon's many treasures and trophies.",
-            "nextLead": "CHAPTERS 11 AND 12: DEATH TO THE WYRMSPEAKERS"
+            "obstacle": "El mar está lleno de icebergs, trolls de hielo y la aldea de Oyaviggaton controlada por Arauthator.",
+            "climax": "Los héroes rescatan a Maccath y descubren que el Cuerno está en poder del culto.",
+            "nextLead": "Capítulos 11 y 12: Muerte a los portavoces de dragones"
           }
         },
         {
-          "title": "CHAPTERS 11 AND 12: DEATH TO THE WYRMSPEAKERS",
-          "text": "dragon masks, the characters likely recognized the importance of the masks to the Cult of the Dragon. Over the course of the adventure, the heroes have two chances to come face to face with the wyrmspeakers of Severin's inner circle, perhaps claiming their dragon masks and hindering Severin's plans. This section comprises two distinct but interrelated chapters. In the first chapter, the characters track Varram, keeper of the White Draéon Mask, to an ancient crypt overrun by yuan-ti in the Serpent Hills.",
+          "title": "Capítulos 11 y 12: Muerte a los portavoces de dragones",
+          "text": "Los héroes persiguen a dos portavoces de dragones: Varram el Blanco, en una cripta tomada por yuan-ti en las Colinas Serpientes, y Neronvain, el portavoz verde, en su fortaleza del Bosque de la Niebla.",
           "sessionPlan": {
-            "hook": "dragon masks, the characters likely recognized the importance of the masks to the Cult of the Dragon.",
+            "hook": "Los héroes tienen dos oportunidades de enfrentarse a los portavoces del círculo de Severin.",
             "startingPlace": "",
-            "obstacle": "the white wyrmspeaker Varram is forced to leave the security of his stronghold after losing possession of the White Dragon Mask, while the green wyrmspeaker Neronvain engages in raids against the elves of the Misty Fore…",
-            "climax": "Two long tables of Plain stone stand at the south end of this dining hall, while a long marble table stands to the north.",
-            "nextLead": "CHAPTER 13: THE CULT STRIKES BACK"
+            "obstacle": "Varram se esconde entre yuan-ti y Neronvain ataca a los elfos del Bosque de la Niebla con su dragón Chuth.",
+            "climax": "Los héroes recuperan las máscaras blanca y verde y debilitan al culto.",
+            "nextLead": "Capítulo 13: El culto contraataca"
           }
         },
         {
-          "title": "CHAPTER 13: THE CULT STRIKES BACK",
-          "text": "heroes undertake various activities to thwart the plots of the Cult of the Dragon. The cult's awareness of the characters' opposition to their goals Will have started even earlier if the characters played Hoard of the Draéon Queen. Either way, it doesn't take long for the cult to target the characters as a threat that must be eliminated. Like \"Chapter 9: Council of Waterdeep,\" this chapter is played out as separate encounters.",
+          "title": "Capítulo 13: El culto contraataca",
+          "text": "El culto considera a los héroes una amenaza y lanza tres ataques sucesivos contra ellos. Cada ataque es más fuerte que el anterior y pone a prueba su capacidad de supervivencia.",
           "sessionPlan": {
-            "hook": "heroes undertake various activities to thwart the plots of the Cult of the Dragon.",
+            "hook": "El culto decide eliminar a los héroes antes de que arruinen sus planes.",
             "startingPlace": "",
-            "obstacle": "don't be afraid to kill party members in this adventure.",
-            "climax": "Depending on how the adventure unfolds, feel free to alter the forces and tactics in the second and third attacks as you see fit.",
-            "nextLead": "CHAPTER 14: METALLIC DRAGONS, ARISE"
+            "obstacle": "Los ataques del culto pueden ocurrir en cualquier lugar y no respetan a los inocentes.",
+            "climax": "Los héroes rechazan el tercer ataque y el culto deja de subestimarlos.",
+            "nextLead": "Capítulo 14: Dragones metálicos, alzaos"
           }
         },
         {
-          "title": "CHAPTER 14: METALLIC DRAGONS, ARISE",
-          "text": "the Draakhorn, its tremors were felt across the North. In response, many metallic dragons began to investigate what the sounding meant, and to gather what information they could on the cult from nearby humanoid cultures. One of those dragons, an ancient gold wyrm named Protanther, invoked an ancient draconic rite of council, summoning ambassadors from among the metallic dragons. Meeting in the Nether Mountains, the council Will determine what metallic dragons should do in the face of the looming threat of Tiamat.",
+          "title": "Capítulo 14: Dragones metálicos, alzaos",
+          "text": "El Cuerno de Dragón sacude el Norte y los dragones metálicos convocan un concilio en las Montañas Nether. Los héroes deben ganarse su alianza frente a la amenaza de Tiamat.",
           "sessionPlan": {
-            "hook": "the Draakhorn, its tremors were felt across the North.",
+            "hook": "Los temblores del Cuerno de Dragón se sienten en todo el Norte.",
             "startingPlace": "",
-            "obstacle": "To broker such an alliance, the characters might need to promise concessions on behalf of different factions— whether they have those factions' permission to Offer concessions or not If they are successful, the adventur…",
-            "climax": "When the characters have reached a satisfactory agreement with the dragons, Otaaryliakkarnos offers to return to Waterdeep to let the council know an agreement has been reached.",
-            "nextLead": "CHAPTER 15: XONTHAL'S TOWER"
+            "obstacle": "Los dragones metálicos desconfían de los humanos y de sus promesas.",
+            "climax": "El concilio acepta luchar contra el culto si los héroes logran un acuerdo.",
+            "nextLead": "Capítulo 15: La torre de Xonthal"
           }
         },
         {
-          "title": "CHAPTER 15: XONTHAL'S TOWER",
-          "text": "the Dragon is strong, there remain traditionalist elements within the cult that long for the Old ways of reverence for the dracoliches. Many such elements center around scholars and academics, for whom the cult's new focus has made their knowledge and research irrelevant. Others think that Severin is being taken in by devils and that Tiamat Will play him for a fool—a notion fairly close to the truth.",
+          "title": "Capítulo 15: La torre de Xonthal",
+          "text": "Severin ha reunido poder, pero dentro del culto quedan tradicionalistas que añoran la veneración de los dracoliches. Los héroes viajan a la Torre de Xonthal, donde Iskander, segundo al mando, quiere traicionar al culto y entregarles una máscara de dragón falsa.",
           "sessionPlan": {
-            "hook": "the Dragon is strong, there remain traditionalist elements within the cult that long for the Old ways of reverence for the dracoliches.",
+            "hook": "Dentro del culto crece la división entre los seguidores de Severin y los tradicionalistas.",
             "startingPlace": "",
-            "obstacle": "ars Will discover the deception eventually, but he hopes that the false mask Will keep the traditionalists occupied while he completes his plans.",
-            "climax": "• The stone wallsareAC 5, 6 inches thick, and have 15 hit points per inch of thickness (90 hp total).",
-            "nextLead": "CHAPTER 16: MISSION TO THAY"
+            "obstacle": "La Torre de Xonthal está protegida por un laberinto de setos mágico y por cultistas desconfiados.",
+            "climax": "Los héroes consiguen la máscara azul falsa y descubren la traición de Severin.",
+            "nextLead": "Capítulo 16: Misión a Thay"
           }
         },
         {
-          "title": "CHAPTER 16: MISSION TO THAY",
-          "text": "enlisted the aid of a group of T hayan exiles in his scheme to return Tiamat to the world. He needs the Red Wizards' expertise in the rituals that Will open the portal between Tiamat's home on Avernus and the Well of Dragons. Without the Red Wizards, Severin's plan can't succeed. The Red Wizards enlisted by Severin are among the many exiled Thayans who have fled the rule of Szass Tam, the lich lord of Thay, and his council of undead zulkirs.",
+          "title": "Capítulo 16: Misión a Thay",
+          "text": "Severin reclutó a un grupo de exiliados thayanos para abrir el portal entre Avernus y el Pozo de Dragones. Los héroes viajan a Thay, la tierra de Szass Tam, para convencer a los magos rojos de que retiren su apoyo al culto.",
           "sessionPlan": {
-            "hook": "enlisted the aid of a group of T hayan exiles in his scheme to return Tiamat to the world.",
+            "hook": "Severin depende de los Magos Rojos para completar el ritual que liberará a Tiamat.",
             "startingPlace": "",
-            "obstacle": "At the start of this chapter, the characters are summoned to a secret meeting by someone they trust on the Council of Waterdeep.",
-            "climax": "I f the mission to Thay was a success, it benefits the factions during chapter 17.",
-            "nextLead": "CHAPTER 17: TIAMAT'S RETURN"
+            "obstacle": "Thay es una meseta árida gobernada por muertos vivientes y por el señor lich Szass Tam.",
+            "climax": "Los héroes logran que los Magos Rojos abandonen a Severin o fracasan en el intento.",
+            "nextLead": "Capítulo 17: El regreso de Tiamat"
           }
         },
         {
-          "title": "CHAPTER 17: TIAMAT'S RETURN",
-          "text": "conclusion at the Well of Dragons, where dragons, giants, spellcasters, and armies Clash spectacularly around the risen Temple of Tiamat. As they do, the adventurers take on the crucial assignment of infiltrating the temple and making a final stand against the servants of the Dragon Queen and their dark goddess. The climactic finale of The Rise of Tiamat should be played only after all the other episodes of the adventure are complete and the characters have reached 14th or 15th level.",
+          "title": "Capítulo 17: El regreso de Tiamat",
+          "text": "En el Pozo de Dragones, ejércitos, gigantes, dragones y lanzadores de conjuros chocan alrededor del Templo de Tiamat. Los héroes deben entrar en el templo y enfrentarse a los sirvientes de la Reina de los Dragones antes de que su diosa regrese.",
           "sessionPlan": {
-            "hook": "conclusion at the Well of Dragons, where dragons, giants, spellcasters, and armies Clash spectacularly around the risen Temple of Tiamat.",
+            "hook": "La batalla final se libra alrededor del Templo de Tiamat, en el Pozo de Dragones.",
             "startingPlace": "",
-            "obstacle": "The battle between the factions of the Sword Coast and the Cult of the Dragon plays out as a huge Clash between",
-            "climax": "Least apse White chapel Green chapel Black chapel Red chapel Great apse Blue spire White spire Green spire Black spire Red spire",
+            "obstacle": "El templo está lleno de cultistas, dragones y peligros; el ritual avanza.",
+            "climax": "Los héroes impiden el regreso de Tiamat al mundo.",
             "nextLead": ""
           }
         }
       ],
       "quests": [
         {
-          "title": "CHAPTER 1: GREENEST IN FLAMES",
+          "title": "Capítulo 1: Greenest en llamas",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 2: RAIDERS' CAMP",
+          "title": "Capítulo 2: El campamento de los saqueadores",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 3: DRAGON HATCHERY",
+          "title": "Capítulo 3: El criadero de dragones",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 4: ON THE ROAD",
+          "title": "Capítulo 4: En el camino",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 5: CONSTRUCTION AHEAD",
+          "title": "Capítulo 5: Obras en la carretera",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 6: CASTLE NAERYTAR",
+          "title": "Capítulo 6: El castillo Naerytar",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 7: HUNTING LODGE",
+          "title": "Capítulo 7: El pabellón de caza",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 8: CASTLE IN THE CLOUDS",
+          "title": "Capítulo 8: El castillo en las nubes",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 9: COUNCIL OF WATERDEEP",
+          "title": "Capítulo 9: El Consejo de Aguasprofundas",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 10: THE SEA OF MOVING ICE",
+          "title": "Capítulo 10: El mar del Hielo Errante",
           "status": "Activa"
         },
         {
-          "title": "CHAPTERS 11 AND 12: DEATH TO THE WYRMSPEAKERS",
+          "title": "Capítulos 11 y 12: Muerte a los portavoces de dragones",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 13: THE CULT STRIKES BACK",
+          "title": "Capítulo 13: El culto contraataca",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 14: METALLIC DRAGONS, ARISE",
+          "title": "Capítulo 14: Dragones metálicos, alzaos",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 15: XONTHAL'S TOWER",
+          "title": "Capítulo 15: La torre de Xonthal",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 16: MISSION TO THAY",
+          "title": "Capítulo 16: Misión a Thay",
           "status": "Activa"
         },
         {
-          "title": "CHAPTER 17: TIAMAT'S RETURN",
+          "title": "Capítulo 17: El regreso de Tiamat",
           "status": "Activa"
         }
       ],
       "npcs": [
         {
           "name": "Severin",
-          "role": "Medium humanoid (human), neutral evil",
+          "role": "Humanoide Mediano (humano), neutral maligno. Portavoz de los dragones y líder del Culto del Dragón.",
           "attitude": "Neutral"
         },
         {
           "name": "Talis",
-          "role": "Medium humanoid (half-elf), lawful evil",
+          "role": "Humanoide Mediano (semielfo), legal maligno. Guardiana del Pabellón de Caza.",
           "attitude": "Neutral"
         },
         {
           "name": "Rezmir",
-          "role": "Medium humanoid (half-black dragon), neutral evil",
+          "role": "Humanoide Mediano (semidragón negro), neutral maligno. Portavoz de los dragones y dueña de la máscara negra.",
           "attitude": "Neutral"
         },
         {
           "name": "Rath Modar",
-          "role": "Medium humanoid (human), lawful evil",
+          "role": "Humanoide Mediano (humano), legal maligno. Mago rojo de Thay aliado de Severin.",
           "attitude": "Neutral"
         },
         {
-          "name": "Trepsin the Troll",
-          "role": "This four-armed troll is a demon-worshiper and a fanatical hunter of big game: nothing pleases him so much as bringing blood and bones back…",
+          "name": "Trepsin el Trol",
+          "role": "Trol de cuatro brazos, adorador de demonios y cazador fanático de piezas mayores.",
           "attitude": "Neutral"
         },
         {
-          "name": "Governor Nighthill",
-          "role": "The man who runs Greenest is Tarbaw Nighthill, a human male of sixty years.",
+          "name": "Gobernador Nighthill",
+          "role": "Gobierna Greenest; es Tarbaw Nighthill, un humano de sesenta años.",
           "attitude": "Neutral"
         },
         {
-          "name": "Castellan Escobert the Red",
-          "role": "Escobert is a shield dwarfwith knotted, tangled, bright red hair.",
+          "name": "Castellano Escobert el Rojo",
+          "role": "Enano de escudo de pelo rojo encrespado; maestro de la fortaleza de Greenest.",
           "attitude": "Neutral"
         },
         {
           "name": "Leosin Erlanthar",
-          "role": "The monk is tied to a stake at the back of the camp (area 3).",
+          "role": "Monje semielfo capturado por el culto; investiga a los saqueadores para los Arpistas.",
           "attitude": "Neutral"
         },
         {
           "name": "Frulam Mondath",
-          "role": "Medium humanoid (human), lawful evil",
+          "role": "Humanoide Mediano (humano), legal maligno. Líder del culto en el criadero de dragones.",
           "attitude": "Neutral"
         },
         {
           "name": "Langdedrosa Cyanwrath",
-          "role": "Medium humanoid (half-dragon), lawful evil",
+          "role": "Humanoide Mediano (semidragón), legal maligno. Campeón del culto en Greenest.",
           "attitude": "Neutral"
         },
         {
           "name": "Pharblex Spattergoo",
-          "role": "Medium humanoid (bullywug), chaotic evil",
+          "role": "Humanoide Mediano (bullywug), caótico maligno. Sacerdote bullywug del culto.",
           "attitude": "Neutral"
         },
         {
-          "name": "Brother Caemon",
-          "role": "T his human priest of Amaunator has not been abused, which makes him nervous.",
+          "name": "Hermano Caemon",
+          "role": "Sacerdote humano de Amaunator, prisionero del culto.",
           "attitude": "Neutral"
         },
         {
           "name": "Miresella",
-          "role": "This young woman from Baldur's Gate came to Parnast with a caravan, stumbled upon the cult's doings here, and was captured.",
+          "role": "Joven de Puerta de Baldur capturada por el culto en Parnast.",
           "attitude": "Neutral"
         },
         {
-          "name": "Craggnor the Dwarf",
-          "role": "Craggnor is a member of the cult and a friend of the dwarf Varram the White, the cultist whom Talis hates above all others.",
+          "name": "Craggnor el Enano",
+          "role": "Enano del culto y amigo de Varram el Blanco; Talis lo tiene prisionero.",
           "attitude": "Neutral"
         },
         {
           "name": "Blagothkus",
-          "role": "Huge giant (Cloud giant), neutral evil",
+          "role": "Gigante Enorme (gigante de las nubes), neutral maligno. Amo del Castillo Skyreach.",
           "attitude": "Neutral"
         },
         {
-          "name": "Maccath the Crimson",
-          "role": "The Arcane Brotherhood is a league ofmages based in the City of Luskan at the fabled Hosttower of the Arcane.",
+          "name": "Maccath la Carmesí",
+          "role": "Miembro de la Hermandad Arcana, prisionera en Oyaviggaton.",
           "attitude": "Neutral"
         },
         {
           "name": "Neronvain",
-          "role": "Medium humanoid (elf), neutral evil",
+          "role": "Humanoide Mediano (elfo), neutral maligno. Portavoz verde de los dragones.",
           "attitude": "Neutral"
         },
         {
           "name": "Remallia Haventree",
-          "role": "Chaotic éood female moon elffiéhter",
+          "role": "Elfa lunar, caótica buena; representante de los Arpistas.",
           "attitude": "Neutral"
         },
         {
           "name": "Ontharr Frume",
-          "role": "Lawfu/ éood male human paladin Ideals: Responsibility, greater good (\"The strong must defend the weak, whatever the cost.\") Personality Tra…",
+          "role": "Paladín humano de Torm, legal bueno; representante de la Orden del Guantelete.",
           "attitude": "Neutral"
         },
         {
           "name": "Delaan Winterhound",
-          "role": "Neutral éood male half-elfranéer",
+          "role": "Semielfo montaraz, neutral bueno; representante del Enclave Esmeralda.",
           "attitude": "Neutral"
         },
         {
-          "name": "Lady Laeral Silverhand",
-          "role": "Chaotic éood female human wizard",
+          "name": "Lady Laeral Mano de Plata",
+          "role": "Maga humana, caótica buena; señora de Aguasprofundas.",
           "attitude": "Neutral"
         },
         {
           "name": "Lord Dagult Neverember",
-          "role": "Lawful neutral male human fiéhter",
+          "role": "Guerrero humano, legal neutral; representante de los Lores de la Alianza.",
           "attitude": "Neutral"
         },
         {
-          "name": "Ambassador Connerad Brawnanvil",
-          "role": "Lawful éood male shield dwarffiéhter",
+          "name": "Embajador Connerad Brawnanvil",
+          "role": "Guerrero enano de escudo, legal bueno; representante de la Alianza de los Lores.",
           "attitude": "Neutral"
         },
         {
-          "name": "Marshal Ulder Ravengard",
-          "role": "Lawful neutral male human fiéhter",
+          "name": "Mariscal Ulder Ravengard",
+          "role": "Guerrero humano, legal neutral; representante de Puerta de Baldur.",
           "attitude": "Neutral"
         },
         {
-          "name": "King Melandrach",
-          "role": "Neutral male wild elffiéhter/druid",
+          "name": "Rey Melandrach",
+          "role": "Elfo salvaje guerrero/druida, neutral; representante de los elfos.",
           "attitude": "Neutral"
         },
         {
           "name": "Sir Isteval",
-          "role": "Lawfu/ éood male human paladin Ideals: Tradition, honor (\"Against Tiamat, we either stand together or fall alone.",
+          "role": "Paladín humano, legal bueno; representante de los Lores de la Alianza.",
           "attitude": "Neutral"
         },
         {
           "name": "Rian Nightshade",
-          "role": "Lawful evil female tiefliné warlock",
+          "role": "Tiefling bruja, legal maligna; representante de los Zhentarim.",
           "attitude": "Neutral"
         },
         {
           "name": "Naergoth Bladelord",
-          "role": "Medium undead, neutral evil",
+          "role": "No muerto Mediano, neutral maligno. Dragón Elegido al servicio de Severin.",
           "attitude": "Neutral"
         },
         {
           "name": "Azbara Jos",
-          "role": "Medium humanotd (human), lawful evil",
+          "role": "Humanoide Mediano (humano), legal maligno. Mago rojo de Thay.",
           "attitude": "Neutral"
         }
       ],
       "places": [
         {
           "name": "Greenest",
-          "secret": "Without warning, five humans dash out from between two buildings on your left. A limping man and three young children race across the street into more Shadows,…"
+          "secret": "Sin aviso, cinco humanos salen de entre dos edificios a tu izquierda. Un hombre cojeando y tres niños cruzan la calle entre las sombras."
         },
         {
-          "name": "Castle Naerytar",
-          "secret": "Over a century ago, a half-elfwizard built a castle at the edge of the Mere of Dead Men."
+          "name": "Castillo Naerytar",
+          "secret": "Hace más de un siglo, un mago semielfo construyó un castillo al borde del Brezal de los Muertos; el culto lo usa como paso hacia el norte."
         },
         {
-          "name": "Hunting Lodge",
-          "secret": "Parnast and aboard Skyreach Castle (see chapter 8)— but negotiations are fairly hazardous and might easily result in combat rather than a deal."
+          "name": "Pabellón de Caza",
+          "secret": "Refugio de cazadores en las Montañas Pico Gris; allí están Talis, Trepsin el Trol y los guardias del culto."
         },
         {
-          "name": "Skyreach Castle",
-          "secret": "Eons ago, cloud giants built this flying fortress to take their ancient battle against dragonkind into the skies."
+          "name": "Castillo Skyreach",
+          "secret": "Fortaleza voladora construida por gigantes de las nubes para llevar su guerra contra los dragones al cielo."
         },
         {
-          "name": "Castle in the Clouds",
-          "secret": "l. VILLACE OF PARNAST This small village is secretly under the control of the Cult of the Dragon."
+          "name": "Castillo en las Nubes",
+          "secret": "La fortaleza flotante del culto, atracada cerca de Parnast y custodiada por nieblas, magia y monstruos."
         },
         {
-          "name": "Waterdeep",
-          "secret": "When the caravan rolls into Waterdeep after two months on the road, most of the merchants disperse to the city's markets, warehouses, and stables."
+          "name": "Aguasprofundas",
+          "secret": "Al llegar la caravana tras dos meses de viaje, los mercaderes se reparten por los mercados, almacenes y establos de la ciudad."
         },
         {
-          "name": "Sea of Moving Ice",
-          "secret": "Thejourney up the Sword Coast isn't the focus of this chapter, so you don't need to dwell on it in detail."
+          "name": "Mar del Hielo Errante",
+          "secret": "Mar gélido al norte de Icewind Dale; enormes icebergs flotan a la deriva y allí se oyó por última vez el Cuerno de Dragón."
         },
         {
           "name": "Oyaviggaton",
-          "secret": "Arauthator's iceberg lair rises from the sea to form a floating island. The portion of the berg above the water appears,roughly triangular, with rounded corner…"
+          "secret": "Guarida de hielo de Arauthator: una isla flotante que se alza del mar, con una aldea y cuevas de hielo."
         },
         {
-          "name": "Tomb of Diderius",
-          "secret": "The Tomb of Diderius and its magic pool are hidden within a complex of chambers carved into a towering Cliff."
+          "name": "Tumba de Diderius",
+          "secret": "Tumba y piscina mágica escondidas en un complejo de cámaras talladas en un acantilado."
         },
         {
-          "name": "Misty Forest",
-          "secret": "This chapter takes place within the Misty Forest—a vast woodland concealed by thick mist and rain. Enormous spruce trees dominate the northern end of the forest"
+          "name": "Bosque de la Niebla",
+          "secret": "Bosque inmenso cubierto de niebla espesa y lluvia, hogar élfico donde acecha Neronvain."
         },
         {
-          "name": "Xonthal's Tower",
-          "secret": "Xonthal's Tower is legendary among the wizards and tale-spinners of Faerân for its unusual magical defenses, including a magical hedge maze that surrounds it."
+          "name": "Torre de Xonthal",
+          "secret": "Torre legendaria entre los magos por sus defensas mágicas, rodeada de un laberinto de setos."
         },
         {
-          "name": "Well of Dragons",
-          "secret": "The Well o f Dragons is the caldera o fan extinct volcano at the northern end of the Sunset Mountains."
+          "name": "Pozo de Dragones",
+          "secret": "Caldera de un volcán extinto al norte de las Montañas del Ocaso; allí el culto quiere liberar a Tiamat."
         },
         {
-          "name": "Temple of Tiamat",
-          "secret": "The map of the caldera shows the outline of where the Temple of Tiamat Will appear when it is raised by the Red Wizards' magic."
+          "name": "Templo de Tiamat",
+          "secret": "Templo que se alza en la caldera del Pozo de Dragones cuando los magos rojos completan el ritual."
         },
         {
-          "name": "Ice Caves",
-          "secret": "Beneath the village lies a network of ice caves inhabited by Arauthator and his minions."
+          "name": "Cuevas de Hielo",
+          "secret": "Red de cuevas bajo la aldea de Oyaviggaton, habitada por Arauthator y sus sirvientes."
         }
       ]
     }

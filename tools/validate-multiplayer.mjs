@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { mergeSyncValues } from '../src/utils/syncStatus.js';
+import { validateCampRoll, spendCampDie } from '../src/utils/camp.js';
 import { openMailbox, readLetter, seal } from '../src/utils/whispers.js';
 
 const db = new PGlite({ extensions: { pgcrypto } });
@@ -108,6 +109,24 @@ async function validate() {
     await denied(first,(_,r)=>{r.state.camp=null;});
     await denied(first,(_,r)=>{r.state.campReport={};});
     await edit(dm,(_,r)=>{r.state.camp=null;});
+  });
+  await test('Un dado pendiente no se gasta si el DM cancela antes de recibir la tirada', async () => {
+    const original=(await read(dm)).characters[0];
+    await edit(dm,(_,row)=>{
+      row.state.camp={id:'rest',members:['ada'],type:'short',confirmations:{}};
+      row.characters[0]={...original,hp:{current:5,max:12},stats:{con:12},hitDice:'1d8',hitDiceSpent:0};
+    });
+    const stale=await read(first);
+    const localCamp=()=>stale.state.camp;
+    const remoteCamp=async()=>(await as(first,"select state->'camp' as camp from campaigns where id='test'"))[0].camp;
+    assert.equal(await validateCampRoll('rest','ada',localCamp,remoteCamp),true);
+    assert.equal(spendCampDie(stale.characters[0],8,4).hp.current,10);
+    await edit(dm,(_,row)=>{row.state.camp=null;});
+    if (await validateCampRoll('rest','ada',localCamp,remoteCamp)) {
+      await edit(first,(_,row)=>{row.characters[0]=spendCampDie(row.characters[0],8,4);});
+    }
+    assert.deepEqual((await read(dm)).characters[0],stale.characters[0]);
+    await edit(dm,(_,row)=>{row.characters[0]=original;});
   });
   await test('Una ficha vinculada no se puede reclamar desde otra sesión', () =>
     denied(second,s => {s.claims.ada = second;}));

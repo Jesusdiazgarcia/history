@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
+  <defs>
+    <pattern id="grain" width="64" height="64" patternUnits="userSpaceOnUse">
+      <rect width="64" height="64" fill="#454545"/>
+      <path stroke="#ffb26c" stroke-width="4" d="M0 0H64 M0 6H64 M0 10H64 M0 17H64 M0 28H64 M0 34H64 M0 41H64 M0 46H64 M0 51H64 M0 60H64"/>
+      <path stroke="#ffefd5" d="M0 4H64 M0 18H64 M0 26H64 M0 40H64 M0 47H64 M0 56H64"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#grain)"/>
+</svg>

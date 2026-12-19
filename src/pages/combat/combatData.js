@@ -1,4 +1,5 @@
 import { startMonsterTurn } from '../../utils/monsterRules';
+import { isLairAction } from '../../utils/combatRules';
 export const STORAGE_KEY = (campaignId) => `dd5e-combat-${campaignId || 'baldur'}`;
 export const EMPTY_ENCOUNTER = { entries: [], activeId: null, round: 1, log: [] };
 export const DEFAULT_SHORTCUTS = { startCombat: 's', rollInitiative: 'i', nextTurn: 'n' };
@@ -59,7 +60,9 @@ export const loadEncounter = (campaignId) => {
               initBonus: Number(entry.initBonus) || 0,
               hp: Math.max(0, Number(entry.hp) || 0),
               maxHp: Math.max(1, Number(entry.maxHp) || 1),
-              ac: Number(entry.ac) || 10,
+              ac: entry.ac != null && entry.ac !== '' && Number.isFinite(Number(entry.ac)) ? Number(entry.ac) : 10,
+              // Repair markers damaged by older clients. Their turn depends on the owner.
+              ...(isLairAction(entry) ? {lair:true, ac:0, hp:1, maxHp:1, init:20, xp:0} : {}),
               xp: Math.max(0, Number(entry.xp) || 0),
               conditions: Array.isArray(entry.conditions) ? entry.conditions : [],
               reactionUsed: Boolean(entry.reactionUsed),

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { playSound } from '../utils/gameSound';
+import { supabase } from '../lib/supabase';
 import { useGame } from '../context/GameContext';
 import { applyRest, effectiveMaxHp, signed } from '../utils/character';
-import { campDice, campEvents, campStats, restSummary, spendCampDie } from '../utils/camp';
+import { campDice, campEvents, campStats, restSummary, spendCampDie, validateCampRoll } from '../utils/camp';
 import './TableTools.css';
 
 function CampSky() {
@@ -25,6 +27,11 @@ export default function Camp({ dm=false, heroes, hero }) {
   const { campaignState,activeCampaign,updateCampaignState,updateCharacter,combatUserId,requestDiceRoll,toast } = useGame();
   const [rolling,setRolling] = useState(false);
   const {camp,campReport:report,combatSession,liveTable} = campaignState;
+  const latest = useRef(null);
+  useLayoutEffect(()=>{
+    latest.current = {camp,heroes,hero,updateCharacter,campaignId:activeCampaign?.id};
+    return ()=>{latest.current=null;};
+  });
   if (dm && activeCampaign?.role==='member') return null;
   if (!dm && !camp && !report) return null;
   const eligible = heroes.filter(h=>!h.dead);
@@ -46,14 +53,44 @@ export default function Camp({ dm=false, heroes, hero }) {
     try {
       const roll=await requestDiceRoll({title:h ? h.name+' · dado de golpe' : 'Suceso nocturno',dice:[sides]});
       if (!roll) return;
-      if (h) updateCharacter(h.id,current=>spendCampDie(current,sides,roll.rolls[0]));
-      else patch(()=>({event:campEvents[roll.rolls[0]-1]}));
+      if (!h) {
+        patch(()=>({event:campEvents[roll.rolls[0]-1]}));
+        return;
+      }
+      const currentCamp=()=>{
+        const state=latest.current;
+        if (!state || state.campaignId!==activeCampaign?.id || (!dm && state.hero?.id!==h.id) ||
+            !state.heroes.some(member=>member.id===h.id && !member.dead)) return null;
+        return state.camp;
+      };
+      const readRemote=async()=>{
+        const {data,error}=await supabase.from('campaigns').select('state->camp').eq('id',activeCampaign.id).maybeSingle();
+        if (error) throw error;
+        return data?.camp;
+      };
+      // Members may finish a roll before the DM's cancellation reaches this device.
+      const verifyRemote=activeCampaign?.isRemote && activeCampaign.role==='member';
+      const valid=await validateCampRoll(camp.id,h.id,currentCamp,verifyRemote ? readRemote : null);
+      if (!valid || !currentCamp()) {
+        toast('El descanso cambió. No se gastó el dado de golpe.','gold');
+        return;
+      }
+      const member = latest.current.heroes.find(person => person.id === h.id);
+      const accepted = latest.current.updateCharacter(h.id, current => spendCampDie(current, sides, roll.rolls[0]));
+      if (accepted && spendCampDie(member, sides, roll.rolls[0]).hp.current > member.hp.current) playSound('heal');
+    } catch {
+      toast('No se pudo verificar el descanso. El dado de golpe sigue disponible.','danger');
     } finally { setRolling(false); }
   }
   function finish() {
     if (!dm || !party.length || ready.length!==party.length) return;
     const rows = restSummary(camp,party);
-    party.forEach(h=>updateCharacter(h.id,current=>applyRest(current,camp.type)));
+    let healed = false;
+    for (const h of party) {
+      const accepted = updateCharacter(h.id, current => applyRest(current, camp.type));
+      if (accepted && applyRest(h, camp.type).hp.current > h.hp.current) healed = true;
+    }
+    if (healed) playSound('heal');
     updateCampaignState({camp:null,campReport:{id:camp.id,type:camp.type,rows,event:camp.event}});
     toast('Descanso completado. Resumen en Descanso y Botín y en Mesa.','heal');
   }

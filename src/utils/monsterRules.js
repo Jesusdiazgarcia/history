@@ -29,6 +29,11 @@ export function adjustedDamage(entry, amount, type) {
   return weak.includes(damage) ? afterResistance * 2 : afterResistance;
 }
 
+export function canRecharge(entry) {
+  return entry.kind==='npc' && !!entry.spentSkill && !entry.skillUsed && !entry.rechargeRolled &&
+    monsterProfile(entry).recharge>0;
+}
+
 export function startMonsterTurn(entry) {
   if (entry.kind !== 'npc') return entry;
   return {...entry, strikesUsed:0, legendaryUsed:0, rechargeRolled:false, skillUsed:false, lastLegendaryTurn:null};

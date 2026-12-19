@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { playSound, proposalSound } from '../utils/gameSound';
+import { announceCritical } from '../utils/gameArt';
 import { canCommitOperation, completeOperation, reserveOperation } from '../utils/combatIntegrity';
 import { areSyncValuesEqual } from '../utils/syncStatus';
 import { useGame } from '../context/GameContext';
 import { ATTRS, SKILLS, SPELLS } from '../data/dndData';
 import { resolveDeathSave } from '../utils/character';
-import { pendingConcentration, resolveConcentration } from '../utils/combatRules';
+import { matchesConcentration, pendingConcentration, resolveConcentration } from '../utils/combatRules';
 import { checks, modes, labels, answer, rollCheck, turnId, evaluateProposal, spend, logEvent, resolveDamage, isReaction, closeRequest, releaseHero } from '../utils/combatSession';
 import { Chronicle } from './CombatLink';
 import { useLink } from './useLink';
@@ -89,7 +91,9 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       dc: withDc && !hidden ? Number(dc) : null };
     if (kind==='concentration') {
       req.checkIds={};
+      req.castIds={};
       for (const h of selected) {
+        req.castIds[h.id]=h.concentrationId ?? null;
         const check=pendingConcentration(entries.find(e=>e.charId===h.id),h,Number(dc));
         if (check) req.checkIds[h.id]=check.id;
       }
@@ -119,10 +123,12 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
           if (req.kind === 'death') updateCharacter(id, h => resolveDeathSave(h,roll.natural).character);
           else if (difficulty) {
             const checkId=req.checkIds?.[id];
-            const current=entries.find(e=>e.charId===id)?.pendingSaves?.find(check=>check.id===checkId);
-            if (checkId && (!current || (current.spell && heroes[id].concentration!==current.spell))) continue;
+            const entry=entries.find(e=>e.charId===id);
+            const current=entry?.pendingSaves?.find(check=>check.id===checkId);
+            if (req.castIds && req.castIds[id] !== (heroes[id].concentrationId ?? null)) continue;
+            if (checkId && !matchesConcentration(entry,heroes[id],current)) continue;
             const passed=!roll.autoFail && roll.total>=difficulty;
-            if (!passed) updateCharacter(id, h => ({ ...h, concentration: '', conditions:(h.conditions || []).filter(c=>c!=='Concentración') }));
+            if (!passed) updateCharacter(id, h => ({ ...h, concentration: '', concentrationId:null, conditions:(h.conditions || []).filter(c=>c!=='Concentración') }));
             if (passed && !checkId) continue;
             setEncounter(prev => ({ ...prev, entries: prev.entries.map(e => e.charId === id ?
               resolveConcentration(e,checkId,passed) : e) }));
@@ -171,6 +177,15 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       if (p.note) text += ' · ' + p.note;
     }
     const line = event(text, accept ? 'check_circle' : 'cancel', p.id);
+    const cue = accept && proposalSound(p, result);
+    if (cue) {
+      line.cue = cue;
+      playSound(cue);
+    }
+    if (accept && p.kind === 'attack' && hit && result.critical) {
+      line.critical = true;
+      announceCritical();
+    }
     send(current => completeOperation(current, operation, state => {
       const next = { ...state, proposals: { ...state.proposals, [p.id]: { ...p, status: accept ? 'aprobada' : 'anulada' } } };
       if (accept && isReaction(p.kind)) return logEvent(answer(next,p.request,p.hero,{ action: label, proposalId: p.id }),line);

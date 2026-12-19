@@ -1,3 +1,4 @@
+import { LifeFill } from '../components/GameArt';
 import Camp from '../components/Camp';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -816,6 +817,7 @@ export default function DmPage() {
               const { mode } = effectiveRollMode(hero, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
               const roll = await requestDiceRoll({
                 title: `Concentración: ${hero.name}`,
+                mode,
                 dice: mode === 'normal' ? [20] : [20, 20],
               });
               if (!roll) return;
@@ -825,7 +827,9 @@ export default function DmPage() {
                 ? first
                 : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
               const total = die + bonus;
-              if (total < dc) updateCharacter(hero.id, (c) => ({ ...c, concentration: '' }));
+              if (total < dc) updateCharacter(hero.id, c =>
+                c.concentration === hero.concentration && c.concentrationId === hero.concentrationId
+                  ? { ...c, concentration: '', concentrationId: null } : c);
               toast(
                 total >= dc
                   ? `${hero.name} mantiene ${hero.concentration} (${total} vs CD ${dc})`
@@ -2229,10 +2233,7 @@ export default function DmPage() {
                           </span>
                         </div>
                         <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${hpBarClass(hero)}`}
-                            style={{ width: `${hpPct(hero)}%` }}
-                          />
+                          <LifeFill pct={hpPct(hero)} tone={hpBarClass(hero)} value={effectiveCurrentHp(hero)} />
                         </div>
                       </div>
 

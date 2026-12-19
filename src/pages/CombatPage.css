@@ -132,6 +132,34 @@
     inset 0 1px 0 var(--surface-sheen);
 }
 
+.combat-card.boss-card {
+  border-color: var(--accent-gold);
+  background: linear-gradient(180deg, color-mix(in srgb,var(--bg-surface-1) 55%,transparent),var(--bg-surface-1) 9rem),
+    url('../assets/art/campaign-banner-800.webp') center 43% / cover;
+}
+.boss-title {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  flex: 1;
+  font-size: clamp(.8rem,2vw,1rem);
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+.boss-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg,currentColor,transparent);
+}
+@media (prefers-reduced-motion:no-preference) {
+  [data-effects=true] .boss-title { animation: boss-reveal .75s ease-out; }
+}
+@keyframes boss-reveal {
+  from { clip-path: inset(0 100% 0 0); opacity: .3; }
+  to { clip-path: inset(0); opacity: 1; }
+}
+
 .combat-turn-arrive {
   animation: combatTurnArrival 460ms cubic-bezier(0.2, 0, 0, 1) both;
 }

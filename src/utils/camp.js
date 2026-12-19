@@ -1,4 +1,4 @@
-import { applyRest, effectiveMaxHp, hitDiceCounts, hitDiceSpentByType, mod } from './character';
+import { applyRest, effectiveMaxHp, hitDiceCounts, hitDiceSpentByType, mod } from './character.js';
 
 export const campEvents = [
   'Huellas recientes cruzan el perímetro. La guardia decide si despierta al grupo.',
@@ -15,6 +15,19 @@ export function campDice(hero) {
     sides:Number(sides),left:Math.max(0,count-(spent[sides]||0)),
   })).filter(d=>d.left>0);
 }
+export function allowsCampRoll(camp, campId, heroId) {
+  return !!campId && camp?.id===campId && camp.type==='short' &&
+    camp.members.includes(heroId) && !camp.confirmations[heroId]?.ready;
+}
+
+// Check again after the network round trip. A dialog may outlive its page or rest.
+export async function validateCampRoll(campId, heroId, currentCamp, readRemote) {
+  const available = camp => allowsCampRoll(camp,campId,heroId);
+  if (!available(currentCamp())) return false;
+  if (readRemote && !available(await readRemote())) return false;
+  return available(currentCamp());
+}
+
 export function spendCampDie(hero,sides,roll) {
   if (!hero || hero.dead || !Number.isInteger(roll) || roll<1 || roll>sides ||
       !campDice(hero).some(d=>d.sides===sides) || hero.hp.current>=effectiveMaxHp(hero)) return hero;

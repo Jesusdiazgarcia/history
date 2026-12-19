@@ -1,4 +1,5 @@
 import Icon from '../../components/Icon';
+import { ClassFrame } from '../../components/GameArt';
 import MonsterPortrait from '../../components/MonsterPortrait';
 import { getMonsterArtwork } from '../../data/monsterArtwork';
 
@@ -25,7 +26,7 @@ export default function CombatantPortrait({ entry, hero, name, size = 'md', conc
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center overflow-hidden text-accent-gold ${frame}`}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden text-accent-gold ${frame}`}
     >
       {entry.kind === 'hero' && hero?.portrait ? (
         <img src={hero.portrait} alt="" loading="lazy" className="h-full w-full object-cover" />
@@ -35,6 +36,7 @@ export default function CombatantPortrait({ entry, hero, name, size = 'md', conc
           size={isFill ? 64 : size === 'lg' || size === 'xl' ? 28 : 20}
         />
       )}
+      {entry.kind === 'hero' && !concealed && <ClassFrame hero={hero} />}
     </span>
   );
 }

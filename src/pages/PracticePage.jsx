@@ -37,6 +37,7 @@ export default function PracticePage() {
     const sides = step === 2 ? 8 : 20;
     const roll = await requestDiceRoll({
       title: current.action,
+      attack: step === 1,
       dice: [sides],
     });
     if (!roll) return;

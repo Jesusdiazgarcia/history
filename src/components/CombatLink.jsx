@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { createCombatEventReader, playSound } from '../utils/gameSound';
+import { CardArt, LifeFill } from './GameArt';
+import { announceCritical } from '../utils/gameArt';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
-import { diceSidesForFormula, effectiveCurrentHp, effectiveMaxHp, effectiveRollMode, effectiveSpeedMeters, getAttackBonus, signed } from '../utils/character';
+import { diceSidesForFormula, effectiveCurrentHp, effectiveMaxHp, effectiveRollMode, effectiveSpeedMeters, getAttackBonus, hpBarClass, hpPct, signed } from '../utils/character';
 import { answer, labels, propose, rollCheck, turnId, actionField, reactionOpen, isReaction } from '../utils/combatSession';
 import Icon from './Icon';
 import AppSelect from './AppSelect';
@@ -32,6 +35,13 @@ function deviceId() {
 export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const { updateCharacter, partyCheck, submitPartyCheckResult, activeCampaign, combatUserId } = useGame();
   const { session: s, table, send, requestDiceRoll, toast } = useLink();
+  const [readEvents] = useState(() => createCombatEventReader(s.log));
+  useEffect(() => {
+    const fresh = readEvents(s.log);
+    const cues = fresh.map(event => event.cue).filter(Boolean);
+    if (cues.length) playSound(cues);
+    if (fresh.some(event => event.critical)) announceCritical();
+  }, [s.log, readEvents]);
   const [localDevice] = useState(deviceId);
   const device = activeCampaign?.isRemote ? combatUserId : localDevice;
   const [busy, setBusy] = useState(false);
@@ -124,7 +134,11 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       if (kind === 'attack') {
         const { mode, cannotAct } = effectiveRollMode(hero, 'attack');
         if (cannotAct) return toast('Tu personaje no puede atacar.', 'danger');
-        const roll = await requestDiceRoll({ title: hero.name + ' · ' + selected.name, dice: mode === 'normal' ? [20] : [20,20] });
+        // La crónica compartida anuncia el crítico al aprobarlo el DM.
+        const roll = await requestDiceRoll({
+          title: hero.name + ' · ' + selected.name, attack: true, deferCritical: true,
+          mode, dice: mode === 'normal' ? [20] : [20, 20],
+        });
         if (!roll) return;
         p.natural = mode === 'dis' ? Math.min(...roll.rolls) : Math.max(...roll.rolls);
         const dice = diceSidesForFormula(selected.dmg, p.natural === 20);
@@ -151,6 +165,9 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       <span className="text-semantic-hp">PG {effectiveCurrentHp(hero)} / {effectiveMaxHp(hero)}</span>
       <span className="inline-flex items-center gap-xs"><Icon name="shield" size={16}/> CA {hero.ac}</span>
       <span>Movimiento · {effectiveSpeedMeters(hero)} m</span>
+    </div>
+    <div className="h-2 rounded-full bg-surface-2">
+      <LifeFill key={hero.id} pct={hpPct(hero)} tone={hpBarClass(hero)} value={effectiveCurrentHp(hero)} />
     </div>
     <Whispers hero={hero} device={device}/>
     {hero.inspiration && <button onClick={() => updateCharacter(hero.id, h => ({ ...h, inspiration: false }))}>Usar inspiración heroica</button>}
@@ -179,7 +196,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       <div className="flex flex-wrap gap-sm">{Object.entries({actionUsed:'Acción',bonusActionUsed:'Adicional',movementUsed:'Movimiento',reactionUsed:'Reacción'}).map(([key,label]) =>
         <span key={key} className={entry[key] ? 'line-through text-text-muted' : 'text-semantic-hp'}>{label}</span>)}</div>
       <div className="grid grid-cols-2 gap-xs sm:grid-cols-4">{actionKinds.map(k =>
-        <button key={k} disabled={k !== 'spell' && !!entry[actionField(k)]} aria-pressed={choice === k} onClick={() => { choose(k); setAffected([]); select(''); setConsume(false); }}>{labels[k]}</button>)}</div>
+        <button className="action-card" key={k} disabled={k !== 'spell' && !!entry[actionField(k)]} aria-pressed={choice === k} onClick={() => { choose(k); setAffected([]); select(''); setConsume(false); }}><CardArt action={k} /><span>{labels[k]}</span></button>)}</div>
       {options && (options.length ? <AppSelect ariaLabel={labels[choice]} value={index} options={options.map((o,i) => ({value:i,label:o.name + (choice === 'attack' ? ' · ' + signed(getAttackBonus(hero,o)) : '')}))} onChange={select}/> : <p>Sin opciones disponibles.</p>)}
       {choice === 'spell' && selected && <details>
         <summary className="cursor-pointer py-sm text-accent-gold">Efecto y objetivos ({affected.length}) · {selected.level ? 'Espacio ' + combatSpellLevel(hero, selected) : 'Truco'}</summary>

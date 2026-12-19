@@ -101,7 +101,7 @@ export function checkInfo(req, hero) {
 export async function rollCheck(req, hero, roll) {
   const { mode, bonus, autoFail } = checkInfo(req, hero);
   const sides = req.kind === 'custom' ? req.sides : 20;
-  const result = await roll({ title: hero.name + ' · ' + req.label, dice: mode === 'normal' ? [sides] : [sides, sides] });
+  const result = await roll({ title: hero.name + ' · ' + req.label, mode, dice: mode === 'normal' ? [sides] : [sides, sides] });
   if (!result) return null;
   const natural = mode === 'dis' ? Math.min(...result.rolls) : Math.max(...result.rolls);
   return { natural, total: natural + bonus, autoFail: Boolean(autoFail) };
@@ -207,7 +207,10 @@ export function spend(hero, p, result) {
   const { conc, name } = result.spell;
   const level = result.level ?? result.spell.level;
   const next = { ...hero };
-  if (conc) next.concentration = name;
+  if (conc) {
+    next.concentration = name;
+    next.concentrationId = p.id;
+  }
   if (level) {
     const ordinary = characterSpellSlots(hero);
     const pact = !ordinary[level]?.includes(true);

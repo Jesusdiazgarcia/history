@@ -2,10 +2,11 @@ import { useState } from 'react';
 import Icon from '../../components/Icon';
 import { useGame } from '../../context/GameContext';
 import { TacticalBoard } from '../../components/TacticalBoard';
-import { monsterHint, monsterProfile } from '../../utils/monsterRules';
+import { canRecharge, monsterHint, monsterProfile } from '../../utils/monsterRules';
 import { measure, obstructed } from '../../utils/tactics';
 import MonsterPanel from './MonsterPanel';
 import { effectiveRollMode } from '../../utils/character';
+import { isLairAction, matchesConcentration } from '../../utils/combatRules';
 
 export default function DmTools({ entries, active, encounter, heroes, heroById, nameOf, setEncounter,
   recordUndo, setCover, selectArea, setQuick, quick, strike, addLog, changeHp, heroId, setHero, toggleCondition, save }) {
@@ -14,11 +15,11 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
   const pick = selection?.turn===encounter.turnId ? selection?.id : null;
   const setPick = id=>setSelection({id,turn:encounter.turnId});
   const creatures = entries.filter(e=>e.kind==='npc' && e.side!=='scenery');
-  const monsters = creatures.filter(e=>!e.lair);
+  const monsters = creatures.filter(e=>!isLairAction(e));
   const monster = monsters.find(e=>e.id===pick) || monsters.find(e=>e.id===(active?.lairOwner || active?.id)) || monsters[0];
-  const saves = entries.flatMap(e=>(e.pendingSaves || []).filter(check=>e.kind==='npc' ?
-    e.hp>0 && e.conditions?.includes('Concentración') : heroById[e.charId]?.hp.current>0 &&
-    (check.spell ? heroById[e.charId].concentration===check.spell : e.conditions?.includes('Concentración'))).map(check=>({e,check})));
+  const saves = entries.flatMap(e=>(e.pendingSaves || []).filter(check=>
+    (e.kind==='npc' ? e.hp : heroById[e.charId]?.hp.current)>0 &&
+    matchesConcentration(e,heroById[e.charId],check)).map(check=>({e,check})));
   const target = active?.kind==='hero' ? entries.find(e=>e.id===quick.targetId) : heroId && entries.find(e=>e.charId===heroId);
   const distance = measure(active?.tile,target?.tile);
   const conditions = [...(target?.conditions || []),...(heroById[target?.charId]?.conditions || [])];
@@ -36,7 +37,7 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
       if (!active.reactionUsed) hints.push('Reacción disponible');
       if (mode==='dis') hints.push('El atacante tiene desventaja. Revisa si alguna ventaja la cancela.');
     }
-    if (active.kind==='npc' && active.spentSkill && !active.rechargeRolled) hints.push('Tira recarga de '+monsterProfile(active).skill);
+    if (!cannotAct && canRecharge(active)) hints.push('Tira recarga de '+monsterProfile(active).skill);
     if (heroById[active.charId]?.hp.current===0) hints.push('Revisa salvación contra muerte');
     for (const effect of active.effects || []) if (effect.remainingTurns===1) hints.push(effect.name+' termina este turno');
     if (!active.lair && !cannotAct && target && target.id!==active.id) {

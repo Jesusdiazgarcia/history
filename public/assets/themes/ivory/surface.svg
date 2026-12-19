@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
+  <defs>
+    <pattern id="grain" width="64" height="64" patternUnits="userSpaceOnUse">
+      <rect width="64" height="64" fill="#272522"/>
+      <path stroke="#716652" stroke-width="2" d="M0 8L64 2M0 9L64 5M0 26L64 16M0 29L64 26M0 47L64 45M0 54L64 48M0 60L64 50"/>
+    </pattern>
+  </defs>
+  <rect width="100%" height="100%" fill="url(#grain)"/>
+</svg>

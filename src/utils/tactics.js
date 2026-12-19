@@ -1,3 +1,5 @@
+import { isLairAction } from './combatRules';
+
 export const COLS = 12;
 export const ROWS = 8;
 export const cells = Array.from({ length: COLS * ROWS }, (_, i) => i);
@@ -42,7 +44,7 @@ export function obstructed(a,b,walls) {
 export function positionTokens(entries, walls = []) {
   const occupied = new Set(walls);
   const positions = new Map();
-  const tokens = entries.filter(e => !e.lair).sort((a,b) => a.id.localeCompare(b.id));
+  const tokens = entries.filter(e => !isLairAction(e)).sort((a,b) => a.id.localeCompare(b.id));
   for (const e of tokens) {
     if (!validCell(e.tile) || occupied.has(e.tile)) continue;
     positions.set(e.id,e.tile);

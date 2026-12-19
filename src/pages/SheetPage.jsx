@@ -1,3 +1,6 @@
+import { ClassFrame, CardArt, LifeFill } from '../components/GameArt';
+import { attackSound, playSound } from '../utils/gameSound';
+import { announceRest } from '../utils/gameArt';
 import PlayGuide from '../components/PlayGuide';
 import { spendCampDie } from '../utils/camp';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +15,11 @@ import RuleHint from '../components/RuleHint';
 import RulesModal from '../components/RulesModal';
 import DiceTray from '../components/sheet/DiceTray';
 import LevelUpModal from '../components/sheet/LevelUpModal';
+import LevelCelebration from '../components/sheet/LevelCelebration';
+import ExperienceBar from '../components/sheet/ExperienceBar';
+import { classAdvances } from '../data/classAdvances';
+import { advancementLine } from '../utils/progression';
+import { rewardProgress } from '../utils/encounterRewards';
 import InventoryPanel from '../components/sheet/InventoryPanel';
 import { useGame } from '../context/GameContext';
 import {
@@ -46,9 +54,6 @@ import {
   hpBarClass,
   inventoryWeight,
   carryingCapacity,
-  MAX_LEVEL,
-  xpForLevel,
-  nextLevelXpFor,
   getCharExp,
   nextSlotsForLevel,
   classSpellSlots,
@@ -201,6 +206,7 @@ export default function SheetPage() {
   const [spendForm, setSpendForm] = useState({ amount: 10, unit: 'po' });
   const [resourcePreset, setResourcePreset] = useState(CLASS_RESOURCE_PRESETS[0].name);
   const [levelUpOpen, setLevelUpOpen] = useState(false);
+  const [promotion, setPromotion] = useState(null);
   const [levelUpForm, setLevelUpForm] = useState({
     hpMode: 'avg',
     rolledDie: null,
@@ -247,8 +253,6 @@ export default function SheetPage() {
       console.error('No se pudo recordar la última ficha visitada.', error);
     }
   }, [activeCampaign?.id, recentCharacterId]);
-
-  const nextLevelXp = useMemo(() => nextLevelXpFor(char?.level), [char?.level]);
 
   const hitDieMatchAll = useMemo(() => [...(char?.hitDice || '').matchAll(/(\d+)d(\d+)/g)], [char?.hitDice]);
   const dieOptions = useMemo(
@@ -410,6 +414,8 @@ export default function SheetPage() {
     }
     const roll = await requestDiceRoll({
       title: label,
+      attack: checkKind === 'attack',
+      mode: effectiveMode,
       dice: effectiveMode === 'normal' ? [20] : [20, 20],
     });
     if (!roll) return;
@@ -417,6 +423,10 @@ export default function SheetPage() {
     const r2 = effectiveMode === 'normal' ? r1 : secondRoll;
     const d20 = effectiveMode === 'adv' ? Math.max(r1, r2) : effectiveMode === 'dis' ? Math.min(r1, r2) : r1;
     const total = d20 + bonus;
+    if (checkKind === 'attack') {
+      const weapon = attacks.find(item => item.name === label);
+      playSound(attackSound(weapon || { name: label }));
+    }
     const isAttackCritical = checkKind === 'attack' && d20 === 20;
     const isAttackFumble = checkKind === 'attack' && d20 === 1;
     const modeTag = `${effectiveMode === 'adv' ? ' [Ventaja]' : effectiveMode === 'dis' ? ' [Desventaja]' : ''}${autoFail ? ' [Fallo automático]' : ''}`;
@@ -478,6 +488,7 @@ export default function SheetPage() {
     );
     const roll = await requestDiceRoll({
       title: guidedRoll.kind === 'skill' ? skill.name : `Salvación ${guidedRoll.ability.toUpperCase()}`,
+      mode,
       dice: mode === 'normal' ? [20] : [20, 20],
     });
     if (!roll) return;
@@ -555,6 +566,7 @@ export default function SheetPage() {
           ...(mode === 'damage'
             ? {
                 concentration: previousConcentration,
+                concentrationId: char.concentrationId,
                 deathSaves: char.deathSaves,
                 dead: char.dead || false,
               }
@@ -581,6 +593,7 @@ export default function SheetPage() {
               const { mode } = effectiveRollMode(char, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
               const roll = await requestDiceRoll({
                 title: `Concentración (${concSpell})`,
+                mode,
                 dice: mode === 'normal' ? [20] : [20, 20],
               });
               if (!roll) return;
@@ -600,7 +613,8 @@ export default function SheetPage() {
                 });
               }
               if (!ok) {
-                update((c) => ({ ...c, concentration: '' }));
+                update(c => c.concentration === concSpell && c.concentrationId === char.concentrationId
+                  ? { ...c, concentration: '', concentrationId: null } : c);
                 toast(`Fallo (${total} vs CD ${dc}): Concentración perdida`, 'danger');
               } else {
                 toast(
@@ -616,12 +630,14 @@ export default function SheetPage() {
       }
     } else {
       const maxCap = effectiveMaxHp(char);
-      update((c) => ({
+      const accepted = update((c) => ({
         ...c,
         hp: { ...c.hp, current: Math.min(maxCap, c.hp.current + amount) },
         deathSaves: c.hp.current === 0 ? { ok: 0, fail: 0, stable: false, dead: false } : c.deathSaves,
         dead: c.hp.current === 0 ? false : c.dead,
       }));
+      if (!accepted) return;
+      if (char.hp.current < maxCap) playSound('heal');
       triggerFlash('heal');
       toast(`+${amount} PG curados`, 'heal', undoHpChange);
     }
@@ -658,7 +674,9 @@ export default function SheetPage() {
   };
 
   const performRest = (type) => {
-    update((c) => applyRest(c, type));
+    if (!update((c) => applyRest(c, type))) return;
+    if (type === 'long' && applyRest(char, type).hp.current > char.hp.current) playSound('heal');
+    announceRest(type);
     if (type === 'short') {
       toast('Descanso corto completado: recursos y ranuras de pacto recuperados', 'gold');
     } else {
@@ -688,7 +706,7 @@ export default function SheetPage() {
       return {
         ...c,
         conditions: losesConcentration ? next.filter((item) => item !== 'Concentración') : next,
-        ...(losesConcentration ? { concentration: '' } : {}),
+        ...(losesConcentration ? { concentration: '', concentrationId: null } : {}),
       };
     });
 
@@ -915,37 +933,26 @@ export default function SheetPage() {
     if (!dieRoll) return;
     const [value] = dieRoll.rolls;
     const heal = spendCampDie(char,sides,value).hp.current-char.hp.current;
-    update(c=>spendCampDie(c,sides,value));
+    if (!update(c => spendCampDie(c, sides, value))) return;
+    if (heal > 0) playSound('heal');
     triggerFlash('heal');
     toast(`Dado de golpe: +${heal} PG (d${sides}: ${value})`, 'heal');
   };
 
-  const currentExp = getCharExp(char);
-  const currentLevelXp = xpForLevel(char.level);
-  const isMaxLevel = char.level >= MAX_LEVEL;
+  const { exp: currentExp, max: isMaxLevel, goal: nextLevelXp, ready } = rewardProgress(char, 0);
   const milestones = campaignState.progression === 'milestones';
-  const canLevelUp = !isMaxLevel && (milestones ? char.milestones > 0 : currentExp >= nextLevelXp);
-  const xpProgress = isMaxLevel
-    ? 100
-    : Math.max(
-        0,
-        Math.min(
-          100,
-          Math.round(
-            ((currentExp - currentLevelXp) / Math.max(1, nextLevelXp - currentLevelXp)) * 100,
-          ),
-        ),
-      );
+  const canLevelUp = !isMaxLevel && (milestones ? char.milestones > 0 : ready);
 
   const nextLvl = char.level + 1;
   const classNames = CLASSES.map((definition) => definition.name);
-  const currentClassLevels = parseClassLevels(char.classLine, classNames);
-  const selectedClassName = levelUpForm.multiclass
-    ? levelUpForm.multiClassName
-    : currentClassLevels[0]?.name || classNames.find((name) => char.classLine?.includes(name)) || classNames[0];
+  const currentClassLevels = parseClassLevels(advancementLine(char.classLine), classNames);
+  const primary = currentClassLevels[0];
+  const primaryName = primary?.name || classNames.find((name) => char.classLine?.includes(name)) || classNames[0];
+  const selectedClassName = levelUpForm.multiclass ? levelUpForm.multiClassName : primaryName;
   const selectedClassLevel = currentClassLevels.find((entry) => entry.name === selectedClassName)?.level || 0;
   const nextClassLevel = selectedClassLevel + 1;
   const isAsiLevel = asiLevelsForClass(selectedClassName).includes(nextClassLevel);
+  const abilities = levelUpOpen ? classAdvances(selectedClassName, nextClassLevel, currentClassLevels) : [];
 
   const levelUp = () => {
     if (isMaxLevel) {
@@ -962,13 +969,13 @@ export default function SheetPage() {
     setLevelUpForm({
       hpMode: 'avg',
       rolledDie: null,
-      asiMode: isAsiLevel ? '+2' : 'none',
+      asiMode: asiLevelsForClass(primaryName).includes((primary?.level || 0) + 1) ? '+2' : 'none',
       attr1: 'fue',
       attr2: 'con',
       featId: FEATS[0].id,
       multiclass: false,
       multiClassName: 'Guerrero',
-      subclass: currentClassLevels.find((entry) => entry.name === selectedClassName)?.subclass || '',
+      subclass: primary?.subclass || '',
     });
     setLevelUpOpen(true);
   };
@@ -1002,7 +1009,8 @@ export default function SheetPage() {
     const toughBonus = chosenFeat?.id === 'duro' ? (char.level + 1) * 2 : hasToughAlready ? 2 : 0;
     const gain = Math.max(1, dieResult + conMod) + toughBonus;
 
-    update((c) => {
+    const newSubclass = nextClassLevel === 3 && (levelUpForm.subclass || SUBCLASSES[selectedClassName]?.[0]);
+    const accepted = update((c) => {
       let dice = c.hitDice || '';
       const diePattern = new RegExp(`(\\d+)d${activeDieSides}\\b`);
       if (diePattern.test(dice)) {
@@ -1018,16 +1026,10 @@ export default function SheetPage() {
         updatedStats[levelUpForm.attr2] = Math.min(20, updatedStats[levelUpForm.attr2] + 1);
       }
       const targetLevel = c.level + 1;
-      const existingClassLevels = parseClassLevels(c.classLine, classNames);
-      const classToAdvance = levelUpForm.multiclass
-        ? levelUpForm.multiClassName
-        : existingClassLevels[0]?.name || selectedClassName;
-      let updatedClassLine = incrementClassLevel(c.classLine, classToAdvance, classNames);
-      const subclassToAdd = levelUpForm.subclass || SUBCLASSES[classToAdvance]?.[0];
-      if (nextClassLevel === 3 && subclassToAdd) {
-        updatedClassLine = setClassSubclass(updatedClassLine, classToAdvance, subclassToAdd);
-      }
+      let updatedClassLine = incrementClassLevel(advancementLine(c.classLine), selectedClassName, classNames);
+      if (newSubclass) updatedClassLine = setClassSubclass(updatedClassLine, selectedClassName, newSubclass);
       const updatedClassLevels = parseClassLevels(updatedClassLine, classNames);
+      const displayedLine = advancementLine(updatedClassLine, c.classLine);
       const slotProgression = classSpellSlots(updatedClassLevels, CLASSES);
       const nextTraits = chosenFeat
         ? [
@@ -1058,8 +1060,9 @@ export default function SheetPage() {
           ...hitDiceSpentByType(c),
           [activeDieSides]: hitDiceSpentByType(c)[activeDieSides] || 0,
         },
-        classLine: updatedClassLine,
-        casting: isThirdCasterSubclass(classToAdvance, subclassToAdd) ? 'int' : c.casting,
+        classLine: displayedLine,
+        shortClass: displayedLine.replace(/ \([^)]*\)(?= \d+)/g, ''),
+        casting: isThirdCasterSubclass(selectedClassName, newSubclass) ? 'int' : c.casting,
         traits: nextTraits,
         initBonus: chosenFeat?.id === 'alerta' ? (c.initBonus || 0) + 5 : c.initBonus,
         slots: updatedClassLevels.length && Object.keys(slotProgression.slots).length
@@ -1083,18 +1086,17 @@ export default function SheetPage() {
               : isAsiLevel && levelUpForm.asiMode !== 'none'
                 ? ` · Mejora ${levelUpForm.asiMode}`
                 : ''
-          }`,
+          }` + [newSubclass, ...abilities.map(([title]) => title)].filter(Boolean).map(title => ' · ' + title).join(''),
         ],
       };
     });
+    if (!accepted) return;
     setLevelUpOpen(false);
-    window.dispatchEvent(new CustomEvent('table-event', { detail: 'Nivel ' + nextLvl }));
-    toast(
-      chosenFeat
-        ? `¡Nivel ${nextLvl}! +${gain} PG máximos · Dote: ${chosenFeat.name}`
-        : `¡Nivel ${nextLvl}! +${gain} PG máximos`,
-      'heal',
-    );
+    setPromotion({
+      before: char, className: selectedClassName, classLevel: nextClassLevel,
+      die: activeDieSides, subclass: newSubclass, abilities,
+    });
+    playSound('celebrate');
   };
 
   const addClassResource = () => {
@@ -1118,11 +1120,7 @@ export default function SheetPage() {
   const removeResource = (idx) =>
     update((c) => ({ ...c, resources: (c.resources || []).filter((_, i) => i !== idx) }));
 
-  const addExp = (amount) => {
-    const nextExp = currentExp + amount;
-    update((c) => ({ ...c, exp: Math.max(0, getCharExp(c) + amount) }));
-    toast(`+${amount.toLocaleString('es-ES')} PX (Total: ${nextExp.toLocaleString('es-ES')})`, 'gold');
-  };
+  const addExp = (amount) => update((c) => ({ ...c, exp: getCharExp(c) + amount }));
 
   const setStat = (key, value) =>
     update((c) => ({ ...c, stats: { ...c.stats, [key]: value } }));
@@ -1134,7 +1132,7 @@ export default function SheetPage() {
     update((c) => ({ ...c, coins: { ...c.coins, [key]: value } }));
 
   const consolidateCoins = () => {
-    update((c) => {
+    const accepted = update((c) => {
       const coins = { pc: 0, pp: 0, pe: 0, po: 0, ppt: 0, ...(c.coins || {}) };
       const extraPp = Math.floor(coins.pc / 10);
       coins.pc %= 10;
@@ -1146,6 +1144,8 @@ export default function SheetPage() {
       coins.po += extraPoFromPp + extraPoFromPe;
       return { ...c, coins };
     });
+    if (!accepted) return;
+    if (char.coins?.pc >= 10 || char.coins?.pp >= 10 || char.coins?.pe >= 2) playSound('coins');
     toast('Monedas consolidadas a piezas de oro', 'gold');
   };
 
@@ -1156,7 +1156,8 @@ export default function SheetPage() {
       toast('No tienes suficientes monedas para ese gasto', 'danger');
       return;
     }
-    update((c) => ({ ...c, coins: nextCoins }));
+    if (!update((c) => ({ ...c, coins: nextCoins }))) return;
+    if (spendForm.amount > 0) playSound('coins');
     toast(`Gastado: ${spendForm.amount} ${spendForm.unit.toUpperCase()}`, 'gold');
   };
 
@@ -1318,6 +1319,7 @@ export default function SheetPage() {
                   }}
                 />
               )}
+              <ClassFrame hero={char} />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-sm flex-wrap">
@@ -1341,6 +1343,11 @@ export default function SheetPage() {
           </button>
 
           <div className="flex items-center gap-sm flex-wrap">
+            {canLevelUp && (
+              <button type="button" onClick={levelUp} className="promotion-ready">
+                <Icon name="upgrade" size={20} /> Subir a nivel {nextLvl}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setQuickTurnOpen((open) => !open)}
@@ -1611,8 +1618,9 @@ export default function SheetPage() {
                 <h3 className="text-label-lg font-semibold text-text-primary">Ataques</h3>
                 <div className="mt-xs flex flex-col gap-xs">
                   {attacks.map((attack, index) => (
-                    <div key={`${attack.name}-${index}`} className="flex items-center justify-between gap-xs rounded bg-surface-2 p-xs">
-                      <span className="min-w-0 truncate text-body-sm text-text-primary">{attack.name}</span>
+                    <div key={`${attack.name}-${index}`} className="quick-attack flex items-center justify-between gap-xs rounded bg-surface-2 p-xs">
+                      <CardArt attack={attack} />
+                      <span className="min-w-0 flex-1 break-words text-body-sm text-text-primary">{attack.name}</span>
                       <div className="flex shrink-0 gap-xs">
                         <button
                           type="button"
@@ -2170,10 +2178,7 @@ export default function SheetPage() {
                   aria-valuemax={effectiveMax}
                   aria-valuenow={displayedCurrentHp}
                 >
-                  <div
-                    className={`hp-bar-fill h-full rounded-full ${hpBarClass(char)}`}
-                    style={{ width: `${hpPct(char)}%` }}
-                  />
+                  <LifeFill key={char.id} pct={hpPct(char)} tone={hpBarClass(char)} value={displayedCurrentHp} />
                 </div>
 
                 {char.hp.current === 0 && (
@@ -2298,15 +2303,15 @@ export default function SheetPage() {
                 </div>
 
                 {attacks.length > 0 ? (
-                  <>
-                    <div className="flex flex-col gap-sm lg:hidden">
+                    <div className="attack-deck">
                       {attacks.map((atk, index) => (
                         <article
-                          key={`${atk.name}-mobile-${index}`}
-                          className="rounded-lg border border-outline/30 bg-surface-2/50 p-sm"
+                          key={`${atk.name}-${index}`}
+                          className="attack-card rounded-lg border border-outline/30 bg-surface-2/50 p-sm"
                         >
                           <div className="flex items-start justify-between gap-xs">
-                            <div className="min-w-0">
+                            <CardArt attack={atk} />
+                            <div className="min-w-0 flex-1">
                               <h3 className="break-words text-body-sm font-semibold text-text-primary">
                                 {atk.name}
                               </h3>
@@ -2337,7 +2342,7 @@ export default function SheetPage() {
                               onClick={() => rollCheck(atk.name, atk.displayBonus, 'attack', atk.dmg)}
                               className="inline-flex min-h-11 items-center justify-center gap-xs rounded border border-accent-gold/45 bg-surface-1 px-xs text-label-sm font-semibold text-accent-gold"
                             >
-                              Impacto +{atk.displayBonus}
+                              Impacto {signed(atk.displayBonus)}
                               <Icon name="casino" size={14} />
                             </button>
                             <button
@@ -2352,66 +2357,6 @@ export default function SheetPage() {
                         </article>
                       ))}
                     </div>
-                    <div className="hidden overflow-x-auto lg:block">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-outline/40 text-label-sm text-text-secondary uppercase">
-                          <th className="py-sm pr-sm font-semibold">Arma / Truco</th>
-                          <th className="py-sm px-sm font-semibold text-center">Impacto</th>
-                          <th className="py-sm px-sm font-semibold text-right">Daño</th>
-                          <th className="py-sm pl-sm font-semibold text-right">Tipo</th>
-                          <th className="py-sm pl-sm font-semibold text-right">Acciones</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-outline/20 text-body-md">
-                        {attacks.map((atk, index) => (
-                          <tr key={`${atk.name}-${index}`} className="hover:bg-surface-2/60 transition-colors">
-                            <td className="py-sm pr-sm font-medium text-text-primary">{atk.name}</td>
-                            <td className="py-sm px-sm text-center">
-                              <button
-                                onClick={() => rollCheck(atk.name, atk.displayBonus, 'attack', atk.dmg)}
-                                className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border border-accent-gold/45 text-accent-gold font-bold text-label-lg tabular-data"
-                              >
-                                <span>+{atk.displayBonus}</span>
-                                <Icon name="casino" size={14} />
-                              </button>
-                            </td>
-                            <td className="py-sm px-sm text-right">
-                              <button
-                                onClick={() => rollDamage(atk.name, atk.dmg)}
-                                className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border-subtle text-text-primary font-semibold text-label-lg tabular-data"
-                              >
-                                <span>{atk.dmg}</span>
-                                <Icon name="casino" size={13} className="opacity-70" />
-                              </button>
-                            </td>
-                            <td className="py-sm pl-sm text-right text-body-sm text-text-secondary">
-                              {atk.type}
-                            </td>
-                            <td className="py-sm pl-sm text-right">
-                              <div className="inline-flex items-center gap-xs">
-                                <button
-                                  onClick={() => openAttackModal(index)}
-                                  aria-label={`Editar ${atk.name}`}
-                                  className="w-7 h-7 rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold flex items-center justify-center"
-                                >
-                                  <Icon name="edit" size={14} />
-                                </button>
-                                <button
-                                  onClick={() => deleteAttack(index)}
-                                  aria-label={`Eliminar ${atk.name}`}
-                                  className="w-7 h-7 rounded bg-surface-2 border-subtle text-text-secondary hover:text-semantic-danger flex items-center justify-center"
-                                >
-                                  <Icon name="close" size={14} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    </div>
-                  </>
                 ) : (
                   <div className="border-2 border-dashed border-outline/60 rounded-lg p-xl text-center flex flex-col items-center gap-sm">
                     <Icon name="swords" size={32} className="text-text-secondary" />
@@ -2518,7 +2463,7 @@ export default function SheetPage() {
             className={`${sheetSectionVisibility('equipo')} flex-col gap-md`}
           >
             <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
-              <h2 id="progreso" className="epic-heading text-title-md text-accent-gold">Progreso</h2>
+              <h2 id="progreso" className="scroll-mt-[16rem] epic-heading text-title-md text-accent-gold">Progreso</h2>
               {milestones ? <p className="text-accent-gold">Progresión por hitos · {char.milestones || 0} disponibles</p> : <>
               <div className="flex items-center justify-between gap-sm text-body-sm">
                 <label htmlFor="xp-input" className="text-text-secondary">
@@ -2535,31 +2480,14 @@ export default function SheetPage() {
                   className="inline-editable w-28 text-right text-text-primary tabular-data p-xs"
                 />
               </div>
-              <div className="flex flex-col gap-1">
-                <div className="h-2 w-full rounded-full bg-surface-2 overflow-hidden border border-outline/30">
-                  <div
-                    className={`h-full transition-all duration-300 ${
-                      canLevelUp ? 'bg-semantic-hp' : 'bg-accent-gold'
-                    }`}
-                    style={{ width: `${xpProgress}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-label-sm text-text-muted tabular-data">
-                  <span>{currentExp.toLocaleString('es-ES')} PX</span>
-                  <span>
-                    {isMaxLevel
-                      ? 'Nivel máximo'
-                      : `Sig. nivel: ${nextLevelXp.toLocaleString('es-ES')} PX`}
-                  </span>
-                </div>
-              </div>
+              <ExperienceBar key={char.id + ':' + char.level} hero={char} />
               <div className="flex items-center gap-1 flex-wrap">
                 {[100, 250, 500, 1000].map((amt) => (
                   <button
                     key={amt}
                     type="button"
                     onClick={() => addExp(amt)}
-                    className="flex-1 min-w-[3.25rem] px-xs py-1 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/60 tabular-data transition-colors"
+                    className="min-h-11 flex-1 min-w-[3.25rem] px-xs py-1 rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/60 tabular-data transition-colors"
                   >
                     +{amt}
                   </button>
@@ -2573,7 +2501,7 @@ export default function SheetPage() {
                 <button
                   onClick={levelUp}
                   disabled={isMaxLevel}
-                  className={`inline-flex items-center gap-xs px-sm py-xs rounded text-label-sm font-semibold transition-colors ${
+                  className={`min-h-11 inline-flex items-center gap-xs px-sm py-xs rounded text-label-sm font-semibold transition-colors ${
                     isMaxLevel
                       ? 'bg-surface-2 border border-outline/30 text-text-muted opacity-50 cursor-not-allowed'
                       : canLevelUp
@@ -2604,6 +2532,7 @@ export default function SheetPage() {
                                 ...nextCharacter,
                                 hp: { ...c.hp, current: 0 },
                                 concentration: null,
+                                concentrationId: null,
                                 dead: true,
                                 deathSaves: { ok: 0, fail: 3, stable: false, dead: true },
                               };
@@ -3236,7 +3165,11 @@ export default function SheetPage() {
         </div>
       )}
 
+      {promotion?.before.id === char.id && char.level === promotion.before.level + 1 && (
+        <LevelCelebration promotion={promotion} hero={char} onClose={() => setPromotion(null)} />
+      )}
       <LevelUpModal
+        abilities={abilities}
         open={levelUpOpen}
         onClose={() => setLevelUpOpen(false)}
         onConfirm={confirmLevelUp}

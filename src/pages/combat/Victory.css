@@ -1,0 +1,68 @@
+body:has(.victory[open]) { overflow: hidden; }
+.victory[open] {
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  padding: 0;
+  max-height: 92dvh;
+  width: min(92vw,32rem);
+  color: var(--text-primary);
+  background: var(--bg-surface-1);
+  border-radius: 1rem;
+  border: 1px solid var(--accent-gold);
+  box-shadow: 0 20px 100px #000b;
+  overflow-wrap: anywhere;
+}
+.victory::backdrop { background: #060810d9; backdrop-filter: blur(5px); }
+.victory-scroll { overflow-y: auto; overscroll-behavior: contain; }
+.victory-art {
+  text-align: center;
+  padding: clamp(1rem,6vh,3.5rem) 1rem 1rem;
+  color: #fff3da;
+  background: linear-gradient(180deg,#130d1733,#090b1099 56%,#090b10), url('../../assets/art/campaign-banner-800.webp') center 46% / cover;
+  text-shadow: 0 2px 8px #000;
+}
+.victory-art h2 {
+  color: #ffdf9f;
+  font-size: clamp(2rem,10vw,3.3rem);
+  line-height: 1.3;
+  letter-spacing: .05em;
+}
+.victory-crest { display: flex; justify-content: center; align-items: center; gap: .8rem; color: #ffda92; }
+.victory-crest::before,.victory-crest::after {
+  content: '';
+  height: 8px;
+  width: 24%;
+  background: linear-gradient(90deg,transparent,currentColor);
+  clip-path: polygon(0 45%,90% 45%,95% 0,100% 50%,95% 100%,90% 55%,0 55%);
+}
+.victory-crest::after { transform: scaleX(-1); }
+.victory-rewards { padding: 1rem 5%; }
+.victory-rewards h3 { color: var(--accent-gold); margin: 1rem 0 .35rem; }
+.victory-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .35rem .75rem;
+  justify-content: space-between;
+  padding: .65rem 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.victory-row span { color: var(--semantic-hp); font-weight: 600; }
+.victory > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  margin: .5rem 5% 1.25rem;
+  min-height: 46px;
+  background: var(--accent-gold);
+  color: var(--bg-canvas);
+  border-radius: .5rem;
+  font-weight: 700;
+}
+@media (prefers-reduced-motion:no-preference) {
+  [data-effects=true] .victory[open] { animation: victory-rise .42s cubic-bezier(.2,.7,.25,1); }
+  [data-effects=true] .victory-crest { animation: victory-rise .52s .15s both; }
+}
+@keyframes victory-rise { from { opacity: 0; transform: translateY(12px) scale(.96); } }

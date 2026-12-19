@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
+import ExperienceBar from '../../components/sheet/ExperienceBar';
 import { isEncounterEnemy, recentReward } from '../../utils/combatNavigation';
 import { currencies, pendingXp, rewardProgress, splitRewards } from '../../utils/encounterRewards';
 import './EncounterResults.css';
+import './Victory.css';
 
 const outcomes = [
   ['Victoria', 'emoji_events'], ['Resolución pacífica', 'handshake'],
@@ -111,7 +113,41 @@ export function EncounterResults({ encounter, heroes, present, milestones, loot,
   </dialog>;
 }
 
-export function RewardNotice({ results, hero, campaignId }) {
+export function Victory({ result, onDismiss }) {
+  const dialog = useRef(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element.showModal();
+    return () => element.close();
+  }, []);
+  return <dialog ref={dialog} className="victory" aria-labelledby="victory-heading" onCancel={onDismiss}>
+    <div className="victory-scroll">
+      <div className="victory-art">
+        <div className="victory-crest"><Icon name="emoji_events" size={32} fill /></div>
+        <h2 id="victory-heading" className="epic-heading">Victoria</h2>
+        {result.title && <p>{result.title}</p>}
+      </div>
+      <div className="victory-rewards">
+        <p className="text-center text-body-sm text-text-secondary">
+          Ronda {result.round} · {result.fallen === 1 ? '1 enemigo caído' : result.fallen + ' enemigos caídos'}
+        </p>
+        {result.note && <p className="mt-sm text-center">{result.note}</p>}
+        {!!result.rows.length && <h3 className="epic-heading">Recompensas</h3>}
+        {result.rows.map(row => <div className="victory-row" key={row.id}>
+          <strong>{row.name}</strong><span>{rewardText(row)}</span>
+        </div>)}
+        {!!result.items?.length && <>
+          <h3 className="epic-heading">Botín disponible en Mesa</h3>
+          <p>{result.items.join(' · ')}</p>
+        </>}
+      </div>
+    </div>
+    <button type="button" onClick={onDismiss}>Continuar <Icon name="arrow_forward" /></button>
+  </dialog>;
+}
+
+export function RewardNotice({ results, hero, campaignId, milestones }) {
+  const [showVictory, setShowVictory] = useState(false);
   const [now, setNow] = useState(Date.now);
   const item = recentReward(results, hero?.id, now);
   const storageKey = 'dd5e-reward-seen-' + campaignId + '-' + hero?.id;
@@ -132,9 +168,15 @@ export function RewardNotice({ results, hero, campaignId }) {
   return <section className="flex items-start gap-sm rounded-lg border-ornate bg-surface-1 p-md" aria-label="Recompensa reciente">
     <div className="min-w-0 flex-1 break-words">
       <p className="text-label-sm text-text-secondary">{item.outcome} · {item.title || hero.name}</p>
+      {item.outcome === 'Victoria' && <>
+        <button type="button" className="flex min-h-11 items-center gap-xs font-semibold text-accent-gold" onClick={() => setShowVictory(true)}>
+          <Icon name="emoji_events" fill /> Ver victoria
+        </button>
+        {showVictory && <Victory result={{ ...item, rows: [{ ...row, name: hero.name }] }} onDismiss={() => setShowVictory(false)} />}
+      </>}
       <strong className="text-accent-gold">{rewardText(row)}</strong>
-      {!row.milestone && !hero.milestones && <Progress hero={hero} xp={0}/>}
-      <Link onClick={dismiss} className="inline-block pt-sm text-label-lg text-semantic-hp" to={'/hoja/' + hero.id + (row.milestone ? '#progreso' : '')}>Ver ficha →</Link>
+      {!milestones && !row.milestone && <ExperienceBar hero={hero} award={row.xp} />}
+      <Link onClick={dismiss} className="inline-block pt-sm text-label-lg text-semantic-hp" to={'/hoja/' + hero.id + '#progreso'}>Ver progreso →</Link>
     </div>
     <button type="button" onClick={dismiss} className="min-h-11 min-w-11 text-text-secondary" aria-label="Descartar aviso de recompensa"><Icon name="close" size={18}/></button>
   </section>;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useGame } from '../../context/GameContext';
-import { damageTypes, enraged, monsterHint, monsterProfile } from '../../utils/monsterRules';
+import { canRecharge, damageTypes, enraged, monsterHint, monsterProfile } from '../../utils/monsterRules';
 import { diceSidesForFormula, parseAndRollFormula, signed, effectiveRollMode } from '../../utils/character';
 import { isEncounterEnemy } from '../../utils/combatNavigation';
 
@@ -36,6 +36,7 @@ export default function MonsterPanel({ creatures, entry, active, encounter, setE
     try { await task(); } finally { setBusy(false); }
   }
   async function recharge() {
+    if (!canAct || !canRecharge(entry)) return;
     const roll = await requestDiceRoll({ title:'Recarga · ' + entry.name, dice:[6] });
     if (!roll) return;
     const ready = roll.rolls[0] >= profile.recharge;
@@ -68,7 +69,9 @@ export default function MonsterPanel({ creatures, entry, active, encounter, setE
       <button disabled={busy || !canAct || !target || entry.actionUsed || used>=profile.strikes || !entry.atkDmg}
         onClick={()=>run(()=>strike(entry,target))}>{entry.atkName || 'Ataque'} {signed(bonus)} · {used}/{profile.strikes}</button>
       {profile.skill && (entry.spentSkill && profile.recharge ?
-        <button disabled={busy || !canAct || entry.rechargeRolled} onClick={()=>run(recharge)}>Recargar d6 · {profile.recharge}+</button> :
+        <button disabled={busy || !canAct || !canRecharge(entry)} onClick={()=>run(recharge)}>
+          {entry.skillUsed || entry.rechargeRolled ? 'Recarga el próximo turno' : 'Recargar d6 · '+profile.recharge+'+'}
+        </button> :
         <button disabled={busy || !canAct || entry.actionUsed || entry.skillUsed || used>0} onClick={()=>run(useSkill)}>{profile.skill} {profile.skillDamage}</button>)}
       {profile.legendary > 0 && <button disabled={busy || !alive || !active || canAct || inLair || entry.lastLegendaryTurn===encounter.turnId ||
         (entry.legendaryUsed || 0)>=profile.legendary || !target || !entry.atkDmg}
@@ -94,6 +97,9 @@ export default function MonsterPanel({ creatures, entry, active, encounter, setE
       <summary>Configurar habilidades, defensas y jefe</summary>
       <div className="tool-stack">
         <p>Perfil editable de esta criatura. Los ataques múltiples se tiran uno por uno para poder cambiar de objetivo.</p>
+        {isEncounterEnemy(entry) && !lair && !profile.legendary && !profile.phase &&
+          <label className="flex items-center gap-sm"><input type="checkbox" checked={!!profile.boss}
+            onChange={e => configure('boss', e.target.checked)} /> Destacar como jefe de encuentro</label>}
         <div className="tool-fields">
           <label>Salvación de CON<input type="number" min="-10" max="30" value={profile.conSave ?? 0} onChange={e=>configure('conSave',Math.max(-10,Math.min(30,Number(e.target.value))))}/></label>
           {[['strikes','Ataques por acción',[1,2,3,4,5,6]],['recharge','Recarga en d6',[0,2,3,4,5,6]],['legendary','Usos legendarios',[0,1,2,3,4,5]],['phase','Fase 2 al llegar a',[0,25,50,75]],['phaseBonus','Bono de ataque en fase 2',[0,1,2,3,4,5]]].map(([key,label,values])=>

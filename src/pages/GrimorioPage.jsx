@@ -1,3 +1,5 @@
+import { CardArt } from '../components/GameArt';
+import { playSound } from '../utils/gameSound';
 import PlayGuide from '../components/PlayGuide';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
@@ -363,10 +365,13 @@ export default function GrimorioPage() {
       return { ...c, slots: { ...characterSpellSlots(c), [slotKey]: next } };
     });
 
-  const setConcentration = (spell) => {
+  const completeCast = (spell) => {
     if (spell.conc) {
-      updateCharacter(char.id, (c) => ({ ...c, concentration: spell.name }));
+      const concentrationId = crypto.randomUUID();
+      if (!updateCharacter(char.id, (c) => ({ ...c, concentration: spell.name, concentrationId }))) return false;
     }
+    playSound('magic');
+    return true;
   };
 
   const castRitual = (spell) => {
@@ -381,7 +386,7 @@ export default function GrimorioPage() {
     }
     if (spell.conc && char.concentration && char.concentration !== spell.name &&
         !window.confirm('¿Terminar la concentración en ' + char.concentration + ' para lanzar ' + spell.name + '?')) return;
-    setConcentration(spell);
+    if (!completeCast(spell)) return;
     toast(`Ritual lanzado: ${spell.name} (+10 min, sin gastar ranura)`, 'gold');
   };
 
@@ -399,7 +404,7 @@ export default function GrimorioPage() {
     if (spell.conc && char.concentration && char.concentration !== spell.name &&
         !window.confirm('¿Terminar la concentración en ' + char.concentration + ' para lanzar ' + spell.name + '?')) return;
     if (spell.level === 0) {
-      setConcentration(spell);
+      if (!completeCast(spell)) return;
       toast(`Truco lanzado: ${spell.name}`, 'magic');
       return;
     }
@@ -407,8 +412,7 @@ export default function GrimorioPage() {
     const ownSlots = ordinarySlots[desired] || [];
     const ownIdx = ownSlots.findIndex(Boolean);
     if (ownIdx !== -1) {
-      spendSlot(desired, ownIdx);
-      setConcentration(spell);
+      if (!spendSlot(desired, ownIdx) || !completeCast(spell)) return;
       toast(`Conjuro lanzado: ${spell.name} (ranura nivel ${desired})`, 'magic');
       return;
     }
@@ -416,8 +420,7 @@ export default function GrimorioPage() {
       const pact = characterPactSlots(char);
       const pactIdx = pact.findIndex(Boolean);
       if (pactIdx !== -1) {
-        spendSlot(PACT_SLOT_KEY, pactIdx);
-        setConcentration(spell);
+        if (!spendSlot(PACT_SLOT_KEY, pactIdx) || !completeCast(spell)) return;
         toast(`Conjuro lanzado: ${spell.name} (ranura de Pacto)`, 'magic');
         return;
       }
@@ -545,7 +548,7 @@ export default function GrimorioPage() {
             </div>
             {char.concentration ? (
               <button
-                onClick={() => updateCharacter(char.id, (c) => ({ ...c, concentration: null }))}
+                onClick={() => updateCharacter(char.id, (c) => ({ ...c, concentration: null, concentrationId: null }))}
                 title="Terminar concentración"
                 className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm hover:bg-surface-hover"
               >
@@ -711,13 +714,14 @@ export default function GrimorioPage() {
                     tabIndex={0}
                     onClick={() => openDetail(spell)}
                     onKeyDown={(e) => e.key === 'Enter' && openDetail(spell)}
-                    className={`py-md px-sm flex items-center justify-between gap-md cursor-pointer hover:bg-surface-2 rounded transition-colors ${
+                    className={`spell-card py-sm px-sm cursor-pointer hover:bg-surface-2 rounded transition-colors ${
                       selected.id === spell.id ? 'bg-surface-2 border-l-2 border-accent-gold' : ''
                     }`}
                   >
+                    <CardArt spell={spell} />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-sm">
-                        <span className="font-semibold text-text-primary text-body-md truncate">
+                      <div className="flex items-center flex-wrap gap-sm">
+                        <span className="font-semibold text-text-primary text-body-md break-words">
                           {spell.name}
                         </span>
                         {spell.conc && (
@@ -798,7 +802,8 @@ export default function GrimorioPage() {
 
           {selected && <aside className="hidden lg:flex lg:col-span-5 bg-surface-1 border-ornate rounded-lg p-lg flex-col gap-md sticky top-24">
             <div className="flex items-start justify-between gap-sm border-b border-outline/40 pb-md">
-              <div>
+              <CardArt spell={selected} />
+              <div className="min-w-0 flex-1 break-words">
                 <span className="text-label-sm text-accent-gold uppercase tracking-wider">
                   {levelLabel(selected.level)} · {selected.school}
                 </span>
@@ -846,7 +851,8 @@ export default function GrimorioPage() {
                 className="bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg w-full max-w-[28rem] max-h-[calc(100dvh-2rem)] overflow-y-auto flex flex-col gap-md"
               >
                 <div className="flex items-start justify-between gap-sm border-b border-outline/40 pb-md">
-                  <div>
+                  <CardArt spell={selected} />
+                  <div className="min-w-0 flex-1 break-words">
                     <span className="text-label-sm text-accent-gold uppercase tracking-wider">
                       {levelLabel(selected.level)} · {selected.school}
                     </span>

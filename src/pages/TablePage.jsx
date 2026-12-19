@@ -1,3 +1,6 @@
+import { LifeFill } from '../components/GameArt';
+import { playSound } from '../utils/gameSound';
+import { turnId } from '../utils/combatSession';
 import PlayGuide from '../components/PlayGuide';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -92,6 +95,7 @@ const normalizeLiveCombatant = (turn, index, liveTable) => {
     name: kind === 'hero' && typeof turn.name === 'string' ? turn.name : enemyName,
     initiative,
     active: Boolean(turn.active),
+    protectedTarget: Boolean(turn.protectedTarget),
     healthStatus: liveTable.showHealth !== false && PUBLIC_ENEMY_HEALTH_STATUSES.has(turn.healthStatus)
       ? turn.healthStatus
       : null,
@@ -175,6 +179,7 @@ export default function TablePage() {
     normalizeLiveCombatant(entry, index, liveTable),
   );
   const activeLiveTurn = liveTurns.find((turn) => turn.active) || liveTurns[0];
+  const turnKey = activeLiveTurn?.id ? turnId(liveTable) : null;
   const activeName = activeLiveTurn?.kind === 'enemy' ? 'Enemigo' : activeLiveTurn?.name || 'Héroe';
   const rawCombatTargets = campaignState.combatTargets;
   const combatTargets = rawCombatTargets && typeof rawCombatTargets === 'object' && !Array.isArray(rawCombatTargets)
@@ -184,7 +189,7 @@ export default function TablePage() {
     ? combatTargets[selectedCharacter.id]
     : '';
   const selectedCombatTarget = liveCombatants.find(
-    (combatant) => combatant.kind === 'enemy' && combatant.id === selectedTargetId,
+    (combatant) => combatant.kind === 'enemy' && !combatant.protectedTarget && combatant.id === selectedTargetId,
   ) || null;
   const poll = normalizePlayerPoll(campaignState.playerPoll);
   const pollCounts = countPlayerPollVotes(poll);
@@ -244,24 +249,21 @@ export default function TablePage() {
   }, [alertPreferences.key, alertSettings, alertStorageKey]);
 
   useEffect(() => {
-    const turnKey = activeLiveTurn?.id
-      ? `${liveTable?.round || 0}:${activeLiveTurn.id}`
-      : null;
     if (lastActiveTurnId.current === undefined) {
       lastActiveTurnId.current = turnKey;
       return;
     }
     if (lastActiveTurnId.current !== turnKey && activeCharacterTurn && alertSettings.turnAlerts) {
+      playSound('turn');
       toast(`Es tu turno, ${selectedCharacter?.name || 'aventurero'}.`, 'gold');
       if (alertSettings.haptics && typeof navigator.vibrate === 'function') navigator.vibrate(35);
     }
     lastActiveTurnId.current = turnKey;
   }, [
     activeCharacterTurn,
-    activeLiveTurn?.id,
+    turnKey,
     alertSettings.haptics,
     alertSettings.turnAlerts,
-    liveTable?.round,
     selectedCharacter?.name,
     toast,
   ]);
@@ -312,6 +314,7 @@ export default function TablePage() {
     (combatUserId && campaignState.combatSession.claims[selectedCharacter?.id] === combatUserId);
   const toggleCombatTarget = (enemyId) => {
     if (previewMode || !selectedCharacter || !targetAllowed) return;
+    if (liveCombatants.some(c=>c.id===enemyId && c.protectedTarget)) return;
     updateCampaignState((current) => {
       const currentTargets = current.combatTargets;
       const nextTargets = currentTargets && typeof currentTargets === 'object' && !Array.isArray(currentTargets)
@@ -627,6 +630,7 @@ export default function TablePage() {
         )}
         {!previewMode && !liveTable && selectedCharacter && (
           <RewardNotice key={[campaignId, selectedCharacter.id, campaignState.encounterResults?.[0]?.id].join('/')}
+            milestones={campaignState.progression === 'milestones'}
             campaignId={campaignId} results={campaignState.encounterResults} hero={selectedCharacter} />
         )}
         {!selectedCharacter && (
@@ -914,7 +918,7 @@ export default function TablePage() {
                           </span>
                         )}
                       </div>
-                      {combatant.kind === 'enemy' && (
+                      {combatant.kind === 'enemy' && !combatant.protectedTarget && (
                         <div className="mt-sm flex items-center justify-between gap-xs">
                           {combatant.healthStatus && (
                             <span className="text-label-sm text-text-secondary">
@@ -1352,7 +1356,7 @@ export default function TablePage() {
                 </div>
                 {showHealth && (
                   <div className="mt-xs h-1.5 overflow-hidden rounded-full bg-surface-1">
-                    <div className={`h-full rounded-full ${hpBarClass(character)}`} style={{ width: `${hpPct(character)}%` }} />
+                    <LifeFill key={character.id} pct={hpPct(character)} tone={hpBarClass(character)} value={effectiveCurrentHp(character)} />
                   </div>
                 )}
                 {showConditions && Array.isArray(character.conditions) && character.conditions.length > 0 && (

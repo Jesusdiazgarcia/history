@@ -1,6 +1,13 @@
+// Older saves have no cast ID. They can only match an older, untagged cast.
+export function matchesConcentration(entry, hero, check) {
+  if (!entry || !check) return false;
+  if (!check.spell) return !hero?.concentration && !!entry.conditions?.includes('Concentración');
+  return hero?.concentration === check.spell &&
+    (hero.concentrationId ?? null) === (check.castId ?? null);
+}
+
 export function pendingConcentration(entry, hero, dc) {
-  return entry?.pendingSaves?.find(check=>check.dc===dc && (check.spell ?
-    hero?.concentration===check.spell : entry.conditions?.includes('Concentración')));
+  return entry?.pendingSaves?.find(check=>check.dc===dc && matchesConcentration(entry,hero,check));
 }
 
 export function resolveConcentration(entry, id, passed) {
@@ -30,8 +37,22 @@ export function isCriticalHit(naturalRoll, targetConditions = [], withinFiveFeet
       ['Paralizado', 'Inconsciente'].some((condition) => targetConditions.includes(condition)));
 }
 
+export function isLairAction(entry) {
+  return entry?.lair===true || !!entry?.lairOwner ||
+    (entry?.kind==='npc' && /^Acción de Guarida(?: \(\d+\))?$/i.test(entry.name || ''));
+}
+
+export function canChangeHp(entry) {
+  return !!entry && !isLairAction(entry);
+}
+
 export function isCombatantTurnEligible(entry) {
-  return entry?.kind !== 'npc' || (entry.side !== 'scenery' && Number(entry.hp) > 0);
+  return isLairAction(entry) || entry?.kind !== 'npc' || (entry.side !== 'scenery' && Number(entry.hp) > 0);
+}
+
+export function inTurnOrder(entry, entries) {
+  return isCombatantTurnEligible(entry) && (!entry.lairOwner ||
+    entries.some(owner=>owner.id===entry.lairOwner && owner.hp>0));
 }
 
 export function resetEncounterEntries(entries) {

@@ -1,0 +1,16 @@
+{
+  "name": "ivory",
+  "systemName": "ivory",
+  "material": {
+    "type": "color",
+    "diffuseTexture": {
+      "light": "../default/diffuse-light.png",
+      "dark": "../default/diffuse-dark.png"
+    },
+    "bumpTexture": "../default/normal.png",
+    "bumpLevel": 0.28,
+    "specularTexture": "surface.svg",
+    "specularPower": 4
+  },
+  "diceAvailable": ["d4", "d6", "d8", "d10", "d12", "d20", "d100"]
+}

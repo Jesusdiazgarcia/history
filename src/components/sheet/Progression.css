@@ -1,0 +1,179 @@
+.xp-meter {
+  --glow: var(--accent-gold);
+  margin-block: .35rem;
+  font-variant-numeric: tabular-nums;
+}
+.xp-meter[data-ready=true] { --glow: var(--semantic-hp); }
+.xp-meter-label {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .2rem .6rem;
+  margin-bottom: .5rem;
+  color: var(--text-secondary);
+  font-size: .82rem;
+}
+.xp-meter-label strong, .xp-meter[data-ready=true] .xp-meter-label span { color: var(--glow); }
+.xp-meter [role=progressbar] {
+  height: .57rem;
+  border-radius: 1rem;
+  background: var(--bg-surface-2);
+  box-shadow: inset 0 1px 4px #0007;
+}
+.xp-meter [role=progressbar] > div {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb,var(--glow) 62%,#000), var(--glow) 86%, #fff7d9);
+  box-shadow: 0 0 10px color-mix(in srgb,var(--glow) 28%,transparent);
+}
+.promotion-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  min-height: 44px;
+  padding: .4rem .75rem;
+  border-radius: .6rem;
+  color: var(--semantic-hp);
+  border: 1px solid currentColor;
+  font-weight: 700;
+  font-size: .9rem;
+}
+.promotion-ready:hover { background: color-mix(in srgb,var(--semantic-hp) 14%,transparent); }
+
+body:has(.level-celebration[open]) { overflow: hidden; }
+.level-celebration[open] {
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  padding: 0;
+  width: min(93vw, 30rem);
+  max-height: 92dvh;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  border: 1px solid color-mix(in srgb,var(--accent-gold) 77%,transparent);
+  border-radius: 1rem;
+  background: var(--bg-surface-1);
+  color: var(--text-primary);
+  box-shadow: 0 24px 110px #000c, 0 0 56px #edb24f1f;
+}
+.level-celebration::backdrop { background: #030509d9; backdrop-filter: blur(5px); }
+.promotion-scroll { overflow-y: auto; overscroll-behavior: contain; }
+.promotion-art {
+  position: relative;
+  isolation: isolate;
+  text-align: center;
+  padding: clamp(1.4rem, 5vh, 2.5rem) 1rem 1.2rem;
+  background: linear-gradient(#06081634, #06081655 32%, #090c14ef 86%, #090c14),
+    var(--class-art) center 38% / cover;
+  border-bottom: 1px solid #d89c4444;
+  color: #f5ede1;
+  text-shadow: 0 2px 8px #000;
+}
+.promotion-art h2 {
+  color: #ffe0a1;
+  font-size: clamp(1.25rem,5.8vw,1.85rem);
+  line-height: 1.25;
+  margin: 1rem 0 .3rem;
+}
+.promotion-art p { font-size: .94rem; }
+.promotion-medal {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: auto;
+  width: 5rem;
+  aspect-ratio: 1;
+  font-size: 2.6rem;
+  line-height: 1;
+  font-weight: 800;
+  color: #ffdfa0;
+  border: 2px solid #ffdfa0;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at top,#584027,#19181e 64%);
+  box-shadow: inset 0 0 0 4px #13141b, inset 0 0 0 5px #967242, 0 0 26px #ffbb5688, 0 4px 24px #000;
+}
+.promotion-medal::before, .promotion-medal::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  transform: rotate(45deg);
+  border: 1px solid #f7cc7a;
+  z-index: -1;
+  background: #161624b8;
+}
+.promotion-medal::after { inset: -7px; border-radius: 50%; background: transparent; border-color: #ffdfa086; }
+.promotion-sparks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.promotion-sparks i {
+  position: absolute;
+  bottom: 28%;
+  width: 4px;
+  height: 4px;
+  transform: rotate(45deg);
+  background: #ffe5a5;
+  box-shadow: 0 0 9px 1px #ffb657;
+  opacity: 0;
+}
+.promotion-content { padding: 0 1.25rem; }
+.promotion-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-evenly;
+  gap: .45rem 1rem;
+  padding: 1rem 0;
+  font-size: .9rem;
+  border-bottom: 1px solid #899cc531;
+  margin-bottom: .4rem;
+  font-weight: 700;
+}
+.promotion-stats span, .promotion-row { display: flex; align-items: center; gap: .4rem; }
+.promotion-stats span:first-child { color: var(--semantic-hp); }
+.promotion-row {
+  align-items: flex-start;
+  gap: .7rem;
+  padding-block: .5rem;
+  font-size: .92rem;
+  color: var(--accent-gold);
+}
+.promotion-row strong { color: var(--text-primary); }
+.promotion-row .material-symbols-outlined { flex-shrink: 0; }
+.promotion-row > div { min-width: 0; }
+.promotion-row p { margin-top: .15rem; color: var(--text-secondary); line-height: 1.45; }
+.promotion-abilities h3 { margin-top: .85rem; font-size: 1rem; color: var(--accent-gold); }
+.promotion-abilities small { display: block; margin-block: .5rem; color: var(--text-secondary); font-size: .78rem; }
+.level-celebration > button {
+  flex-shrink: 0;
+  margin: 1rem 1.25rem 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  min-height: 46px;
+  font-weight: 700;
+  background: var(--accent-gold);
+  color: var(--on-accent-gold, #191109);
+  border-radius: .65rem;
+}
+.level-celebration > button:hover { filter: brightness(1.08); }
+@media (max-height: 690px) {
+  .promotion-art { padding-block: 1.15rem .75rem; }
+  .promotion-art h2 { margin-block: .8rem .1rem; }
+  .promotion-medal { width: 3.5rem; font-size: 1.9rem; }
+  .promotion-content { padding-inline: .9rem; }
+  .promotion-stats { padding-block: .7rem; gap: .35rem .6rem; font-size: .82rem; }
+  .promotion-abilities h3 { margin-top: .5rem; }
+  .level-celebration > button { margin: .65rem .9rem .85rem; }
+}
+@keyframes level-rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes level-seal { from { opacity: .2; transform: scale(.7); } 70% { transform: scale(1.08); } }
+@keyframes level-sparks {
+  18% { opacity: .95; }
+  to { opacity: 0; transform: translateY(-9rem) rotate(165deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-effects=true] .level-celebration[open] { animation: level-rise .32s ease-out; }
+  [data-effects=true] .promotion-medal { animation: level-seal .55s .1s both; }
+  [data-effects=true] .promotion-sparks i { animation: level-sparks 1.65s ease-out; }
+  [data-effects=true] .promotion-content { animation: level-rise .35s .28s both; }
+  [data-effects=true] .promotion-ready { animation: level-rise .32s ease-out; }
+  [data-effects=true] .reward-progress span { transition: width .35s ease-out; }
+}

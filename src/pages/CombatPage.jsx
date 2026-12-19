@@ -1,4 +1,5 @@
 import PlayGuide from '../components/PlayGuide';
+import { attackSound, hasCoinReward, playSound } from '../utils/gameSound';
 import { explainCheck } from '../utils/guide';
 import Camp from '../components/Camp';
 import { settleTokens, closeAttack } from '../utils/tactics';
@@ -10,8 +11,10 @@ import { combatSnapshot, reverseCombatOperation } from '../utils/combatIntegrity
 import { areSyncValuesEqual } from '../utils/syncStatus';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Icon from '../components/Icon';
-import { EncounterResults } from './combat/EncounterResults';
-import { combatPhase, isEncounterEnemy } from '../utils/combatNavigation';
+import { EncounterResults, Victory } from './combat/EncounterResults';
+import { bossTitle, combatPhase, isEncounterEnemy } from '../utils/combatNavigation';
+import { LifeFill } from '../components/GameArt';
+import { announceCritical } from '../utils/gameArt';
 import { applyReward, closeEncounter, emptyLoot, pendingXp, splitRewards, combineRewards, trackParticipation } from '../utils/encounterRewards';
 import ArmorShield from '../components/ArmorShield';
 import CombatDirector from '../components/CombatDirector';
@@ -46,9 +49,13 @@ import { decrementActorEffects } from '../utils/dmTools';
 import { createLiveTableSnapshot } from '../utils/sessionBoard';
 import {
   isCombatantTurnEligible,
+  inTurnOrder,
+  canChangeHp,
+  isLairAction,
   isCriticalHit,
   resolveAttackRoll,
   resolveConcentration,
+  matchesConcentration,
   resetEncounterEntries,
 } from '../utils/combatRules';
 import CombatantPortrait from './combat/CombatantPortrait';
@@ -200,6 +207,8 @@ export default function CombatPage() {
   const favoriteChecks = favoriteChecksByCampaign[campaignId] || loadCombatFavorites(campaignId);
   const [lootForm, setLootForm] = useState(emptyLoot);
   const [finishing, setFinishing] = useState(null);
+  const [victoryId, setVictoryId] = useState(null);
+  const victory = victoryId && campaignState.encounterResults?.find(item => item.id === victoryId);
   const canFinish = !playerView && activeCampaign?.role !== 'member' && !isCampaignLoading;
   const reviewing = canFinish && finishing === campaignId;
   const [encounterEnv, setEncounterEnv] = useState('Mazmorra');
@@ -282,14 +291,18 @@ export default function CombatPage() {
   // Une los héroes del grupo con los combatientes guardados.
   useEffect(() => {
     setEncounter((prev) => {
-      const kept = prev.entries.filter(
-        (entry) => entry.kind !== 'hero' || characters.some((c) => c.id === entry.charId),
-      );
+      const heroes = new Map(characters.map(h=>[h.id,h]));
+      const kept = prev.entries.filter(entry=>entry.kind!=='hero' || heroes.has(entry.charId)).map(entry=>{
+        if (entry.kind!=='hero' || !entry.pendingSaves?.length) return entry;
+        const hero=heroes.get(entry.charId);
+        const pendingSaves=entry.pendingSaves.filter(check=>matchesConcentration(entry,hero,check));
+        return pendingSaves.length===entry.pendingSaves.length ? entry : {...entry,pendingSaves};
+      });
       const known = new Set(kept.filter((e) => e.kind === 'hero').map((e) => e.charId));
       const added = characters
         .filter((c) => !known.has(c.id))
         .map((c) => ({ id: `hero-${c.id}`, kind: 'hero', charId: c.id, init: 0, effects: [] }));
-      if (kept.length === prev.entries.length && added.length === 0) return prev;
+      if (kept.length === prev.entries.length && !added.length && kept.every((e,i)=>e===prev.entries[i])) return prev;
       return { ...prev, entries: [...kept, ...added] };
     });
   }, [characters, setEncounter]);
@@ -401,7 +414,7 @@ export default function CombatPage() {
     [encounter.entries, heroById, presentCharacterIds],
   );
   const turnOrder = useMemo(
-    () => sorted.filter(e=>isCombatantTurnEligible(e) && (!e.lairOwner || sorted.some(owner=>owner.id===e.lairOwner && owner.hp>0))),
+    () => sorted.filter(e=>inTurnOrder(e,sorted)),
     [sorted],
   );
   const activeIndex = turnOrder.findIndex((entry) => entry.id === encounter.activeId);
@@ -409,7 +422,7 @@ export default function CombatPage() {
   // Un combatiente sale del orden cuando cae: los PNJ a 0 PG y los héroes muertos.
   // Un héroe a 0 PG sigue en iniciativa: tira salvación contra muerte.
   const isOutOfTurn = (entry) => {
-    if (!entry) return false;
+    if (!entry || isLairAction(entry)) return false;
     if (entry.kind === 'hero') {
       const hero = heroById[entry.charId];
       return Boolean(hero?.dead);
@@ -601,7 +614,7 @@ export default function CombatPage() {
     }
     const supplied = entry => entry.kind === 'hero' && Number.isInteger(answers[entry.charId]?.natural) &&
       answers[entry.charId].natural >= 1 && answers[entry.charId].natural <= 20;
-    const diceSides = eligible.filter(entry => !supplied(entry)).flatMap((entry) => entry.initAdv ? [20, 20] : [20]);
+    const diceSides = eligible.filter(entry => !isLairAction(entry) && !supplied(entry)).flatMap((entry) => entry.initAdv ? [20, 20] : [20]);
     const roll = diceSides.length ? await requestDiceRoll({ title: 'Iniciativa', dice: diceSides }) : { rolls: [] };
     if (!roll) return;
     const current = latestCombat.current;
@@ -612,6 +625,7 @@ export default function CombatPage() {
     if (confirm && !confirm()) return false;
     let rollIndex = 0;
     const resultsById = new Map(eligible.map((entry) => {
+      if (isLairAction(entry)) return [entry.id,20];
       if (supplied(entry)) return [entry.id, answers[entry.charId].natural];
       const first = roll.rolls[rollIndex++];
       const second = entry.initAdv ? roll.rolls[rollIndex++] : null;
@@ -632,6 +646,7 @@ export default function CombatPage() {
       const order = entries.filter(entry => resultsById.has(entry.id)).sort(compareEntries);
       return { ...prev, ...trackParticipation(prev, presentCharacterIds, turnId), entries, activeId: order[0]?.id || null, round: 1, turnId };
     });
+    playSound('turn');
     toast('Iniciativa tirada. Empieza el primer turno', 'gold');
     return true;
   };
@@ -686,6 +701,7 @@ export default function CombatPage() {
         ].slice(0, 35),
       };
     });
+    playSound('turn');
     if (expiringEffects.length) {
       toast(`Terminan: ${expiringEffects.map((effect) => effect.name).join(', ')}`, 'gold');
     }
@@ -696,6 +712,7 @@ export default function CombatPage() {
     if (blockedByReaction()) return;
     if (!turnOrder.some((entry) => entry.id === id)) return;
     if (id === encounter.activeId) return;
+    playSound('turn');
     recordUndo('cambiar combatiente activo');
     const turnId = crypto.randomUUID();
     setEncounter((prev) => ({
@@ -797,7 +814,7 @@ export default function CombatPage() {
     event.preventDefault();
     const name = effectForm.name.trim();
     const targetId = effectForm.targetId || activeEntry?.id;
-    if (!name || !targetId) {
+    if (!name || !canChangeHp(sorted.find(e=>e.id===targetId))) {
       toast('Elige un objetivo y escribe el efecto', 'danger');
       return;
     }
@@ -831,7 +848,7 @@ export default function CombatPage() {
 
   const toggleCondition = (id, condition, shouldRecord = true) => {
     const target = encounter.entries.find((e) => e.id === id);
-    if (!target) return;
+    if (!canChangeHp(target)) return;
     if (shouldRecord) recordUndo(`estado ${condition}`);
     const current = target.conditions || [];
     const has = current.includes(condition);
@@ -849,7 +866,7 @@ export default function CombatPage() {
       updateCharacter(target.charId, (c) => ({
         ...c,
         conditions: nextConds,
-        ...(losesConcentration ? { concentration: '' } : {}),
+        ...(losesConcentration || (has && condition==='Concentración') ? { concentration: '', concentrationId: null } : {}),
       }));
     }
   };
@@ -974,6 +991,7 @@ export default function CombatPage() {
       }
       const mode = advantage === disadvantage ? 'normal' : advantage ? 'adv' : 'dis';
       const attackRoll = await requestDiceRoll({
+        attack: true, mode,
         title: `${attackerName}: ${atkName}`,
         dice: mode === 'normal' ? [20] : [20, 20],
       });
@@ -1008,6 +1026,8 @@ export default function CombatPage() {
         toast('El turno cambió antes de completar el ataque.','danger');
         return;
       }
+      playSound(attackSound({ name: atkName }));
+      if (critical && d20 !== 20) announceCritical();
       recordUndo('ataque de enemigo');
       if (source) setEncounter(prev=>({...prev,entries:prev.entries.map(e=>{
         if (e.id!==source.id) return e;
@@ -1029,6 +1049,7 @@ export default function CombatPage() {
     }
 
     const attackRoll = await requestDiceRoll({
+      attack: true,
       title: `${attackerName}: ${atkName}`,
       dice: [20],
     });
@@ -1045,6 +1066,7 @@ export default function CombatPage() {
     const dmgRes = rollDamageFormula(atkDmg, isCrit, damageRoll?.rolls || null) ||
       parseAndRollFormula(atkDmg, isCrit, damageRoll?.rolls || null);
     recordUndo('tirada de ataque');
+    playSound(attackSound({ name: atkName }));
     const dmgText = dmgRes ? ` · Daño ${dmgRes.total}` : '';
     const tag = isCrit ? ' ¡CRÍTICO!' : d20 === 1 ? ' ¡PIFIA!' : '';
     toast(`${attackerName} (${atkName}): ${total}${tag}${dmgText}`, isCrit ? 'heal' : d20 === 1 ? 'danger' : 'gold');
@@ -1110,7 +1132,7 @@ export default function CombatPage() {
     setEncounter((prev) => {
       const seen = {};
       const entries = prev.entries.map((e) => {
-        if (e.kind !== 'npc') return e;
+        if (e.kind !== 'npc' || isLairAction(e)) return e;
         const base = e.name.replace(/\s+\(\d+\)$/, '');
         if (seen[base] === undefined) {
           seen[base] = e.init;
@@ -1161,7 +1183,7 @@ export default function CombatPage() {
   const selectNpcSquad = (entry) => {
     const squadKey = entry.squadKey || entry.name.replace(/\s+\(\d+\)$/, '');
     const squadIds = encounter.entries
-      .filter((candidate) => candidate.kind === 'npc')
+      .filter((candidate) => candidate.kind === 'npc' && canChangeHp(candidate))
       .filter((candidate) => (candidate.squadKey || candidate.name.replace(/\s+\(\d+\)$/, '')) === squadKey)
       .map((candidate) => candidate.id);
     setSelectedTargets((current) => {
@@ -1275,6 +1297,7 @@ export default function CombatPage() {
         : Number(entry.initBonus) || 0;
     const roll = await requestDiceRoll({
       title: `Iniciativa: ${nameOf(entry)}`,
+      mode: entry.initAdv ? 'adv' : 'normal',
       dice: entry.initAdv ? [20, 20] : [20],
     });
     if (!roll) return;
@@ -1300,33 +1323,40 @@ export default function CombatPage() {
     }));
 
   const rollConcentration = async (entry, check) => {
+    const latestEntry = latestCombat.current?.encounter.entries.find(e=>e.id===entry.id);
+    if (!latestEntry?.pendingSaves?.some(s=>s.id===check.id) ||
+        !matchesConcentration(latestEntry,latestCombat.current.characters.find(h=>h.id===entry.charId),check)) return;
     const hero = heroById[entry.charId];
     const hasWarCaster = hero?.traits?.some(t=>t.name?.includes('Conjurador de Guerra'));
     const {mode} = hero ? effectiveRollMode(hero,'save',hasWarCaster?'adv':'normal','con') : {mode:'normal'};
     const bonus = hero ? saveTotal(hero,'con') : Number(entry.profile?.conSave || 0);
-    const roll = await requestDiceRoll({title:'Concentración · '+nameOf(entry),dice:mode==='normal'?[20]:[20,20]});
+    const roll = await requestDiceRoll({title:'Concentración · '+nameOf(entry),mode,dice:mode==='normal'?[20]:[20,20]});
     if (!roll) return;
     const latest = latestCombat.current;
-    if (!latest.encounter.entries.find(e=>e.id===entry.id)?.pendingSaves?.some(s=>s.id===check.id) ||
-      (check.spell && latest.characters.find(h=>h.id===entry.charId)?.concentration!==check.spell)) return;
+    const current = latest?.encounter.entries.find(e=>e.id===entry.id);
+    if (!current?.pendingSaves?.some(s=>s.id===check.id) ||
+        !matchesConcentration(current, latest.characters.find(h=>h.id===entry.charId), check)) return;
     const natural = mode==='dis'?Math.min(...roll.rolls):Math.max(...roll.rolls);
     const ok = natural+bonus>=check.dc;
     recordUndo('salvación de concentración');
     setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id!==entry.id?e:resolveConcentration(e,check.id,ok))}));
-    if (hero && !ok) updateCharacter(hero.id,h=>({...h,concentration:'',conditions:(h.conditions||[]).filter(c=>c!=='Concentración')}));
+    if (hero && !ok) updateCharacter(hero.id,h=>({...h,concentration:'',concentrationId:null,conditions:(h.conditions||[]).filter(c=>c!=='Concentración')}));
     const text = nameOf(entry)+' · '+natural+' '+signed(bonus)+' contra CD '+check.dc+' · '+(ok?'Mantiene concentración':'Pierde concentración');
     toast(text,ok?'heal':'danger');
     addCombatLog(text);
   };
   const queueSave = (entry,damage,spell) => {
     if (!entry) return;
-    const check = {id:crypto.randomUUID(),dc:Math.max(10,Math.floor(damage/2)),spell};
+    const hero = heroById[entry.charId];
+    const check = {id:crypto.randomUUID(),dc:Math.max(10,Math.floor(damage/2)),spell,
+      castId:spell ? hero?.concentrationId ?? null : null};
     setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id===entry.id?
-      {...e,pendingSaves:[...(e.pendingSaves||[]).filter(s=>s.spell===spell),check]}:e)}));
+      {...e,pendingSaves:[...(e.pendingSaves||[]).filter(s=>matchesConcentration(e,hero,s)),check]}:e)}));
     toast(nameOf(entry)+' · Concentración CD '+check.dc,'danger',{label:'Tirar CON',onClick:()=>rollConcentration(entry,check)});
   };
 
   const changeHp = (entry, amount, shouldRecord = true, critical = false, sourceId = null, damageType = null) => {
+    if (!canChangeHp(entry)) return;
     if (entry.kind === 'hero') {
       const hero = heroById[entry.charId];
       if (!hero) return;
@@ -1384,12 +1414,14 @@ export default function CombatPage() {
         return;
       }
       const next = Math.max(0, Math.min(effectiveMaxHp(hero), hero.hp.current + amount));
-      updateCharacter(hero.id, (c) => ({
+      const accepted = updateCharacter(hero.id, (c) => ({
         ...c,
         hp: { ...c.hp, current: next },
         deathSaves: c.hp.current === 0 && next > 0 ? { ok: 0, fail: 0, stable: false, dead: false } : c.deathSaves,
         dead: c.hp.current === 0 && next > 0 ? false : c.dead,
       }));
+      if (!accepted) return;
+      if (next > hero.hp.current) playSound('heal');
       addCombatLog(`${hero.name} recuperó ${amount} PG (${next}/${effectiveMaxHp(hero)} PG)`);
       return;
     }
@@ -1401,6 +1433,7 @@ export default function CombatPage() {
     }
     if (shouldRecord) recordUndo(amount < 0 ? 'daño al enemigo' : 'curación del enemigo');
     const nextNpcHp = Math.max(0, Math.min(entry.maxHp, entry.hp + amount));
+    if (nextNpcHp > entry.hp) playSound('heal');
     setEncounter((prev) => ({
       ...prev,
       entries: prev.entries.map((item) =>
@@ -1436,7 +1469,7 @@ export default function CombatPage() {
     const attack = form.kind === 'attack';
     const selectedAttack = hero.attacks?.[Number(form.attackIndex)];
     const target = encounter.entries.find((entry) => entry.id === form.targetId);
-    if (attack && !target) {
+    if (attack && !canChangeHp(target)) {
       toast('Elige un objetivo para el ataque', 'danger');
       return;
     }
@@ -1483,6 +1516,7 @@ export default function CombatPage() {
     }
     const mode = hasAdvantage === hasDisadvantage ? 'normal' : hasAdvantage ? 'adv' : 'dis';
     const attackRoll = await requestDiceRoll({
+      attack, mode,
       title: `${hero.name}: ${attack ? selectedAttack?.name || 'Ataque' : form.kind === 'skill' ? skill.name : `Salvación ${form.ability.toUpperCase()}`}`,
       dice: mode === 'normal' ? [20] : [20, 20],
     });
@@ -1546,6 +1580,8 @@ export default function CombatPage() {
       damage: damage ? adjustedDamage(target,damage.total,selectedAttack?.type) : null,
     };
     setQuickCheckResult(result);
+    if (attack) playSound(attackSound(selectedAttack));
+    if (critical && natural !== 20) announceCritical();
     recordUndo(attack ? 'ataque rápido' : 'prueba rápida');
     if (!result.manual) {
       addCombatLog(`${hero.name}: ${result.label} ${total} vs CD ${dc} (${success ? 'éxito' : 'fallo'})${critical ? ' · ¡crítico!' : ''}${mode !== 'normal' ? ` · ${mode === 'adv' ? 'ventaja' : 'desventaja'}` : ''}${autoFail ? ' · fallo automático' : ''}${attack ? ` contra ${result.targetName}` : ''}`);
@@ -1609,6 +1645,7 @@ export default function CombatPage() {
     );
     const roll = await requestDiceRoll({
       title: `${hero.name}: ${request.label}`,
+      mode,
       dice: mode === 'normal' ? [20] : [20, 20],
     });
     if (!roll) return;
@@ -1685,7 +1722,8 @@ export default function CombatPage() {
     setEncounter((prev) => ({
       ...prev,
       entries: prev.entries.filter((item) => item.id !== entry.id && item.lairOwner !== entry.id),
-      activeId: prev.activeId === entry.id ? null : prev.activeId,
+      activeId: prev.activeId === entry.id || prev.entries.some(e=>e.id===prev.activeId && e.lairOwner===entry.id)
+        ? null : prev.activeId,
     }));
   };
 
@@ -1776,21 +1814,23 @@ export default function CombatPage() {
   };
 
   const loadEncounterTemplate = async (template) => {
-    const roll = template.entries.length
+    const creatures=template.entries.map(entry=>({...entry,kind:'npc'}));
+    const dice=creatures.filter(e=>!isLairAction(e)).map(()=>20);
+    const roll = dice.length
       ? await requestDiceRoll({
           title: `Iniciativa: ${template.name}`,
-          dice: template.entries.map(() => 20),
+          dice,
         })
       : { rolls: [] };
     if (!roll) return;
     const templateIds = template.entries.map(()=>crypto.randomUUID());
-    const entries = template.entries.map((entry, index) => ({
+    let dieIndex=0;
+    const entries = creatures.map((entry, index) => ({
       ...entry,
       id: templateIds[index],
-      kind: 'npc',
-      hp: entry.hp,
       lairOwner: entry.lairOwner ? templateIds[template.entries.findIndex(e=>e.templateId===entry.lairOwner)] : undefined,
-      init: entry.lair ? 20 : roll.rolls[index] + (Number(entry.initBonus) || 0),
+      ...(isLairAction(entry) ? {lair:true,ac:0,hp:1,maxHp:1,init:20,xp:0}
+        : {init:roll.rolls[dieIndex++] + (Number(entry.initBonus) || 0)}),
       conditions: [],
       reactionUsed: false,
       effects: [],
@@ -1837,7 +1877,11 @@ export default function CombatPage() {
     }));
   };
   const grantRewards = rows => {
-    for (const row of rows) updateCharacter(row.id, hero => applyReward(hero, row));
+    const awarded = [];
+    for (const row of rows) {
+      if (updateCharacter(row.id, hero => applyReward(hero, row))) awarded.push(row);
+    }
+    if (hasCoinReward(awarded)) playSound('coins');
   };
   const awardDefeatedXp = () => {
     if (!canFinish || !defeatedXp || !presentCharacters.length) return;
@@ -1886,7 +1930,10 @@ export default function CombatPage() {
     setNpcTargetId('');
     setFinishing(null);
     setFocusMode(false);
-    if (result.outcome === 'Victoria') window.dispatchEvent(new CustomEvent('table-event', { detail: 'Victoria' }));
+    if (result.outcome === 'Victoria') {
+      setVictoryId(summary.id);
+      window.dispatchEvent(new CustomEvent('table-event', { detail: 'Victoria' }));
+    }
     toast(result.outcome + ' · Resultado guardado en Mesa', 'heal');
   };
 
@@ -1910,7 +1957,7 @@ export default function CombatPage() {
     document.addEventListener('pointerdown', closeOutside);
     return () => document.removeEventListener('pointerdown', closeOutside);
   }, []);
-  const showHealthControls = Boolean(activeEntry || selectedTargets.length);
+  const showHealthControls = Boolean(canChangeHp(activeEntry) || selectedTargets.length);
   const openBestiary = () => {
     setFocusMode(false);
     requestAnimationFrame(() => {
@@ -2042,6 +2089,7 @@ export default function CombatPage() {
           heroes={presentCharacters} selectArea={setSelectedTargets} setQuick={setQuickCheckForm} quick={quickCheckForm}
           heroId={npcTargetId} setHero={setNpcTargetId} addLog={addCombatLog} save={rollConcentration}
           {...{encounter,heroById,nameOf,setEncounter,recordUndo,setCover,strike,changeHp,toggleCondition}}/>}
+        {canFinish && victory && <Victory result={victory} onDismiss={() => setVictoryId(null)} />}
         {reviewing && <EncounterResults encounter={encounter} heroes={characters} present={presentCharacters}
           milestones={campaignState.progression === 'milestones'} loot={lootForm} onCancel={() => setFinishing(null)} onConfirm={finishEncounter}
           busy={sharingForActiveCampaign && Object.keys(campaignState.combatSession?.reservations || {}).length > 0} />}
@@ -2100,7 +2148,7 @@ export default function CombatPage() {
                   <h2 id="mobile-turn-mode-title" className="mt-0.5 text-title-md font-semibold text-text-primary">
                     {activeHero
                       ? `Turno de ${activeHero.name}`
-                      : activeEntry
+                      : isLairAction(activeEntry) ? 'Turno de la guarida' : activeEntry
                         ? 'Turno del enemigo'
                         : 'Esperando el primer turno'}
                   </h2>
@@ -2149,8 +2197,8 @@ export default function CombatPage() {
               </>
             ) : (
               <p className="mt-sm text-body-sm text-text-secondary">
-                {activeEntry
-                  ? 'Observa el turno; el DM resolverá la acción del enemigo.'
+                {isLairAction(activeEntry) ? 'El DM resolverá la acción de guarida.' : activeEntry
+                  ? 'El DM resolverá la acción del enemigo.'
                   : 'Cuando el DM tire iniciativa, aparecerán aquí el personaje activo y sus opciones.'}
               </p>
             )}
@@ -2212,7 +2260,7 @@ export default function CombatPage() {
                 const depth = Math.abs(offset);
                 const isHidden = depth > 2;
                 const label = isActive ? 'Actuando' : isNext ? 'Siguiente' : `Turno ${index + 1}`;
-                const visibleName = playerView && entry.kind === 'npc' ? 'Enemigo' : nameOf(entry);
+                const visibleName = playerView && entry.kind === 'npc' ? (isLairAction(entry) ? 'Guarida' : 'Enemigo') : nameOf(entry);
                 const hero = entry.kind === 'hero' ? heroById[entry.charId] : null;
                 const showInitiative = !playerView || playerDisplaySettings.showInitiative;
                 return (
@@ -2301,7 +2349,7 @@ export default function CombatPage() {
                       >
                         <option value="">Elige objetivo</option>
                         {sorted
-                          .filter((entry) => entry.kind === 'npc' || entry.charId !== quickActorId)
+                          .filter((entry) => canChangeHp(entry) && (entry.kind === 'npc' || entry.charId !== quickActorId))
                           .map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)}</option>)}
                       </select>
                     </label>
@@ -2517,6 +2565,24 @@ export default function CombatPage() {
               </div>
             ) : (
               sorted.map((entry, index) => {
+                if (isLairAction(entry)) {
+                  const active = entry.id===activeEntry?.id;
+                  const available = turnOrder.includes(entry);
+                  return <article key={entry.id} className="flex flex-wrap items-center gap-sm rounded-lg border border-accent-gold/30 bg-surface-1 p-md">
+                    <Icon name="castle" size={26} className="text-accent-gold"/>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="epic-heading text-accent-gold">{playerView ? 'Acción de guarida' : entry.name}</h3>
+                      <p className="text-label-sm text-text-secondary">
+                        {(!playerView || playerDisplaySettings.showInitiative) && 'Iniciativa '+entry.init+' · '}
+                        {!available ? 'Inactiva' : active ? (entry.actionUsed ? 'Resuelta' : 'Turno actual') : 'Escenario'}
+                      </p>
+                    </div>
+                    {!playerView && <>
+                      {available && !active && <button className="min-h-11 px-sm text-body-sm text-accent-gold" onClick={()=>setActive(entry.id)}>Activar turno</button>}
+                      <button className="min-h-11 px-sm text-body-sm text-text-secondary" onClick={()=>removeEntry(entry)}>Retirar guarida</button>
+                    </>}
+                  </article>;
+                }
                 const hero = entry.kind === 'hero' ? heroById[entry.charId] : null;
                 if (entry.kind === 'hero' && !hero) return null;
                 const playerTargetNames = entry.kind === 'npc'
@@ -2552,17 +2618,21 @@ export default function CombatPage() {
                 const max = hero ? effectiveMaxHp(hero) : entry.maxHp;
                 const pct = max ? Math.max(0, Math.min(100, Math.round((current / max) * 100))) : 0;
                 const isFallen = current === 0 && (!playerView || hero || playerDisplaySettings.showHealth);
+                const boss = !playerView && bossTitle(entry, encounter.entries);
 
                 return (
                   <article
                     key={entry.id}
                     className={`combatant-card-perspective combat-card relative overflow-hidden bg-surface-1 rounded-lg p-sm sm:p-md border transition-colors ${
                       active ? 'border-accent-gold turn-pulse' : 'border-subtle'
-                    }${isFallen ? ' is-fallen' : ''}`}
+                    }${isFallen ? ' is-fallen' : ''}${boss ? ' boss-card' : ''}`}
                   >
                     {isFallen && <span className="fallen-stamp" aria-hidden="true">Cayó</span>}
                     {(!playerView || playerDisplaySettings.showConditions) && (
-                      <div className="mb-sm flex justify-end">
+                      <div className="mb-sm flex items-center justify-end gap-xs">
+                        {boss && <div className="boss-title epic-heading">
+                          <Icon name="military_tech" size={22} fill />{boss}
+                        </div>}
                         <button
                           type="button"
                           onClick={() => {
@@ -2714,22 +2784,9 @@ export default function CombatPage() {
                           aria-valuemax={entry.kind === 'npc' && playerView ? undefined : max}
                           aria-valuenow={entry.kind === 'npc' && playerView ? undefined : current}
                         >
-                          <div
-                            className={`h-full rounded-full hp-bar-fill ${
-                              hero ? hpBarClass(hero) : hpToneClass(pct)
-                            }`}
-                            style={{
-                              width: `${
-                                entry.kind === 'npc' && playerView
-                                  ? pct === 0
-                                    ? 0
-                                    : 100
-                                  : hero
-                                    ? hpPct(hero)
-                                    : pct
-                              }%`,
-                            }}
-                          />
+                          <LifeFill value={entry.kind === 'npc' && playerView ? null : current}
+                            pct={entry.kind === 'npc' && playerView ? (pct === 0 ? 0 : 100) : hero ? hpPct(hero) : pct}
+                            tone={hero ? hpBarClass(hero) : hpToneClass(pct)} />
                         </div>
                       </div>
 
@@ -3187,12 +3244,9 @@ export default function CombatPage() {
                                     aria-valuemax={entry.kind === 'npc' && playerView ? undefined : max}
                                     aria-valuenow={entry.kind === 'npc' && playerView ? undefined : current}
                                   >
-                                    <div
-                                      className={`hp-bar-fill h-full rounded-full ${hero ? hpBarClass(hero) : hpToneClass(pct)}`}
-                                      style={{
-                                        width: `${entry.kind === 'npc' && playerView ? (pct === 0 ? 0 : 100) : hero ? hpPct(hero) : pct}%`,
-                                      }}
-                                    />
+                                    <LifeFill value={entry.kind === 'npc' && playerView ? null : current}
+                                      pct={entry.kind === 'npc' && playerView ? (pct === 0 ? 0 : 100) : hero ? hpPct(hero) : pct}
+                                      tone={hero ? hpBarClass(hero) : hpToneClass(pct)} />
                                   </div>
                                 </>
                               )}
@@ -3246,7 +3300,13 @@ export default function CombatPage() {
                   Ronda {encounter.round}
                 </span>
               </div>
-              {activeEntry ? (
+              {isLairAction(activeEntry) ? (
+                <div className="rounded-lg border border-accent-gold/30 bg-surface-2 p-md">
+                  <h3 className="epic-heading text-accent-gold">{activeEntry.name}</h3>
+                  <p className="text-body-sm text-text-secondary">{activeEntry.actionUsed ? 'Acción resuelta' :
+                    activeEntry.lairOwner ? 'Resuelve la acción en Monstruos.' : 'Resuelve el efecto de la guarida y avanza el turno.'}</p>
+                </div>
+              ) : activeEntry ? (
                 <div
                   key={`${encounter.round}:${activeEntry.id}`}
                   className={`combat-turn-arrive relative overflow-hidden rounded-lg border border-accent-gold/45 bg-surface-2 p-sm shadow-[inset_0_1px_0_var(--surface-sheen)] ${
@@ -3276,7 +3336,7 @@ export default function CombatPage() {
                         <span className="combatant-name">{nameOf(activeEntry)}</span>
                       </h3>
                       <p className="flex items-center gap-1 truncate text-label-sm text-text-secondary">
-                        <span className="truncate">{activeHero?.classLine || 'Monstruo o PNJ'}</span>
+                        <span className="truncate">{activeHero?.classLine || bossTitle(activeEntry, encounter.entries) || 'Monstruo o PNJ'}</span>
                         <span aria-hidden="true">·</span>
                         <ArmorShield
                           value={activeHero?.ac ?? activeEntry.ac}
@@ -3301,10 +3361,7 @@ export default function CombatPage() {
                       aria-valuemax={activeMaxHp}
                       aria-valuenow={activeHp}
                     >
-                      <div
-                        className={`h-full rounded-full ${activeHero ? hpBarClass(activeHero) : hpToneClass(activeHpPct)}`}
-                        style={{ width: `${activeHpPct}%` }}
-                      />
+                      <LifeFill value={activeHp} pct={activeHpPct} tone={activeHero ? hpBarClass(activeHero) : hpToneClass(activeHpPct)} />
                     </div>
                   </div>
                   {activeConditions.length > 0 && (
@@ -3360,7 +3417,7 @@ export default function CombatPage() {
                   </div>
                 </>
               )}
-              {activeEntry && (
+              {canChangeHp(activeEntry) && (
                 <div className={`${selectedTargets.length ? 'grid' : 'hidden lg:grid'} grid-cols-2 gap-xs`}>
                   <button
                     type="button"
@@ -3573,7 +3630,7 @@ export default function CombatPage() {
                         Objetivo
                         <select required value={quickCheckForm.targetId} onChange={(e) => setQuickCheckForm((form) => ({ ...form, targetId: e.target.value }))} className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
                           <option value="">Selecciona un objetivo</option>
-                          {sorted.filter((entry) => entry.kind !== 'hero' || entry.charId !== quickActorId).map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)} · 🛡 CA {entry.kind === 'hero' ? heroById[entry.charId]?.ac : entry.ac}</option>)}
+                          {sorted.filter((entry) => canChangeHp(entry) && (entry.kind !== 'hero' || entry.charId !== quickActorId)).map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)} · 🛡 CA {entry.kind === 'hero' ? heroById[entry.charId]?.ac : entry.ac}</option>)}
                         </select>
                       </label>
                       <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
@@ -4123,7 +4180,7 @@ export default function CombatPage() {
                 <form onSubmit={addTemporaryEffect} className="grid grid-cols-2 gap-xs">
                   <select value={effectForm.targetId} onChange={(e) => setEffectForm((form) => ({ ...form, targetId: e.target.value }))} aria-label="Objetivo del efecto" className="col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
                     <option value="">Objetivo del turno actual</option>
-                    {sorted.map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)}</option>)}
+                    {sorted.filter(canChangeHp).map((entry) => <option key={entry.id} value={entry.id}>{nameOf(entry)}</option>)}
                   </select>
                   <input value={effectForm.name} onChange={(e) => setEffectForm((form) => ({ ...form, name: e.target.value }))} placeholder="Nombre del efecto" aria-label="Nombre del efecto temporal" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" />
                   <label className="flex items-center gap-xs text-label-sm text-text-secondary">Turnos <input type="number" min="1" value={effectForm.duration} onChange={(e) => setEffectForm((form) => ({ ...form, duration: e.target.value }))} className="w-16 px-xs py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary" /></label>

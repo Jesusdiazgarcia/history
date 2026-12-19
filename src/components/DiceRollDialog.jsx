@@ -1,18 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { parsePhysicalDiceResults } from '../utils/diceRoll';
-
-const delay = (duration) => new Promise((resolve) => setTimeout(resolve, duration));
-
-const DIE_COLORS = {
-  4: '#dc2626',
-  6: '#2563eb',
-  8: '#16a34a',
-  10: '#d97706',
-  12: '#0f9f92',
-  20: '#ca8a04',
-  100: '#64748b',
-};
+import DiceAppearance, { DicePreview } from './DiceAppearance';
+import { dieColor, readDiceStyle, saveDiceStyle } from '../utils/diceStyle';
+import { startDiceTrail } from '../utils/diceTrail';
 
 function supportsWebGL() {
   const canvas = document.createElement('canvas');
@@ -22,26 +13,57 @@ function supportsWebGL() {
   return true;
 }
 
-export default function DiceRollDialog({ request, onComplete }) {
-  const [engineReady, setEngineReady] = useState(false);
+export default function DiceRollDialog({ request, onComplete, effects }) {
+  const dialogRef = useRef(null);
+  const cancelRef = useRef(null);
+  const [style, setStyle] = useState(readDiceStyle);
+  const trail = useRef(null);
+  const stopTrail = useRef(null);
+  const changeStyle = next => {
+    setStyle(next);
+    saveDiceStyle(next);
+  };
   const [engineLoading, setEngineLoading] = useState(false);
   const [engineError, setEngineError] = useState('');
   const diceBoxRef = useRef(null);
   const enginePromiseRef = useRef(null);
 
-  useEffect(() => {
-    if (!request) {
-      diceBoxRef.current?.hide();
-      return;
-    }
+  useLayoutEffect(() => {
+    if (!request) return;
+    const dialog = dialogRef.current;
+    dialog.showModal();
+    const initial = dialog.querySelector('[data-dice-initial]:not(:disabled)');
+    if (initial) initial.focus();
+    return () => dialog.close();
+  }, [request]);
 
-    if (diceBoxRef.current) {
-      diceBoxRef.current.clear();
-      diceBoxRef.current.show();
-    }
+  // La cruz, Escape y el gesto de volver comparten el mismo bloqueo.
+  const cancel = event => {
+    event.preventDefault();
+    cancelRef.current?.click();
+  };
+
+  // Escape se intercepta antes de que el navegador cierre el diálogo.
+  useEffect(() => {
+    if (!request) return undefined;
+    const blockEscape = event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancelRef.current?.click();
+    };
+    window.addEventListener('keydown', blockEscape, true);
+    return () => window.removeEventListener('keydown', blockEscape, true);
+  }, [request]);
+
+  // Dice Box mide el canvas en cada resize, incluso entre tiradas. Mantener
+  // sus dimensiones evita enviar una relación 0/0 al motor de físicas.
+  useEffect(() => {
+    if (!request) diceBoxRef.current?.clear();
   }, [request]);
 
   useEffect(() => () => {
+    stopTrail.current?.();
     diceBoxRef.current?.hide();
   }, []);
 
@@ -86,7 +108,6 @@ export default function DiceRollDialog({ request, onComplete }) {
     enginePromiseRef.current = initialization;
     try {
       const diceBox = await initialization;
-      setEngineReady(true);
       return diceBox;
     } catch (error) {
       enginePromiseRef.current = null;
@@ -104,10 +125,16 @@ export default function DiceRollDialog({ request, onComplete }) {
   const rollVirtualDice = async (dice) => {
     try {
       const diceBox = await getDiceBox();
-      const rolledDice = await diceBox.roll(dice.map((sides) => ({
+      const { material, trails } = style;
+      const theme = await diceBox.loadTheme(material.id);
+      if (effects && trails && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        stopTrail.current = startDiceTrail(diceBox.canvas, trail.current, material.light);
+      }
+      const rolledDice = await diceBox.roll(dice.map(sides => ({
         sides,
         qty: 1,
-        themeColor: DIE_COLORS[sides] || '#c9a35e',
+        theme: theme ? material.id : 'default',
+        themeColor: dieColor(material, sides),
       })));
       const results = rolledDice.map((roll) => roll.value);
       if (
@@ -122,42 +149,54 @@ export default function DiceRollDialog({ request, onComplete }) {
       setEngineError('No se pudo completar la tirada 3D. Vuelve a intentarlo o introduce resultados de dados físicos.');
       console.error('Dice Box roll failed:', error);
       throw error;
+    } finally {
+      stopTrail.current?.();
+      stopTrail.current = null;
     }
   };
 
   return (
-    <div
-      className={request ? 'fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-sm backdrop-blur-sm' : 'hidden'}
+    <dialog
+      ref={dialogRef}
+      className="dice-overlay"
+      aria-labelledby="dice-roll-title"
+      onKeyDown={event => {
+        event.stopPropagation();
+        if (event.key === 'Escape') cancel(event);
+      }}
       aria-hidden={!request}
+      inert={!request}
     >
       <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="dice-roll-title"
-        className={`${request ? 'modal-enter ' : ''}relative z-10 max-h-[calc(100dvh-1rem)] w-full max-w-[34rem] overflow-y-auto rounded-xl border border-accent-gold/45 bg-surface-1 p-lg shadow-2xl`}
+        className={`${request ? 'modal-enter ' : ''}dice-dialog relative z-10 max-h-[calc(100dvh-1rem)] w-full max-w-[34rem] overflow-y-auto rounded-xl border border-accent-gold/45 bg-surface-1 p-lg shadow-2xl`}
       >
-        <div id="dice-box-stage" className="dice-box-stage" aria-hidden="true">
-          {!engineReady && (
-            <span className="dice-box-stage-hint">
-              {engineLoading ? 'Preparando el motor de dados 3D…' : 'La tirada aparecerá aquí'}
-            </span>
-          )}
+        <div className="dice-viewport" aria-hidden="true">
+          <div className="dice-box-stage dice-stage" style={{ '--aura': style.material.light }}>
+            <div id="dice-box-stage" />
+            <canvas ref={trail} className="magic-trail" />
+            {request && <DicePreview material={style.material} sides={request.dice[0]} />}
+            {engineLoading && <span className="dice-box-stage-hint">Preparando los dados…</span>}
+          </div>
         </div>
         {request && (
           <DiceRollDialogContent
             key={request.id}
+            cancelRef={cancelRef}
             request={request}
             engineError={engineError}
+            effects={effects}
+            style={style}
+            changeStyle={changeStyle}
             onVirtualRoll={rollVirtualDice}
             onComplete={onComplete}
           />
         )}
       </section>
-    </div>
+    </dialog>
   );
 }
 
-function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete }) {
+function DiceRollDialogContent({ request, cancelRef, engineError, effects, style, changeStyle, onVirtualRoll, onComplete }) {
   const [mode, setMode] = useState('choose');
   const [physicalValues, setPhysicalValues] = useState('');
   const [faces, setFaces] = useState([]);
@@ -169,12 +208,11 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
   }, [mode]);
 
   useEffect(() => {
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape' && mode !== 'rolling') onComplete(null);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [mode, onComplete]);
+    if (mode !== 'reveal') return;
+    const animate = effects && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const timer = setTimeout(() => onComplete({ rolls: faces, manual: false }), animate ? 1000 : 0);
+    return () => clearTimeout(timer);
+  }, [effects, faces, mode, onComplete]);
 
   const rollVirtually = async () => {
     setMode('rolling');
@@ -182,8 +220,6 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
       const results = await onVirtualRoll(request.dice);
       setFaces(results);
       setMode('reveal');
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) await delay(1000);
-      onComplete({ rolls: results, manual: false });
     } catch {
       setMode('choose');
     }
@@ -191,9 +227,6 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
 
   const rollQuick = () => {
     const results = request.dice.map((sides) => 1 + Math.floor(Math.random() * sides));
-    setFaces(results);
-    setError('');
-    setMode('reveal');
     onComplete({ rolls: results, manual: false });
   };
 
@@ -211,7 +244,7 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
 
   return (
     <>
-      <div className="flex items-start justify-between gap-sm">
+      <div data-dice-step={mode} className="flex items-start justify-between gap-sm">
         <div>
           <p className="text-label-sm uppercase tracking-widest text-accent-gold">Tirada</p>
           <h2 id="dice-roll-title" className="mt-xs text-title-lg font-bold text-text-primary">
@@ -219,10 +252,11 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
           </h2>
         </div>
         <button
+          ref={cancelRef}
           type="button"
           aria-label="Cancelar tirada"
           onClick={() => onComplete(null)}
-          disabled={mode === 'rolling'}
+          disabled={mode === 'rolling' || mode === 'reveal'}
           className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-text-secondary hover:bg-surface-2 disabled:opacity-50"
         >
           <Icon name="close" size={20} />
@@ -235,6 +269,7 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
         {mode !== 'rolling' && mode !== 'reveal' && request.dice.map((sides) => `d${sides}`).join(' · ')}
       </p>
 
+      {mode === 'choose' && <DiceAppearance style={style} sides={request.dice[0]} onChange={changeStyle} effects={effects} />}
       {mode === 'choose' && (
         <>
           {engineError && (
@@ -245,6 +280,7 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
           <div className="mt-md grid gap-sm sm:grid-cols-2">
             <button
               type="button"
+              data-dice-initial
               onClick={rollVirtually}
               disabled={Boolean(engineError)}
               className="min-h-12 rounded-lg bg-accent-gold px-md font-bold text-on-accent-gold hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60"
@@ -253,6 +289,7 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
             </button>
             <button
               type="button"
+              data-dice-initial
               onClick={() => setMode('physical')}
               className="min-h-12 rounded-lg border border-accent-gold/45 bg-surface-2 px-md font-semibold text-accent-gold hover:bg-surface-hover"
             >
@@ -269,7 +306,7 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
           {engineError && (
             <button
               type="button"
-              onClick={() => { setMode('rolling'); rollVirtually(); }}
+              onClick={rollVirtually}
               className="mt-sm min-h-11 w-full rounded-lg bg-surface-2 px-md text-body-sm text-text-primary"
             >
               Reintentar dados 3D
@@ -287,7 +324,7 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
             ref={physicalInputRef}
             id="physical-dice-values"
             type="text"
-            inputMode="numeric"
+            inputMode={request.dice.length === 1 ? 'numeric' : 'text'}
             autoComplete="off"
             value={physicalValues}
             onChange={(event) => setPhysicalValues(event.target.value)}
@@ -341,9 +378,6 @@ function DiceRollDialogContent({ request, engineError, onVirtualRoll, onComplete
         </div>
       )}
 
-      {mode === 'rolling' && (
-        <p className="mt-md text-center text-body-sm text-text-secondary">Los dados ruedan en la mesa 3D…</p>
-      )}
     </>
   );
 }
