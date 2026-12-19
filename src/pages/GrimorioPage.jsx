@@ -23,8 +23,8 @@ import {
   armorRuleEffects,
 } from '../utils/character';
 import {
-  getCharacterSpellClasses,
-  isSpellAvailableToCharacter,
+  getSpellAccess,
+  preparationBlockReason,
   spellCastBlockReason,
 } from '../utils/spellcasting';
 import arcaneParchment from '../assets/art/arcane-parchment.jpg';
@@ -35,6 +35,7 @@ const PACT_SLOT_KEY = 'pact';
 const CUSTOM_SPELLS_KEY = 'dd5e-custom-spells-v1';
 const SPELL_BLOCK_MESSAGES = {
   class: 'Este conjuro no está disponible para ninguna de tus clases.',
+  level: 'Tu personaje aún no puede preparar conjuros de este nivel.',
   unprepared: 'Prepara el conjuro antes de lanzarlo con una ranura.',
   slots: 'No tienes ranuras de ese nivel disponibles. Recupera espacios con un descanso.',
   ritual: 'Este conjuro no se puede lanzar como ritual.',
@@ -267,7 +268,7 @@ export default function GrimorioPage() {
   const { dc, attack } = spellStats(char);
   const preparedIds = char.preparedSpells || [];
   const allSpells = [...SPELLS, ...customSpells];
-  const characterSpellClasses = getCharacterSpellClasses(char);
+  const spellAccess = getSpellAccess(char);
   const isHalfCaster =
     (char.classLine || '').includes('Paladín') || (char.classLine || '').includes('Explorador');
   const suggestedPreparedMax = Math.max(
@@ -275,7 +276,7 @@ export default function GrimorioPage() {
     Math.floor(char.level / (isHalfCaster ? 2 : 1)) + mod(char.stats[char.casting || 'car']),
   );
   const preparedSpellCount = allSpells.filter(
-    (spell) => spell.level > 0 && preparedIds.includes(spell.id),
+    (spell) => spell.level > 0 && preparedIds.includes(spell.id) && !preparationBlockReason(spell, spellAccess),
   ).length;
 
   const togglePrepared = (spell) => {
@@ -286,8 +287,9 @@ export default function GrimorioPage() {
       }));
       return;
     }
-    if (!isSpellAvailableToCharacter(spell, characterSpellClasses)) {
-      toast('Este conjuro no está disponible para ninguna de tus clases', 'danger');
+    const reason = preparationBlockReason(spell, spellAccess);
+    if (reason) {
+      toast(spellBlockMessage(reason), 'danger');
       return;
     }
     if (spell.level > 0 && preparedSpellCount >= suggestedPreparedMax) {
@@ -429,7 +431,7 @@ export default function GrimorioPage() {
   };
 
   const restoreSlots = () => {
-    updateCharacter(char.id, (c) => applyRest(c, 'long'));
+    if (!updateCharacter(char.id, (c) => applyRest(c, 'long'))) return;
     toast('Ranuras restauradas tras descanso largo', 'heal');
   };
 
@@ -450,7 +452,7 @@ export default function GrimorioPage() {
   const getSpellBlockReason = (spell, targetLevel = spell.level, ritual = false) =>
     spellCastBlockReason({
       spell,
-      characterClasses: characterSpellClasses,
+      ...spellAccess,
       preparedSpellIds: preparedIds,
       availableLevels: availableCastingLevels,
       targetLevel,
@@ -702,6 +704,7 @@ export default function GrimorioPage() {
             <div className="flex flex-col divide-y divide-outline/20">
               {spells.map((spell) => {
                 const castBlockReason = getSpellBlockReason(spell);
+                const prepareBlock = !preparedIds.includes(spell.id) && preparationBlockReason(spell, spellAccess);
                 const ritualBlockReason = spell.ritual
                   ? getSpellBlockReason(spell, spell.level, true)
                   : null;
@@ -754,12 +757,14 @@ export default function GrimorioPage() {
                           e.stopPropagation();
                           togglePrepared(spell);
                         }}
+                        disabled={Boolean(prepareBlock)}
+                        title={prepareBlock ? spellBlockMessage(prepareBlock) : undefined}
                         aria-label={
                           preparedIds.includes(spell.id)
                             ? `Quitar ${spell.name} de preparados`
                             : `Preparar ${spell.name}`
                         }
-                        className={`w-8 h-8 rounded flex items-center justify-center border transition-colors ${
+                        className={`w-8 h-8 rounded flex items-center justify-center border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                           preparedIds.includes(spell.id)
                             ? 'bg-accent-gold/15 border-accent-gold text-accent-gold'
                             : 'bg-surface-2 border-subtle text-text-muted hover:text-accent-gold'

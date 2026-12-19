@@ -18,7 +18,7 @@ import LevelUpModal from '../components/sheet/LevelUpModal';
 import LevelCelebration from '../components/sheet/LevelCelebration';
 import ExperienceBar from '../components/sheet/ExperienceBar';
 import { classAdvances } from '../data/classAdvances';
-import { advancementLine } from '../utils/progression';
+import { advancementLine, levelHitPoints } from '../utils/progression';
 import { rewardProgress } from '../utils/encounterRewards';
 import InventoryPanel from '../components/sheet/InventoryPanel';
 import { useGame } from '../context/GameContext';
@@ -78,7 +78,7 @@ import {
   effectiveMaxHp,
   effectiveSpeedMeters,
   computeArmorAc,
-  rollDamageFormula,
+  damagePool,
   applyRest,
   spendCoins,
   jumpDistances,
@@ -366,27 +366,24 @@ export default function SheetPage() {
     flashTimer.current = setTimeout(() => setFlash(null), 600);
   };
 
-  const rollDamage = async (name, formula, critical = false) => {
-    const diceSides = diceSidesForFormula(formula, critical);
-    if (!diceSides) {
+  const rollDamage = async (name, formula, critical = false, impact = '') => {
+    const damage = damagePool(formula, critical);
+    if (!damage) {
       toast('La fórmula de daño no es válida', 'danger');
       return;
     }
-    const roll = diceSides.length
-      ? await requestDiceRoll({ title: `Daño: ${name}`, dice: diceSides })
+    const roll = damage.dice.length
+      ? await requestDiceRoll({ title: `Daño: ${name}`, damage, impact, optionalDamage: Boolean(impact) && !critical })
       : null;
-    if (diceSides.length && !roll) return;
-    const suppliedRolls = roll?.rolls || null;
-    const res = rollDamageFormula(formula, critical, suppliedRolls) ||
-      parseAndRollFormula(formula, critical, suppliedRolls);
+    if (damage.dice.length && !roll) return;
+    const res = parseAndRollFormula(formula, critical, roll?.rolls || null);
     if (!res) return;
     const tag = critical ? ' (CRÍTICO)' : '';
-    const modifier = Number(formula.match(/[+-]\d+$/)?.[0] || 0);
-    const diceDetail = res.diceExpr || res.detail;
+    const diceDetail = damage.notation;
     setExplainedRoll({
       label: `Daño: ${name}${tag}`,
-      equation: `${res.rolls.join(' + ')}${modifier ? ` ${signed(modifier)}` : ''} = ${res.total}`,
-      outcome: `${diceDetail}${critical ? ' · dados duplicados por crítico' : ''}`,
+      equation: `${res.detail} = ${res.total}`,
+      outcome: [impact, diceDetail, critical && 'Dados duplicados por crítico'].filter(Boolean).join(' · '),
       tone: critical ? 'heal' : 'gold',
     });
     if (!roll?.manual) {
@@ -394,13 +391,13 @@ export default function SheetPage() {
         kind: critical ? 'crit' : 'normal',
         label: `Daño${tag}: ${name}`,
         total: res.total,
-        detail: diceDetail,
+        detail: `${diceDetail} · ${res.detail}`,
       });
     }
     toast(`Daño ${name}${tag}: ${res.total} (${diceDetail})`, critical ? 'heal' : 'gold');
   };
 
-  const rollCheck = async (label, bonus, checkKind = 'ability', critDmgFormula = null, ability = null, skillKey = null) => {
+  const rollCheck = async (label, bonus, checkKind = 'ability', damageFormula = null, ability = null, skillKey = null) => {
     const { mode: effectiveMode, autoFail, cannotAct } = effectiveRollMode(
       char,
       checkKind,
@@ -415,6 +412,7 @@ export default function SheetPage() {
     const roll = await requestDiceRoll({
       title: label,
       attack: checkKind === 'attack',
+      damage: checkKind === 'attack' ? damagePool(damageFormula) : null,
       mode: effectiveMode,
       dice: effectiveMode === 'normal' ? [20] : [20, 20],
     });
@@ -450,13 +448,7 @@ export default function SheetPage() {
       tone: isAttackCritical ? 'heal' : isAttackFumble || autoFail ? 'danger' : 'gold',
     });
     if (isAttackCritical) {
-      toast(
-        `${label}${modeTag}: ¡CRÍTICO NATURAL! (${total})`,
-        'heal',
-        critDmgFormula
-          ? { label: 'Daño Crítico', onClick: () => rollDamage(label, critDmgFormula, true) }
-          : null,
-      );
+      toast(`${label}${modeTag}: ¡CRÍTICO NATURAL! (${total})`, 'heal');
     } else if (isAttackFumble) {
       toast(`${label}${modeTag}: ¡PIFIA! (${total})`, 'danger');
     } else {
@@ -469,6 +461,9 @@ export default function SheetPage() {
         total,
         detail: `${rollDetail}${signed(bonus)}`,
       });
+    }
+    if (checkKind === 'attack' && damageFormula && !isAttackFumble && !autoFail) {
+      await rollDamage(label, damageFormula, isAttackCritical, `Ataque ${total} (d20: ${rollDetail} ${signed(bonus)})`);
     }
   };
 
@@ -992,7 +987,6 @@ export default function SheetPage() {
     const activeDieSides = levelUpForm.multiclass
       ? CLASSES.find((definition) => definition.name === levelUpForm.multiClassName)?.die || 8
       : hitDieSides;
-    const conMod = mod(char.stats.con);
     if (levelUpForm.hpMode === 'roll' && !levelUpForm.rolledDie) {
       toast('Tira el dado de golpe antes de confirmar el nivel', 'danger');
       return;
@@ -1001,13 +995,11 @@ export default function SheetPage() {
       levelUpForm.hpMode === 'roll'
         ? levelUpForm.rolledDie
         : Math.floor(activeDieSides / 2) + 1;
-    const hasToughAlready = (char.traits || []).some((t) => t.name.includes('Duro'));
     const chosenFeat =
       isAsiLevel && levelUpForm.asiMode === 'feat'
         ? FEATS.find((ft) => ft.id === (levelUpForm.featId || FEATS[0].id)) || FEATS[0]
         : null;
-    const toughBonus = chosenFeat?.id === 'duro' ? (char.level + 1) * 2 : hasToughAlready ? 2 : 0;
-    const gain = Math.max(1, dieResult + conMod) + toughBonus;
+    const gain = levelHitPoints(char, dieResult, chosenFeat?.id);
 
     const newSubclass = nextClassLevel === 3 && (levelUpForm.subclass || SUBCLASSES[selectedClassName]?.[0]);
     const accepted = update((c) => {
@@ -1240,7 +1232,7 @@ export default function SheetPage() {
     setReadingMode(next);
     if (next) {
       setQuickTurnOpen(true);
-      setTrayOpen(true);
+      setTrayOpen(window.matchMedia('(min-width: 960px)').matches);
     }
   };
   const sheetSectionVisibility = (section) =>
@@ -1489,7 +1481,7 @@ export default function SheetPage() {
             }`}
           >
             <div className="flex items-start justify-between gap-sm">
-              <div>
+              <div className="min-w-0 [overflow-wrap:anywhere]">
                 <h2 className="text-label-lg font-semibold text-text-primary">{explainedRoll.label}</h2>
                 <p className="mt-xs text-body-md font-semibold text-accent-gold tabular-data">
                   {explainedRoll.equation}

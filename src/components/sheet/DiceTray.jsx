@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import Icon from '../Icon';
 
 const DIE_ICON = {
@@ -15,7 +16,7 @@ function LogEntry({ entry }) {
       <div className="log-enter flex items-center justify-between px-sm py-xs rounded bg-surface-2/90 border border-semantic-hp/50">
         <span className="text-text-primary truncate">{entry.label}</span>
         <span className="inline-flex items-center gap-xs px-sm py-0.5 rounded-full bg-semantic-hp text-on-semantic-hp text-label-sm font-bold tabular-data shrink-0">
-          CRÍTICO 20 ({entry.total})
+          Crítico · {entry.total}
         </span>
       </div>
     );
@@ -31,12 +32,10 @@ function LogEntry({ entry }) {
     );
   }
   return (
-    <div className="log-enter flex items-center justify-between px-sm py-xs rounded bg-surface-2/80 border-subtle">
-      <span className="text-text-secondary truncate">{entry.label}</span>
-      <span className="text-accent-gold font-bold tabular-data shrink-0">
-        {entry.total}{' '}
-        <span className="text-text-muted font-normal text-label-sm">({entry.detail})</span>
-      </span>
+    <div className="log-enter grid grid-cols-[minmax(0,1fr)_auto] gap-x-sm px-sm py-xs rounded bg-surface-2/80 border-subtle">
+      <span className="text-text-primary truncate" title={entry.label}>{entry.label}</span>
+      <span className="text-accent-gold font-bold tabular-data">{entry.total}</span>
+      {entry.detail && <span className="col-span-2 text-text-secondary text-label-sm [overflow-wrap:anywhere]">{entry.detail}</span>}
     </div>
   );
 }
@@ -54,6 +53,13 @@ export default function DiceTray({
   clearLog,
   readingMode = false,
 }) {
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 959px)');
+    const collapse = () => { if (narrow.matches) setTrayOpen(false); };
+    narrow.addEventListener('change', collapse);
+    return () => narrow.removeEventListener('change', collapse);
+  }, [setTrayOpen]);
+
   return (
     <aside
       aria-label="Bandeja de Dados Flotante"
@@ -66,7 +72,7 @@ export default function DiceTray({
       <button
         onClick={() => setTrayOpen((v) => !v)}
         aria-expanded={trayOpen}
-        className="w-full px-md py-sm border-b border-outline/40 flex items-center justify-between"
+        className="w-full min-h-11 px-md py-sm border-b border-outline/40 flex items-center justify-between"
       >
         <span className="flex items-center gap-sm">
           <Icon name="casino" size={18} className="text-accent-gold" />
@@ -85,7 +91,7 @@ export default function DiceTray({
       </button>
 
       {trayOpen && (
-        <div className="p-md flex flex-col gap-md">
+        <div className="p-md flex flex-col gap-md max-h-[calc(100dvh-10rem)] overflow-y-auto overscroll-contain">
           <div className="grid grid-cols-3 gap-1 p-0.5 rounded bg-surface-2 border-subtle">
             {[
               ['normal', 'Normal'],
@@ -95,8 +101,12 @@ export default function DiceTray({
               <button
                 key={mode}
                 type="button"
-                onClick={() => setRollMode(mode)}
-                className={`py-1 rounded text-label-sm font-semibold transition-colors ${
+                aria-pressed={rollMode === mode}
+                onClick={() => {
+                  setRollMode(mode);
+                  if (window.matchMedia('(max-width: 959px)').matches) setTrayOpen(false);
+                }}
+                className={`min-h-11 py-1 rounded text-label-sm font-semibold transition-colors ${
                   rollMode === mode
                     ? mode === 'adv'
                       ? 'bg-semantic-hp/20 text-semantic-hp'

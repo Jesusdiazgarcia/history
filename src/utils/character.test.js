@@ -24,6 +24,7 @@ import {
   rollDamageFormula,
   parseAndRollFormula,
   diceSidesForFormula,
+  damagePool,
   applyRest,
   applyCharacterDamage,
   resolveDeathSave,
@@ -282,6 +283,22 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
   it('prevents numeric-HP combatants at zero HP from attacking', () => {
     expect(effectiveRollMode({ hp: 0 }, 'attack').cannotAct).toBe(true);
     expect(effectiveRollMode({ hp: 1 }, 'attack').cannotAct).toBe(false);
+  });
+
+  it('muestra todos los dados de daño en el mismo orden que la tirada física', () => {
+    expect(damagePool('2d6 + d4 + 3')).toEqual({
+      dice: [6, 6, 4], notation: '2d6 + 1d4 + 3', critical: false,
+    });
+    expect(damagePool('2d6 + d4 + 3', true)).toEqual({
+      dice: [6, 6, 6, 6, 4, 4], notation: '4d6 + 2d4 + 3', critical: true,
+    });
+    expect(parseAndRollFormula('2d6 + d4 + 3', true, [1, 2, 3, 4, 1, 2]).total).toBe(16);
+  });
+
+  it('distingue daño fijo, modificadores negativos y fórmulas inválidas', () => {
+    expect(damagePool('5', true)).toMatchObject({ dice: [], notation: '5' });
+    expect(damagePool('1D8-2', true)).toMatchObject({ dice: [8, 8], notation: '2d8 − 2' });
+    expect(damagePool('1d6+')).toBeNull();
   });
 
   it('doubles dice count without doubling modifier on critical damage rolls', () => {

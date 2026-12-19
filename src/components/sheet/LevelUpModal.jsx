@@ -3,6 +3,7 @@ import { focusByClass } from '../../utils/guide';
 import Icon from '../Icon';
 import { ATTRS, CLASSES, FEATS, SUBCLASSES } from '../../data/dndData';
 import { mod, signed } from '../../utils/character';
+import { levelHitPoints } from '../../utils/progression';
 
 export default function LevelUpModal({
   abilities,
@@ -27,6 +28,7 @@ export default function LevelUpModal({
     : hitDieSides;
 
   const conMod = mod(char.stats.con);
+  const featId = isAsiLevel && form.asiMode === 'feat' ? form.featId : null;
   const showSubclass = nextClassLevel === 3 && Boolean(SUBCLASSES[className]);
   const focus = focusByClass[form.multiclass ? form.multiClassName : className];
 
@@ -135,7 +137,7 @@ export default function LevelUpModal({
                 }`}
               >
                 <strong className="block text-accent-gold">Valor fijo</strong>
-                +{Math.max(1, Math.floor(activeDieSides / 2) + 1 + conMod)} PG
+                +{levelHitPoints(char, Math.floor(activeDieSides / 2) + 1, featId)} PG
               </button>
               <button
                 type="button"
@@ -152,7 +154,7 @@ export default function LevelUpModal({
               >
                 <strong className="block text-accent-gold">Tirar d{activeDieSides}</strong>
                 {form.rolledDie
-                  ? `Dado: ${form.rolledDie} (+${Math.max(1, form.rolledDie + conMod)} PG)`
+                  ? `Dado: ${form.rolledDie} (+${levelHitPoints(char, form.rolledDie, featId)} PG)`
                   : 'Tira ahora para usar el resultado'}
               </button>
             </div>

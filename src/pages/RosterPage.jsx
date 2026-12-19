@@ -420,8 +420,8 @@ export default function RosterPage() {
           if (parsed && typeof parsed === 'object') {
             const single = normalizeCharacter(parsed);
             const exists = characters.some((c) => c.id === single.id);
-            if (exists) updateCharacter(single.id, () => single);
-            else addCharacter(single);
+            const accepted = exists ? updateCharacter(single.id, () => single) : addCharacter(single);
+            if (!accepted) return;
             setImportError('');
             toast(`Ficha importada: ${single.name}`, 'heal');
             return;
@@ -594,8 +594,8 @@ export default function RosterPage() {
     try {
       const hero = decodeCharacterCode(code);
       const exists = characters.some((c) => c.id === hero.id);
-      if (exists) updateCharacter(hero.id, () => hero);
-      else addCharacter(hero);
+      const accepted = exists ? updateCharacter(hero.id, () => hero) : addCharacter(hero);
+      if (!accepted) return;
       setHeroCodeDraft('');
       setHeroCodeError('');
       setHeroCodeOpen(false);

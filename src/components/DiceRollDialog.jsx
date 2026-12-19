@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Icon from './Icon';
 import { parsePhysicalDiceResults } from '../utils/diceRoll';
-import DiceAppearance, { DicePreview } from './DiceAppearance';
+import DiceAppearance, { DicePreview, DiceSet } from './DiceAppearance';
 import { dieColor, readDiceStyle, saveDiceStyle } from '../utils/diceStyle';
 import { startDiceTrail } from '../utils/diceTrail';
 
@@ -32,8 +32,9 @@ export default function DiceRollDialog({ request, onComplete, effects }) {
     if (!request) return;
     const dialog = dialogRef.current;
     dialog.showModal();
+    dialog.querySelector('.dice-dialog').scrollTop = 0;
     const initial = dialog.querySelector('[data-dice-initial]:not(:disabled)');
-    if (initial) initial.focus();
+    initial?.focus({ preventScroll: true });
     return () => dialog.close();
   }, [request]);
 
@@ -43,18 +44,18 @@ export default function DiceRollDialog({ request, onComplete, effects }) {
     cancelRef.current?.click();
   };
 
-  // Escape se intercepta antes de que el navegador cierre el diálogo.
-  useEffect(() => {
-    if (!request) return undefined;
-    const blockEscape = event => {
-      if (event.key !== 'Escape') return;
+  const handleKeyDown = event => {
+    event.stopPropagation();
+    if (event.key === 'Escape') return cancel(event);
+    if (event.key !== 'Tab') return;
+    const controls = event.currentTarget.querySelectorAll('button:enabled, input:enabled');
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (!first || event.target === (event.shiftKey ? first : last)) {
       event.preventDefault();
-      event.stopPropagation();
-      cancelRef.current?.click();
-    };
-    window.addEventListener('keydown', blockEscape, true);
-    return () => window.removeEventListener('keydown', blockEscape, true);
-  }, [request]);
+      (event.shiftKey ? last : first)?.focus();
+    }
+  };
 
   // Dice Box mide el canvas en cada resize, incluso entre tiradas. Mantener
   // sus dimensiones evita enviar una relación 0/0 al motor de físicas.
@@ -160,10 +161,8 @@ export default function DiceRollDialog({ request, onComplete, effects }) {
       ref={dialogRef}
       className="dice-overlay"
       aria-labelledby="dice-roll-title"
-      onKeyDown={event => {
-        event.stopPropagation();
-        if (event.key === 'Escape') cancel(event);
-      }}
+      onCancel={cancel}
+      onKeyDown={handleKeyDown}
       aria-hidden={!request}
       inert={!request}
     >
@@ -174,7 +173,9 @@ export default function DiceRollDialog({ request, onComplete, effects }) {
           <div className="dice-box-stage dice-stage" style={{ '--aura': style.material.light }}>
             <div id="dice-box-stage" />
             <canvas ref={trail} className="magic-trail" />
-            {request && <DicePreview material={style.material} sides={request.dice[0]} />}
+            {request && (request.dice.length === 1 && request.dice[0] === 20
+              ? <DicePreview material={style.material} sides={request.dice[0]} />
+              : <DiceSet dice={request.dice} material={style.material} />)}
             {engineLoading && <span className="dice-box-stage-hint">Preparando los dados…</span>}
           </div>
         </div>
@@ -201,10 +202,17 @@ function DiceRollDialogContent({ request, cancelRef, engineError, effects, style
   const [physicalValues, setPhysicalValues] = useState('');
   const [faces, setFaces] = useState([]);
   const [error, setError] = useState('');
-  const physicalInputRef = useRef(null);
+  const headingRef = useRef(null);
+  const isDamage = request.damage && !request.attack;
+  const advantage = request.mode === 'adv' ? 'Ventaja' : request.mode === 'dis' ? 'Desventaja' : '';
 
-  useEffect(() => {
-    if (mode === 'physical') physicalInputRef.current?.focus();
+  useLayoutEffect(() => {
+    // Los controles del paso anterior se desmontan al cambiar de modo.
+    const dialog = headingRef.current.closest('dialog');
+    if (!dialog.open) return;
+    dialog.querySelector('.dice-dialog').scrollTop = 0;
+    const next = dialog.querySelector('[data-dice-initial]:enabled') || headingRef.current;
+    next.focus({ preventScroll: true });
   }, [mode]);
 
   useEffect(() => {
@@ -244,12 +252,17 @@ function DiceRollDialogContent({ request, cancelRef, engineError, effects, style
 
   return (
     <>
-      <div data-dice-step={mode} className="flex items-start justify-between gap-sm">
-        <div>
-          <p className="text-label-sm uppercase tracking-widest text-accent-gold">Tirada</p>
-          <h2 id="dice-roll-title" className="mt-xs text-title-lg font-bold text-text-primary">
+      <div data-dice-step={mode} className="flex items-center justify-between gap-sm">
+        <div className="min-w-0">
+          <p className="text-label-sm uppercase tracking-widest text-accent-gold">
+            {request.attack ? 'Ataque' : request.damage?.critical ? 'Crítico · Dados duplicados' : 'Tirada'}
+            {advantage && ` · ${advantage}`}
+            {request.attack && ` · ${request.dice.length}d20`}
+          </p>
+          <h2 ref={headingRef} tabIndex={-1} id="dice-roll-title" className="epic-heading text-title-lg font-bold text-text-primary">
             {request.title || 'Tirada de dados'}
           </h2>
+          {request.impact && <p className="text-label-sm text-text-secondary">{request.impact}</p>}
         </div>
         <button
           ref={cancelRef}
@@ -263,11 +276,21 @@ function DiceRollDialogContent({ request, cancelRef, engineError, effects, style
         </button>
       </div>
 
-      <p className="mt-sm text-center text-label-sm text-text-muted" aria-live="polite">
+      <p className="dice-summary text-center text-label-sm text-text-secondary" aria-live="polite">
         {mode === 'rolling' && 'Los dados ruedan…'}
         {mode === 'reveal' && `Resultado: ${faces.join(', ')}`}
-        {mode !== 'rolling' && mode !== 'reveal' && request.dice.map((sides) => `d${sides}`).join(' · ')}
+        {mode !== 'rolling' && mode !== 'reveal' && !request.attack && (
+          isDamage ? <strong className="text-accent-gold">{request.damage.notation}</strong>
+            : mode === 'choose' && request.dice.map((sides) => `d${sides}`).join(' · ')
+        )}
       </p>
+
+      {request.attack && request.damage && mode !== 'rolling' && mode !== 'reveal' && (
+        <div className="damage-preview">
+          <div>Daño si impacta<strong>{request.damage.notation}</strong></div>
+          {request.damage.dice.length > 0 && <DiceSet dice={request.damage.dice} material={style.material} />}
+        </div>
+      )}
 
       {mode === 'choose' && <DiceAppearance style={style} sides={request.dice[0]} onChange={changeStyle} effects={effects} />}
       {mode === 'choose' && (
@@ -277,7 +300,7 @@ function DiceRollDialogContent({ request, cancelRef, engineError, effects, style
               {engineError}
             </p>
           )}
-          <div className="mt-md grid gap-sm sm:grid-cols-2">
+          <div className="dice-actions mt-md grid gap-sm sm:grid-cols-2">
             <button
               type="button"
               data-dice-initial
@@ -303,6 +326,12 @@ function DiceRollDialogContent({ request, cancelRef, engineError, effects, style
           >
             Tirada rápida, sin animación
           </button>
+          {request.optionalDamage && (
+            <button type="button" onClick={() => onComplete(null)}
+              className="mt-xs min-h-11 w-full rounded-lg text-body-sm text-text-secondary hover:bg-surface-2">
+              No impactó · Omitir daño
+            </button>
+          )}
           {engineError && (
             <button
               type="button"
@@ -321,19 +350,23 @@ function DiceRollDialogContent({ request, cancelRef, engineError, effects, style
             Introduce los resultados en orden, separados por comas
           </label>
           <input
-            ref={physicalInputRef}
+            data-dice-initial
             id="physical-dice-values"
             type="text"
             inputMode={request.dice.length === 1 ? 'numeric' : 'text'}
             autoComplete="off"
             value={physicalValues}
-            onChange={(event) => setPhysicalValues(event.target.value)}
+            onChange={(event) => {
+              setPhysicalValues(event.target.value);
+              setError('');
+            }}
             placeholder={request.dice.map((sides) => `1–${sides}`).join(', ')}
             className="min-h-12 rounded-lg border-subtle bg-surface-2 px-md text-body-md text-text-primary"
-            aria-describedby={error ? 'physical-dice-error' : 'physical-dice-help'}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? 'physical-dice-help physical-dice-error' : 'physical-dice-help'}
           />
-          <p id="physical-dice-help" className="text-label-sm text-text-muted">
-            {request.dice.map((sides, index) => `d${sides}${index < request.dice.length - 1 ? ' · ' : ''}`).join('')}
+          <p id="physical-dice-help" className="text-label-sm text-text-secondary">
+            {request.dice.map(sides => `d${sides}`).join(' · ')}
           </p>
           {error && <p id="physical-dice-error" role="alert" className="text-label-sm text-semantic-danger">{error}</p>}
           <div className="grid grid-cols-2 gap-sm">
@@ -369,6 +402,7 @@ function DiceRollDialogContent({ request, cancelRef, engineError, effects, style
             </button>
             <button
               type="button"
+              data-dice-initial
               onClick={() => onComplete({ rolls: faces, manual: true })}
               className="min-h-11 rounded-lg bg-accent-gold px-md font-bold text-on-accent-gold"
             >

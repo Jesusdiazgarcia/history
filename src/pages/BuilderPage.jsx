@@ -401,7 +401,7 @@ function Forge({ draftKey, onReset }) {
     const equipment = (EQUIPMENT[cls.name] || EQUIPMENT.default).filter((e) => e.weight > 0);
 
     const subText = selectedSubclass ? ` (${selectedSubclass})` : '';
-    addCharacter({
+    const saved = addCharacter({
       id,
       name: name.trim() || 'Nuevo Héroe',
       race: lineage.name,
@@ -439,6 +439,7 @@ function Forge({ draftKey, onReset }) {
       notes: '',
     });
 
+    if (!saved) return;
     toast(`${name.trim() || 'Nuevo Héroe'} guardado y listo para combate`, 'heal');
     clearDraft();
     navigate(`/hoja/${id}`, { replace: true });

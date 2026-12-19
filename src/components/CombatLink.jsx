@@ -4,7 +4,7 @@ import { CardArt, LifeFill } from './GameArt';
 import { announceCritical } from '../utils/gameArt';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
-import { diceSidesForFormula, effectiveCurrentHp, effectiveMaxHp, effectiveRollMode, effectiveSpeedMeters, getAttackBonus, hpBarClass, hpPct, signed } from '../utils/character';
+import { damagePool, effectiveCurrentHp, effectiveMaxHp, effectiveRollMode, effectiveSpeedMeters, getAttackBonus, hpBarClass, hpPct, signed } from '../utils/character';
 import { answer, labels, propose, rollCheck, turnId, actionField, reactionOpen, isReaction } from '../utils/combatSession';
 import Icon from './Icon';
 import AppSelect from './AppSelect';
@@ -137,14 +137,18 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
         // La crónica compartida anuncia el crítico al aprobarlo el DM.
         const roll = await requestDiceRoll({
           title: hero.name + ' · ' + selected.name, attack: true, deferCritical: true,
+          damage: damagePool(selected.dmg),
           mode, dice: mode === 'normal' ? [20] : [20, 20],
         });
         if (!roll) return;
         p.natural = mode === 'dis' ? Math.min(...roll.rolls) : Math.max(...roll.rolls);
-        const dice = diceSidesForFormula(selected.dmg, p.natural === 20);
+        const pool = p.natural === 1 ? null : damagePool(selected.dmg, p.natural === 20);
         p.rolls = [];
-        if (dice?.length && dice.length <= 30) {
-          const damage = await requestDiceRoll({ title: 'Daño potencial · ' + selected.name, dice });
+        if (pool?.dice.length && pool.dice.length <= 30) {
+          const damage = await requestDiceRoll({
+            title: 'Daño potencial · ' + selected.name, damage: pool,
+            impact: `Ataque ${p.natural + getAttackBonus(hero, selected)} · Pendiente del DM`,
+          });
           if (!damage) return;
           p.rolls = damage.rolls;
         }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useGame } from '../../context/GameContext';
 import { canRecharge, damageTypes, enraged, monsterHint, monsterProfile } from '../../utils/monsterRules';
-import { diceSidesForFormula, parseAndRollFormula, signed, effectiveRollMode } from '../../utils/character';
+import { damagePool, parseAndRollFormula, signed, effectiveRollMode } from '../../utils/character';
 import { isEncounterEnemy } from '../../utils/combatNavigation';
 
 export default function MonsterPanel({ creatures, entry, active, encounter, setEncounter, recordUndo, addLog, strike, changeHp, heroes, heroId, setHero, toggleCondition }) {
@@ -47,9 +47,9 @@ export default function MonsterPanel({ creatures, entry, active, encounter, setE
   async function useSkill() {
     let damage;
     if (profile.skillDamage?.trim()) {
-      const sides = diceSidesForFormula(profile.skillDamage,false);
-      if (!sides?.length || sides.length > 30 || !target) return toast('Indica un objetivo y una fórmula válida, por ejemplo 2d6.','danger');
-      const roll = await requestDiceRoll({title:profile.skill,dice:sides});
+      const pool = damagePool(profile.skillDamage);
+      if (!pool?.dice.length || pool.dice.length > 30 || !target) return toast('Indica un objetivo y una fórmula válida, por ejemplo 2d6.','danger');
+      const roll = await requestDiceRoll({ title: profile.skill, damage: pool });
       if (!roll) return;
       damage = parseAndRollFormula(profile.skillDamage,false,roll.rolls);
       if (!damage) return;

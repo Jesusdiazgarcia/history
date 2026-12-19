@@ -5,6 +5,7 @@ import kaelenPortrait from '../assets/art/kaelen.jpg';
 import lyraPortrait from '../assets/art/lyra.jpg';
 import { applyRest, toMetricCharacter } from '../utils/character';
 import { removeDemoCharacters } from '../utils/demoCharacters';
+import { saveLocalJson } from '../utils/localSave';
 import { extractInviteCode } from '../utils/inviteLinks';
 import { separateCampaignData, stripPrivateCampaignData } from '../utils/campaignState';
 import { appendRollHistory, normalizeRollHistory } from '../utils/rollHistory';
@@ -184,6 +185,7 @@ export function GameProvider({ children }) {
     }
   });
   const [characters, setCharacters] = useState(() => loadCharacters(activeCampaignId));
+  const charactersRef = useRef(characters);
   const [campaignStates, setCampaignStates] = useState(() => ({
     [activeCampaignId]: loadCampaignState(activeCampaignId),
   }));
@@ -374,15 +376,15 @@ export function GameProvider({ children }) {
     }));
   }, [activeCampaignId]);
 
-  const requestDiceRoll = useCallback(({ title, dice, mode, attack, deferCritical }) => {
+  const requestDiceRoll = useCallback(({ title, damage, impact, optionalDamage, dice = damage?.dice, mode, attack, deferCritical }) => {
     if (!Array.isArray(dice) || dice.length === 0 ||
       dice.some((sides) => !Number.isInteger(sides) || sides < 2 || sides > 1000)) {
       return Promise.reject(new Error('La solicitud de dados no es válida.'));
     }
     return new Promise((resolve) => {
-      const request = { id: crypto.randomUUID(), title, dice };
+      const request = { id: crypto.randomUUID(), title, dice, attack, mode, damage, impact, optionalDamage };
       const finish = result => {
-        const detail = dieEvent({ dice, mode, attack, deferCritical }, result?.rolls);
+        const detail = (!damage || attack) && dieEvent({ dice, mode, attack, deferCritical }, result?.rolls);
         if (detail) window.dispatchEvent(new CustomEvent('table-event', { detail }));
         resolve(result);
       };
@@ -571,11 +573,8 @@ export function GameProvider({ children }) {
   }, [changeSound, soundEnabled, soundSettings.lastVolume]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKeyForCampaign(activeCampaignId), JSON.stringify(characters));
-    } catch {
-      /* storage unavailable */
-    }
+    charactersRef.current = characters;
+    saveLocalJson(storageKeyForCampaign(activeCampaignId), characters, 'la lista de personajes', toastRef.current);
     if (!isSupabaseConfigured || !supabase || !activeCampaign?.isRemote || !authReady) return;
     if (remoteLoadedCampaignId !== activeCampaignId) return;
     if (skipRemotePush.current) {
@@ -747,22 +746,11 @@ export function GameProvider({ children }) {
   ]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(campaignStateKeyFor(activeCampaignId), JSON.stringify(campaignState));
-    } catch {
-      /* storage unavailable */
-    }
+    saveLocalJson(campaignStateKeyFor(activeCampaignId), campaignState, 'la campaña', toastRef.current);
   }, [campaignState, activeCampaignId]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        privateCampaignStateKeyFor(activeCampaignId),
-        JSON.stringify(privateCampaignState),
-      );
-    } catch {
-      /* storage unavailable */
-    }
+    saveLocalJson(privateCampaignStateKeyFor(activeCampaignId), privateCampaignState, 'las notas del DM', toastRef.current);
     if (
       !isSupabaseConfigured ||
       !supabase ||
@@ -1567,9 +1555,18 @@ export function GameProvider({ children }) {
   }, [markSyncPending, blockedCombatEdit]);
 
   const addCharacter = useCallback((character) => {
+    if (activeCampaignIdRef.current !== activeCampaignId) {
+      toastRef.current?.('Cambiaste de campaña. Vuelve a importar la ficha en la campaña correcta.', 'danger');
+      return false;
+    }
+    // La Forja solo descarta el borrador después de confirmar la escritura.
+    const next = [...charactersRef.current, character];
+    if (!saveLocalJson(storageKeyForCampaign(activeCampaignId), next, 'la ficha', toastRef.current)) return false;
+    charactersRef.current = next;
     markSyncPending();
     setCharacters((list) => [...list, character]);
-  }, [markSyncPending]);
+    return true;
+  }, [activeCampaignId, markSyncPending]);
 
   const removeCharacter = useCallback((id) => {
     if (blockedCombatEdit(id, true)) return;

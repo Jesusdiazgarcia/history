@@ -1,10 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { advancementLine, levelChanges } from './progression';
+import { advancementLine, levelChanges, levelHitPoints } from './progression';
 import { classAdvances } from '../data/classAdvances';
 import { parseClassLevels } from './character';
 import { rewardProgress } from './encounterRewards';
 
 describe('Progresión de personaje', () => {
+  it('suma el PG de especie en cada nivel, con valor fijo y con tirada', () => {
+    const dwarf = { race: 'Enano', level: 1, stats: { con: 14 } };
+    expect(9 + levelHitPoints(dwarf, 4)).toBe(16);
+    expect(levelHitPoints({ ...dwarf, level: 2 }, 6)).toBe(9);
+    expect(levelHitPoints({ ...dwarf, race: 'Humano' }, 4)).toBe(6);
+  });
+
+  it('mantiene el mínimo de PG y acumula la bonificación de Duro una sola vez', () => {
+    const dwarf = { race: 'Enano', level: 3, stats: { con: 8 } };
+    expect(levelHitPoints(dwarf, 1)).toBe(2);
+    expect(levelHitPoints(dwarf, 1, 'duro')).toBe(10);
+    expect(levelHitPoints({ ...dwarf, traits: [{ name: 'Dote: Duro (Tough)' }] }, 1)).toBe(4);
+  });
+
   it('identifica clases de fichas antiguas sin perder la subclase ni la especie', () => {
     const line = advancementLine('Elfa del Bosque · Pícara (Asesina) 7 / Paladina 2');
     expect(line).toBe('Elfa del Bosque · Pícaro (Asesina) 7 / Paladín 2');

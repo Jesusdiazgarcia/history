@@ -34,7 +34,7 @@ import {
   signed,
   evaluateEncounter,
   parseAndRollFormula,
-  diceSidesForFormula,
+  damagePool,
   rollDamageFormula,
   saveTotal,
   skillTotal,
@@ -992,6 +992,7 @@ export default function CombatPage() {
       const mode = advantage === disadvantage ? 'normal' : advantage ? 'adv' : 'dis';
       const attackRoll = await requestDiceRoll({
         attack: true, mode,
+        damage: damagePool(atkDmg),
         title: `${attackerName}: ${atkName}`,
         dice: mode === 'normal' ? [20] : [20, 20],
       });
@@ -1011,9 +1012,11 @@ export default function CombatPage() {
       let damageRoll = null;
       let dmgRes = null;
       if (hit) {
-        const damageSides = diceSidesForFormula(atkDmg, critical);
-        if (damageSides?.length) {
-          damageRoll = await requestDiceRoll({ title: `Daño: ${attackerName}`, dice: damageSides });
+        const damage = damagePool(atkDmg, critical);
+        if (damage?.dice.length) {
+          damageRoll = await requestDiceRoll({
+            title: `Daño: ${atkName}`, damage, impact: `Impacto ${total} vs. CA ${targetArmorClass} · ${targetHero.name}`,
+          });
           if (!damageRoll) return;
         }
         dmgRes = rollDamageFormula(atkDmg, critical, damageRoll?.rolls || null) ||
@@ -1050,6 +1053,7 @@ export default function CombatPage() {
 
     const attackRoll = await requestDiceRoll({
       attack: true,
+      damage: damagePool(atkDmg),
       title: `${attackerName}: ${atkName}`,
       dice: [20],
     });
@@ -1057,14 +1061,14 @@ export default function CombatPage() {
     const [d20] = attackRoll.rolls;
     const total = d20 + (Number(atkBonus) || 0);
     const isCrit = d20 === 20;
-    const damageSides = diceSidesForFormula(atkDmg, isCrit);
+    const damage = d20 === 1 ? null : damagePool(atkDmg, isCrit);
     let damageRoll = null;
-    if (damageSides?.length) {
-      damageRoll = await requestDiceRoll({ title: `Daño: ${attackerName}`, dice: damageSides });
+    if (damage?.dice.length) {
+      damageRoll = await requestDiceRoll({ title: `Daño: ${atkName}`, damage, impact: `Ataque ${total} · ${attackerName}` });
       if (!damageRoll) return;
     }
-    const dmgRes = rollDamageFormula(atkDmg, isCrit, damageRoll?.rolls || null) ||
-      parseAndRollFormula(atkDmg, isCrit, damageRoll?.rolls || null);
+    const dmgRes = damage && (rollDamageFormula(atkDmg, isCrit, damageRoll?.rolls || null) ||
+      parseAndRollFormula(atkDmg, isCrit, damageRoll?.rolls || null));
     recordUndo('tirada de ataque');
     playSound(attackSound({ name: atkName }));
     const dmgText = dmgRes ? ` · Daño ${dmgRes.total}` : '';
@@ -1515,8 +1519,9 @@ export default function CombatPage() {
       }
     }
     const mode = hasAdvantage === hasDisadvantage ? 'normal' : hasAdvantage ? 'adv' : 'dis';
+    const damageFormula = String(form.damage || '').trim() || selectedAttack?.dmg || '1d8';
     const attackRoll = await requestDiceRoll({
-      attack, mode,
+      attack, mode, damage: attack ? damagePool(damageFormula) : null,
       title: `${hero.name}: ${attack ? selectedAttack?.name || 'Ataque' : form.kind === 'skill' ? skill.name : `Salvación ${form.ability.toUpperCase()}`}`,
       dice: mode === 'normal' ? [20] : [20, 20],
     });
@@ -1545,12 +1550,13 @@ export default function CombatPage() {
       targetConditions,
       nearby,
     );
-    const damageFormula = String(form.damage || '').trim() || selectedAttack?.dmg || '1d8';
     let damageRoll = null;
     if (attack && success) {
-      const damageSides = diceSidesForFormula(damageFormula, critical);
-      if (damageSides?.length) {
-        damageRoll = await requestDiceRoll({ title: `Daño: ${hero.name}`, dice: damageSides });
+      const pool = damagePool(damageFormula, critical);
+      if (pool?.dice.length) {
+        damageRoll = await requestDiceRoll({
+          title: `Daño: ${selectedAttack?.name || hero.name}`, damage: pool, impact: `Impacto ${total} vs. CA ${dc}`,
+        });
         if (!damageRoll) return;
       }
     }

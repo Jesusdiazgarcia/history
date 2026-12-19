@@ -208,23 +208,31 @@ export const nextSlotsForLevel = (char, nextLvl) => {
   return next;
 };
 
-export const diceSidesForFormula = (raw, critical = false) => {
+export const damagePool = (raw, critical = false) => {
   const clean = String(raw || '').replace(/\s+/g, '');
   if (!clean) return null;
   const tokens = clean.match(/[+-]?(?:\d*d\d+|\d+)/gi);
   if (!tokens || tokens.join('') !== clean) return null;
-  const sides = [];
+  const dice = [];
+  const parts = [];
   for (const token of tokens) {
+    const sign = token.startsWith('-') ? '−' : parts.length ? '+' : '';
     const body = token.replace(/^[+-]/, '');
     const diceMatch = body.match(/^(\d*)d(\d+)$/i);
-    if (!diceMatch) continue;
+    if (!diceMatch) {
+      parts.push(sign, body);
+      continue;
+    }
     const baseCount = Math.min(100, Math.max(1, parseInt(diceMatch[1] || '1', 10)));
     const count = critical ? baseCount * 2 : baseCount;
     const dieSides = Math.min(1000, Math.max(2, parseInt(diceMatch[2], 10)));
-    sides.push(...Array(count).fill(dieSides));
+    dice.push(...Array(count).fill(dieSides));
+    parts.push(sign, `${count}d${dieSides}`);
   }
-  return sides;
+  return { dice, notation: parts.filter(Boolean).join(' '), critical };
 };
+
+export const diceSidesForFormula = (raw, critical = false) => damagePool(raw, critical)?.dice ?? null;
 
 export const rollDamageFormula = (formula, critical = false, suppliedRolls = null) => {
   const match = String(formula || '').trim().match(/^(\d*)d(\d+)([+-]\d+)?$/i);

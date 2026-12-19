@@ -5,6 +5,7 @@ import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import Icon from '../components/Icon';
 import { useGame } from '../context/GameContext';
 import { MINI_TUTORIALS } from '../data/miniTutorials';
+import { damagePool } from '../utils/character';
 
 const STEPS = [
   {
@@ -31,21 +32,24 @@ export default function PracticePage() {
   const [step, setStep] = useState(0);
   const [result, setResult] = useState(null);
   const [completed, setCompleted] = useState([]);
+  const [critical, setCritical] = useState(false);
   const current = STEPS[step];
 
   const rollCurrentStep = async () => {
-    const sides = step === 2 ? 8 : 20;
+    const damage = step > 0 ? damagePool('1d8+2', step === 2 && critical) : null;
     const roll = await requestDiceRoll({
       title: current.action,
       attack: step === 1,
-      dice: [sides],
+      damage,
+      dice: step === 2 ? damage.dice : [20],
     });
     if (!roll) return;
     const [natural] = roll.rolls;
     if (step === 2) {
-      const total = natural + 2;
-      setResult({ label: 'Daño de práctica', detail: `1d8 (${natural}) + 2`, total });
+      const total = roll.rolls.reduce((sum, face) => sum + face, 2);
+      setResult({ label: 'Daño de práctica', detail: `${damage.notation} · ${roll.rolls.join(' + ')} + 2`, total });
     } else {
+      if (step === 1) setCritical(natural === 20);
       const bonus = step === 0 ? 3 : 4;
       const dc = step === 0 ? 12 : 13;
       const total = natural + bonus;
@@ -120,7 +124,8 @@ export default function PracticePage() {
             )}
             {step === 2 && (
               <div className="mt-sm rounded bg-surface-2 p-sm text-label-sm text-text-secondary">
-                Este dado es solo un ejemplo. En una partida real, sigue la fórmula del arma o conjuro de tu personaje.
+                {critical ? '¡Crítico! Tira dos d8 y suma el modificador una sola vez.' :
+                  'Este dado es solo un ejemplo. En una partida real, sigue la fórmula del arma o conjuro de tu personaje.'}
               </div>
             )}
 

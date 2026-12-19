@@ -1,5 +1,13 @@
-import { characterPactSlots, characterSpellSlots, profBonus } from './character';
+import { characterPactSlots, characterSpellSlots, mod, profBonus } from './character';
+import { LINEAGES } from '../data/dndData';
 import { portraitClass } from './gameArt';
+
+export function levelHitPoints(char, dieResult, featId) {
+  const lineage = LINEAGES.find(({ name }) => name === char.race);
+  const hasTough = char.traits?.some((trait) => trait.name?.includes('Duro'));
+  const tough = featId === 'duro' ? (char.level + 1) * 2 : hasTough ? 2 : 0;
+  return Math.max(1, dieResult + mod(char.stats.con)) + (lineage?.hpPerLevel || 0) + tough;
+}
 
 // Algunas fichas anteriores al generador guardan «Pícara (Asesina) 7».
 const classWord = /\p{L}+(?=\s*(?:\([^)]*\))?\s+\d+\s*$)/u;
