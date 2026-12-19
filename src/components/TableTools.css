@@ -43,7 +43,7 @@
 .table-tool>.tool-stack,.map-wrap {padding:1rem;border-top:1px solid var(--border-subtle)}
 .tool-stack .tool-check,.tool-row {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
 .tool-row>strong {margin-right:auto}
-.tool-stack :is(button,select,input:not([type=checkbox])),.guide-level select {
+.tool-stack :is(button,select,input:not([type=checkbox])) {
   max-width:100%;min-width:0;min-height:2.6rem;
   padding:.45rem .8rem;
   font-weight:600;
@@ -52,7 +52,7 @@
   color:var(--text-primary);
   background-color:var(--bg-surface-2);
 }
-.tool-stack select,.guide-level select {padding-right:1.8rem}
+.tool-stack select {padding-right:1.8rem}
 .tool-stack input[type=checkbox] {accent-color:var(--accent-gold);width:1.1rem;height:1.1rem}
 .tool-stack button:hover:enabled,.tool-stack button[aria-pressed=true] {
   color:var(--accent-gold);border-color:var(--border-ornate);background:var(--accent-gold-glow)
@@ -100,8 +100,19 @@
 [data-focus=true] .map-token {outline:2px solid #ffdb8c;outline-offset:1px}
 .map-line {position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
 .map-status {padding-top:.85rem;min-height:2rem;color:var(--accent-gold);font-variant-numeric:tabular-nums}
-.guide-level {display:inline-flex;align-items:center;gap:.35rem;max-width:100%;min-width:0;color:var(--accent-gold)}
-.guide-level select {font-size:.85rem;color:inherit}
+.guide-level {display:inline-flex;align-items:center;gap:.5rem;max-width:100%;min-width:0;color:var(--accent-gold)}
+.guide-level__label {display:inline-flex;align-items:center;gap:.35rem;flex:0 0 auto;white-space:nowrap}
+.guide-level select {
+  flex:1 1 auto;max-width:100%;min-width:0;min-height:2.35rem;
+  padding:.35rem 1.9rem .35rem .65rem;
+  font-size:.85rem;font-weight:600;line-height:1.2;color:inherit;
+  border:1px solid var(--outline);border-radius:9px;
+  background-color:var(--bg-surface-2);
+}
+.guide-level--labeled {display:flex;flex-direction:column;align-items:stretch;gap:.35rem;width:100%}
+.guide-level--labeled .guide-level__label {padding-inline:.15rem}
+.guide-level--labeled select {width:100%}
+.guide-level select:focus-visible {outline:2px solid var(--accent-gold);outline-offset:1px}
 @media(max-width:850px) {
   .map-wrap {grid-template-columns:minmax(0,1fr);padding:.65rem}
   .table-tool>summary {padding:.65rem .8rem;font-size:.875rem}
