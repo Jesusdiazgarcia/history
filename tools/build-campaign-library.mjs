@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { formatCampaignSections, readingChunks } from '../src/utils/pdfText.js';
+import { cleanOcrSections } from './clean-ocr-sections.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_DIR = process.env.CAMPAIGN_PDF_DIR || 'C:/Users/Atomikray/Downloads/dyd/historias';
@@ -882,8 +883,13 @@ async function processBook(book) {
     ({ text, pages } = await extractTextFromPdf(source));
   }
   const formatted = formatCampaignSections(text);
-  const sections = formatted.sections;
+  let sections = formatted.sections;
   applySectionTranslation(book, sections);
+  if (book.ocrText) {
+    const before = sections.length;
+    sections = cleanOcrSections(sections);
+    console.log(`[limpieza OCR] ${book.name}: ${before - sections.length} secciones ilegibles quitadas`);
+  }
   if (!sections.some((section) => section.paragraphs.length > 0)) {
     console.warn(`[sin texto] ${book.name} (${pages} pág.) — escaneado o sin capa de texto`);
     return null;
@@ -927,20 +933,7 @@ async function main() {
     const result = await processBook(book);
     if (result) results.push(result);
   }
-  if (filter) {
-    results.forEach(({ moduleData }) => {
-      if (moduleData) {
-        console.log(`\nMódulo: ${moduleData.name}`);
-        console.log('Capítulos:', moduleData.chapters.map((c) => c.title));
-        console.log('Misiones:', moduleData.quests.length, '| Gancho:', moduleData.hook);
-        console.log('PNJ:', moduleData.npcs.map((npc) => `${npc.name} (${npc.role.slice(0, 50)})`).join(' | '));
-        console.log('Lugares:', moduleData.places.map((place) => `${place.name} [${place.secret.slice(0, 40)}]`).join(' | '));
-      }
-    });
-    console.log(`\nPrueba filtrada: ${results.length} libros generados.`);
-    return;
-  }
-  const manifest = results.map(({ book, record, moduleData }) => ({
+  const toManifestEntry = ({ book, record, moduleData }) => ({
     id: book.id,
     name: book.name,
     kind: book.kind,
@@ -958,17 +951,47 @@ async function main() {
     }, {}),
     sceneCount: moduleData ? record.guide.scenes.length : 0,
     module: moduleData,
-  }));
-  fs.writeFileSync(path.join(OUT_DIR, 'index.json'), JSON.stringify(manifest, null, 2));
-  const builtinPdfs = manifest.map(({ module: _module, ...meta }) => meta);
-  const builtinModules = manifest.map((entry) => entry.module).filter(Boolean);
-  const generated = `// Generado por tools/build-campaign-library.mjs. No editar a mano.\nexport const BUILTIN_PDFS = ${JSON.stringify(builtinPdfs, null, 2)};\n\nexport const BUILTIN_CAMPAIGN_MODULES = ${JSON.stringify(builtinModules, null, 2)};\n`;
-  fs.writeFileSync(path.join(ROOT, 'src', 'data', 'builtinCampaigns.js'), generated);
+  });
+  const writeOutputs = (manifest) => {
+    fs.writeFileSync(path.join(OUT_DIR, 'index.json'), JSON.stringify(manifest, null, 2));
+    const builtinPdfs = manifest.map(({ module: _module, ...meta }) => meta);
+    const builtinModules = manifest.map((entry) => entry.module).filter(Boolean);
+    const generated = `// Generado por tools/build-campaign-library.mjs. No editar a mano.\nexport const BUILTIN_PDFS = ${JSON.stringify(builtinPdfs, null, 2)};\n\nexport const BUILTIN_CAMPAIGN_MODULES = ${JSON.stringify(builtinModules, null, 2)};\n`;
+    fs.writeFileSync(path.join(ROOT, 'src', 'data', 'builtinCampaigns.js'), generated);
+  };
+  if (filter) {
+    const indexPath = path.join(OUT_DIR, 'index.json');
+    if (results.length && fs.existsSync(indexPath)) {
+      const manifest = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+      for (const result of results) {
+        const entry = toManifestEntry(result);
+        const index = manifest.findIndex((item) => item.id === entry.id);
+        if (index >= 0) manifest[index] = entry;
+        else manifest.push(entry);
+      }
+      writeOutputs(manifest);
+      console.log(`\nÍndice y builtinCampaigns.js actualizados con ${results.length} libro(s).`);
+    }
+    results.forEach(({ moduleData }) => {
+      if (moduleData) {
+        console.log(`\nMódulo: ${moduleData.name}`);
+        console.log('Capítulos:', moduleData.chapters.map((c) => c.title));
+        console.log('Misiones:', moduleData.quests.length, '| Gancho:', moduleData.hook);
+        console.log('PNJ:', moduleData.npcs.map((npc) => `${npc.name} (${npc.role.slice(0, 50)})`).join(' | '));
+        console.log('Lugares:', moduleData.places.map((place) => `${place.name} [${place.secret.slice(0, 40)}]`).join(' | '));
+      }
+    });
+    console.log(`\nPrueba filtrada: ${results.length} libros generados.`);
+    return;
+  }
+  const manifest = results.map(toManifestEntry);
+  writeOutputs(manifest);
   const total = fs.readdirSync(OUT_DIR).filter((name) => name.endsWith('.json')).reduce(
     (sum, name) => sum + fs.statSync(path.join(OUT_DIR, name)).size,
     0,
   );
-  console.log(`\nBiblioteca lista: ${manifest.length} libros (${builtinModules.length} campañas) · ${(total / 1024 / 1024).toFixed(2)} MB`);
+  const campaigns = manifest.filter((entry) => entry.module).length;
+  console.log(`\nBiblioteca lista: ${manifest.length} libros (${campaigns} campañas) · ${(total / 1024 / 1024).toFixed(2)} MB`);
   console.log(`Mapas omitidos (sin texto): ${MAPS.length}`);
 }
 

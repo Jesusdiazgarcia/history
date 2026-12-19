@@ -1616,12 +1616,12 @@
     "summary": "Hoard of the Dragon Queen y The Rise of Tiamat en un solo libro: el Culto del Dragón reúne las máscaras para liberar a Tiamat.",
     "minLevel": 1,
     "maxLevel": 15,
-    "sectionCount": 1422,
+    "sectionCount": 970,
     "counts": {
-      "otro": 1100,
-      "recompensa": 72,
-      "escena": 230,
-      "pnj": 20
+      "otro": 748,
+      "recompensa": 70,
+      "escena": 139,
+      "pnj": 13
     },
     "sceneCount": 16,
     "module": {
