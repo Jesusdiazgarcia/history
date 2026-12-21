@@ -1,6 +1,6 @@
 import { CLASSES } from '../data/dndData';
 import {
-  characterPactSlots, characterSpellSlots, classSpellSlots, isThirdCasterSubclass, parseClassLevels,
+  armorRuleEffects, characterPactSlots, characterSpellSlots, classSpellSlots, effectiveRollMode, isThirdCasterSubclass, parseClassLevels,
 } from './character';
 
 const classNames = CLASSES.map(({ name }) => name);
@@ -24,7 +24,11 @@ export const getSpellAccess = (character) => {
       classLimits.set('Mago', Math.max(classLimits.get('Mago') || 0, limit));
     }
   }
-  return { characterClasses: new Set(classLimits.keys()), classLimits, capacity };
+  const castingBlock = character.dead || character.deathSaves?.dead || character.hp?.current === 0
+    ? 'down'
+    : effectiveRollMode(character, 'attack').cannotAct ? 'incapacitated'
+      : armorRuleEffects(character).nonProficient ? 'armor' : null;
+  return { characterClasses: new Set(classLimits.keys()), classLimits, capacity, castingBlock };
 };
 
 export const getCharacterSpellClasses = (character) => getSpellAccess(character).characterClasses;
@@ -51,12 +55,14 @@ export const spellCastBlockReason = ({
   availableLevels = [],
   targetLevel = spell?.level,
   ritual = false,
+  castingBlock = null,
 }) => {
   if (classLimits) {
     const reason = preparationBlockReason(spell, { characterClasses, classLimits, capacity });
     if (reason) return reason;
   } else if (!isSpellAvailableToCharacter(spell, characterClasses)) return 'class';
 
+  if (castingBlock) return castingBlock;
   if (ritual) {
     if (!spell?.ritual) return 'ritual';
     const wizardRitual = characterClasses.has('Mago');

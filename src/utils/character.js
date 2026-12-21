@@ -1,4 +1,5 @@
 import { SKILLS } from '../data/skills.js';
+import { classifyItem } from './inventoryVisual.js';
 
 export const mod = (score) => Math.floor((score - 10) / 2);
 
@@ -102,7 +103,7 @@ export const ENCOUNTER_THRESHOLDS = [
   [2800, 5700, 8500, 12700],
 ];
 
-export const evaluateEncounter = (heroes, npcs) => {
+export const evaluateEncounter = (heroes, npcs, capacity = () => 1) => {
   const rawXp = npcs.reduce((sum, n) => sum + (Number(n.xp) || 0), 0);
   if (!heroes.length || !npcs.length || rawXp === 0) {
     return { rawXp, adjustedXp: 0, difficulty: 'Trivial' };
@@ -115,9 +116,10 @@ export const evaluateEncounter = (heroes, npcs) => {
   const adjustedXp = Math.round(rawXp * mult);
   const totals = heroes.reduce(
     (acc, h) => {
-      const idx = Math.max(0, Math.min(19, (Number(h.level) || 1) - 1));
+      const idx = Math.max(0, Math.min(19, Math.trunc(Number(h.level) || 1) - 1));
       const t = ENCOUNTER_THRESHOLDS[idx];
-      return [acc[0] + t[0], acc[1] + t[1], acc[2] + t[2], acc[3] + t[3]];
+      const factor = capacity(h);
+      return acc.map((value, i) => value + t[i] * factor);
     },
     [0, 0, 0, 0],
   );
@@ -337,28 +339,57 @@ export const multiclassCasterSlots = ({ full = 0, half = 0, third = 0 } = {}) =>
   );
 };
 
-const COIN_VALUE_PC = { pc: 1, pp: 10, pe: 50, po: 100, ppt: 1000 };
+// De mayor a menor. Todos los cálculos se hacen en piezas de cobre enteras.
+const COIN_VALUE_PC = { ppt: 1000, po: 100, pe: 50, pp: 10, pc: 1 };
+const denominations = Object.keys(COIN_VALUE_PC);
+
+export const coinTotalPc = (coins) => {
+  let total = 0;
+  for (const key of denominations) {
+    const count = Number(coins?.[key] ?? 0);
+    if (!Number.isSafeInteger(count) || count < 0) return null;
+    total += count * COIN_VALUE_PC[key];
+  }
+  return Number.isSafeInteger(total) ? total : null;
+};
+
+const changeInCoins = (pc) => ({
+  po: Math.floor(pc / 100),
+  pp: Math.floor((pc % 100) / 10),
+  pc: pc % 10,
+});
+
+export const consolidateToGold = (coins) => {
+  const total = coinTotalPc(coins);
+  return total === null ? null : { ...coins, ppt: 0, pe: 0, ...changeInCoins(total) };
+};
 
 export const spendCoins = (coins, amount, unit = 'po') => {
-  const costPc = Math.max(0, Math.floor(Number(amount) || 0)) * (COIN_VALUE_PC[unit] || 100);
-  if (!costPc) return coins;
-  const totalPc =
-    (Number(coins?.pc) || 0) * 1 +
-    (Number(coins?.pp) || 0) * 10 +
-    (Number(coins?.pe) || 0) * 50 +
-    (Number(coins?.po) || 0) * 100 +
-    (Number(coins?.ppt) || 0) * 1000;
-  if (totalPc < costPc) return null;
-  let rem = totalPc - costPc;
-  const ppt = Math.floor(rem / 1000);
-  rem %= 1000;
-  const po = Math.floor(rem / 100);
-  rem %= 100;
-  const pe = Math.floor(rem / 50);
-  rem %= 50;
-  const pp = Math.floor(rem / 10);
-  const pc = rem % 10;
-  return { pc, pp, pe, po, ppt };
+  const count = Number(amount);
+  if (!denominations.includes(unit) || !Number.isSafeInteger(count) || count <= 0) return null;
+  let due = count * COIN_VALUE_PC[unit];
+  let available = coinTotalPc(coins);
+  if (available === null || available < due) return null;
+
+  const next = { ...coins };
+  for (const key of denominations) next[key] = Number(coins?.[key] ?? 0);
+
+  // Primero la moneda elegida. Solo se cambia una pieza mayor si las menores no alcanzan.
+  for (const key of [unit, ...denominations.filter(key => key !== unit)]) {
+    const value = COIN_VALUE_PC[key];
+    available -= next[key] * value;
+    const used = Math.min(next[key], Math.floor(due / value));
+    next[key] -= used;
+    due -= used * value;
+    if (!due) return next;
+    if (due > available) {
+      next[key] -= 1;
+      const change = changeInCoins(value - due);
+      for (const [denomination, pieces] of Object.entries(change)) next[denomination] += pieces;
+      return next;
+    }
+  }
+  return null;
 };
 
 export const parseAndRollFormula = (raw, critical = false, suppliedRolls = null) => {
@@ -501,8 +532,9 @@ const equippedArmorItems = (char) =>
     .filter((item) => item.equipped)
     .map((item) => {
       const name = String(item.name || '').toLowerCase();
-      const shield = name.includes('escudo');
-      const armor = ARMOR_RULES.find((rule) => rule.pattern.test(name));
+      const slot = classifyItem(item);
+      const shield = slot === 'off' && /escudo|broquel|rodela/.test(name);
+      const armor = slot === 'body' && ARMOR_RULES.find((rule) => rule.pattern.test(name));
       const magicBonus = Number(name.match(/\+([1-3])(?:\b|$)/)?.[1]) || 0;
       return { item, name, shield, armor, magicBonus };
     });
@@ -579,6 +611,53 @@ export const effectiveRollMode = (char, kind, requested = 'normal', ability = nu
   };
 };
 
+export const needsDeathSave = (char) =>
+  Number(char?.hp?.current) === 0 && !char.dead && !char.deathSaves?.dead && !char.deathSaves?.stable;
+
+export function activeCharacterConditions(char, fallback = []) {
+  const conditions = Array.isArray(char?.conditions) ? char.conditions : fallback;
+  return char?.concentration && !conditions.includes('Concentración')
+    ? [...conditions, 'Concentración'] : conditions;
+}
+
+export function endConcentration(char) {
+  return {
+    ...char,
+    concentration: null,
+    concentrationId: null,
+    ...(char.concentration || char.conditions?.includes('Concentración')
+      ? { conditions: activeCharacterConditions(char).filter(item => item !== 'Concentración') } : {}),
+  };
+}
+
+// Ajustar el contador manualmente no es un ataque y no consume PG temporales.
+export function setCurrentHp(char, value) {
+  if (!Number.isSafeInteger(value) || value < 0 || char.dead || char.deathSaves?.dead) return char;
+  const current = Math.min(effectiveMaxHp(char), value);
+  if (current === char.hp.current) return char;
+  const next = { ...char, hp: { ...char.hp, current } };
+  if (current === 0 || char.hp.current === 0) {
+    next.deathSaves = { ok: 0, fail: 0, stable: false, dead: false };
+  }
+  return current === 0 ? endConcentration(next) : next;
+}
+
+export function healCharacter(char, amount) {
+  const before = effectiveCurrentHp(char);
+  const gain = Math.min(effectiveMaxHp(char) - before, amount);
+  if (!Number.isSafeInteger(amount) || gain <= 0) return char;
+  return setCurrentHp(char, before + gain);
+}
+
+// Pueden seguir visibles avisos de varios golpes. Un aviso antiguo nunca debe
+// deshacer también los golpes, las salvaciones o los lanzamientos posteriores.
+export function undoHpChange(current, before, after) {
+  const fields = ['hp', 'deathSaves', 'dead', 'concentration', 'concentrationId'];
+  if (before.conditions !== after.conditions) fields.push('conditions');
+  if (fields.some(key => current[key] !== after[key])) return current;
+  return { ...current, ...Object.fromEntries(fields.map(key => [key, before[key]])) };
+}
+
 export const applyCharacterDamage = (char, rawDamage, critical = false) => {
   const damage = Math.max(0, Math.floor(Number(rawDamage) || 0));
   const hp = char?.hp || { current: 0, max: 1, temp: 0 };
@@ -600,7 +679,7 @@ export const applyCharacterDamage = (char, rawDamage, critical = false) => {
 
   if (currentBefore <= 0 && damage > 0 && !dead) {
     deathSaves.ok = 0;
-    deathSaves.fail = Math.min(3, deathSaves.fail + (critical ? 2 : 1));
+    deathSaves.fail = Math.min(3, (deathSaves.stable ? 0 : deathSaves.fail) + (critical ? 2 : 1));
     deathSaves.stable = false;
     dead = deathSaves.fail >= 3 || damage >= maxHp;
   } else if (currentBefore > 0 && current === 0) {
@@ -613,10 +692,8 @@ export const applyCharacterDamage = (char, rawDamage, critical = false) => {
 
   return {
     character: {
-      ...char,
+      ...(current === 0 ? endConcentration(char) : char),
       hp: { ...hp, current, temp: temp - absorbed },
-      concentration: current === 0 ? '' : char.concentration,
-      ...(current === 0 ? { concentrationId: null } : {}),
       deathSaves,
       dead,
     },
@@ -629,7 +706,7 @@ export const applyCharacterDamage = (char, rawDamage, critical = false) => {
 };
 
 export const resolveDeathSave = (char, d20) => {
-  if (Number(char?.hp?.current) > 0 || char?.dead || char?.deathSaves?.dead || char?.deathSaves?.stable) {
+  if (!needsDeathSave(char)) {
     return { character: char, result: 'ignored' };
   }
   const roll = Math.max(1, Math.min(20, Math.floor(Number(d20) || 1)));
@@ -665,6 +742,7 @@ export const resolveDeathSave = (char, d20) => {
     result = 'dead';
   } else if (deathSaves.ok >= 3) {
     deathSaves.stable = true;
+    deathSaves.fail = 0;
     result = 'stable';
   }
   if (current > 0) {
@@ -920,6 +998,7 @@ export const jumpDistances = (char) => {
 };
 
 export const applyRest = (char, type) => {
+  if (char.dead || char.deathSaves?.dead) return char;
   const ordinarySlots = characterSpellSlots(char);
   const pactSlots = characterPactSlots(char);
   if (type === 'short') {
@@ -938,13 +1017,11 @@ export const applyRest = (char, type) => {
   const nextEx = Math.max(0, (char.exhaustion || 0) - 1);
   const nextMax = nextEx >= 4 ? Math.max(1, Math.floor(char.hp.max / 2)) : char.hp.max;
   return {
-    ...char,
+    ...endConcentration(char),
     exhaustion: nextEx,
-    hp: { ...char.hp, current: char.dead ? char.hp.current : nextMax, temp: 0 },
-    concentration: null,
-    concentrationId: null,
+    hp: { ...char.hp, current: nextMax, temp: 0 },
     ...recoverHitDice(char),
-    deathSaves: !char.dead && char.hp.current === 0
+    deathSaves: char.hp.current === 0
       ? { ok: 0, fail: 0, stable: false, dead: false }
       : char.deathSaves,
     pactSlots: char.pactLevel ? pactSlots.map(() => true) : char.pactSlots,
@@ -960,11 +1037,21 @@ export const applyRest = (char, type) => {
 
 
 
+export const castingAbility = (char) =>
+  ['car', 'sab', 'int'].includes(char?.casting) ? char.casting : 'car';
+
+export const castingModifier = (char) => {
+  const raw = char?.stats?.[castingAbility(char)];
+  const score = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
+  return mod(Number.isFinite(score) ? score : 10);
+};
+
 export const spellStats = (char) => {
-  const ability = char.casting || 'car';
+  const bonus = profBonus(Number(char?.level) || 1);
+  const value = castingModifier(char);
   return {
-    dc: 8 + profBonus(char.level) + mod(char.stats[ability]),
-    attack: profBonus(char.level) + mod(char.stats[ability]),
+    dc: 8 + bonus + value,
+    attack: bonus + value,
   };
 };
 

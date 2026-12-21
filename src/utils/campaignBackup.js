@@ -1,3 +1,5 @@
+import { isBuiltinPdfId } from './campaignLibrary';
+
 const asObject = (value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 
@@ -41,10 +43,10 @@ export function normalizeCampaignBackup(value) {
     'liveTable',
   ].some((key) => Object.prototype.hasOwnProperty.call(value, key));
   if (!isCurrentFormat && !hasLegacyBackupData) return null;
-  if (isCurrentFormat && ![1, 2].includes(value.version)) return null;
+  if (isCurrentFormat && ![1, 2, 3].includes(value.version)) return null;
   if (
     isCurrentFormat &&
-    value.version === 2 &&
+    value.version >= 2 &&
     (!value.campaignState || typeof value.campaignState !== 'object' || Array.isArray(value.campaignState) ||
       !value.privateCampaignState || typeof value.privateCampaignState !== 'object' || Array.isArray(value.privateCampaignState))
   ) return null;
@@ -67,7 +69,19 @@ export function normalizeCampaignBackup(value) {
     dmTools: value.dmTools,
   };
 
+  const attachments = isCurrentFormat && value.version === 3 ? value.pdfAttachments : [];
+  const library = campaignState.pdfLibrary ?? [];
+  if (!Array.isArray(attachments) || !Array.isArray(library) ||
+      library.some(pdf => typeof pdf?.id !== 'string' || !pdf.id)) return null;
+  if (isCurrentFormat && value.version === 3) {
+    if (!Array.isArray(value.missingPdfs)) return null;
+    const declared = new Set([...attachments.map(item => item?.id), ...value.missingPdfs]);
+    const expected = importedPdfs(campaignState);
+    if (declared.size !== attachments.length + value.missingPdfs.length || declared.size !== expected.length ||
+        expected.some(item => !declared.has(item.id))) return null;
+  }
   return {
+    pdfAttachments: attachments,
     campaign: asObject(value.campaign),
     characters: value.characters,
     campaignState,
@@ -77,4 +91,104 @@ export function normalizeCampaignBackup(value) {
       ...asObject(value.privateCampaignState),
     },
   };
+}
+
+
+const importedPdfs = state => (state.pdfLibrary || []).filter(pdf => !isBuiltinPdfId(pdf.id));
+const fileFields = pdf => pdf.kind === 'adventure-guide' ? ['adventureBlob', 'statsBlob'] : ['blob'];
+
+async function encodePdf(blob) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  // Cada bloque salvo el último es múltiplo de tres. Solo el último lleva relleno.
+  const chunks = [];
+  for (let i = 0; i < bytes.length; i += 24576) {
+    chunks.push(btoa(String.fromCharCode(...bytes.subarray(i, i + 24576))));
+  }
+  return { size: bytes.length, data: chunks.join('') };
+}
+
+function decodePdf(file, name) {
+  if (!Number.isSafeInteger(file?.size) || file.size <= 0 || typeof file.data !== 'string' ||
+      file.data.length !== Math.ceil(file.size / 3) * 4) throw new Error('PDF incompleto');
+  const bytes = new Uint8Array(file.size);
+  let length = 0;
+  for (let i = 0; i < file.data.length; i += 32768) {
+    const chunk = atob(file.data.slice(i, i + 32768));
+    for (let j = 0; j < chunk.length; j++) bytes[length++] = chunk.charCodeAt(j);
+  }
+  if (length !== file.size || !new TextDecoder().decode(bytes.subarray(0, 1024)).includes('%PDF-')) {
+    throw new Error('Contenido PDF no válido');
+  }
+  return new File([bytes], name, { type: 'application/pdf' });
+}
+
+// Los originales y la guía pertenecen al archivo descargado, nunca al estado compartido.
+export async function withCampaignPdfs(backup, readPdf) {
+  const pdfAttachments = [];
+  const missingPdfs = [];
+  for (const pdf of importedPdfs(backup.campaignState)) {
+    const record = await readPdf(pdf.id);
+    if (!record || record.campaignId !== backup.campaign.id || fileFields(pdf).some(field => !record[field]?.size)) {
+      missingPdfs.push(pdf.id);
+      continue;
+    }
+    const files = {};
+    for (const field of fileFields(pdf)) files[field] = await encodePdf(record[field]);
+    pdfAttachments.push({ id: pdf.id, sections: record.sections, guide: record.guide, files });
+  }
+  return { ...backup, version: 3, pdfAttachments, missingPdfs };
+}
+
+export function missingPdfNames(backup) {
+  const ids = new Set(backup.pdfAttachments.map(item => item.id));
+  return importedPdfs(backup.campaignState).filter(pdf => !ids.has(pdf.id)).map(pdf => pdf.name || pdf.id);
+}
+
+export function preparePdfRestore(backup, campaignId) {
+  const library = importedPdfs(backup.campaignState);
+  const byId = new Map(library.map(pdf => [pdf.id, pdf]));
+  const ids = new Map();
+  const records = backup.pdfAttachments.map(item => {
+    const pdf = byId.get(item.id);
+    if (!pdf || !item.id || typeof item.id !== 'string' || ids.has(item.id) || !Array.isArray(item.sections)) {
+      throw new Error('El catálogo de PDF del respaldo no es válido.');
+    }
+    // Un respaldo puede restaurarse en otra campaña del mismo navegador.
+    // Una clave nueva evita reemplazar los originales de la campaña de origen.
+    const id = crypto.randomUUID();
+    ids.set(item.id, id);
+    const record = { ...pdf, id, campaignId, sections: item.sections };
+    if (pdf.kind === 'adventure-guide') {
+      if (!Array.isArray(item.guide?.scenes) || !Array.isArray(item.guide?.statBlocks)) {
+        throw new Error('La guía de aventura del respaldo está incompleta.');
+      }
+      record.guide = item.guide;
+    }
+    try {
+      for (const field of fileFields(pdf)) {
+        const name = field === 'statsBlob' ? pdf.statsName : field === 'adventureBlob' ? pdf.adventureName : pdf.name;
+        record[field] = decodePdf(item.files?.[field], name);
+      }
+    } catch {
+      throw new Error(`El PDF «${pdf.name}» está dañado o incompleto. No se restauró la campaña.`);
+    }
+    return record;
+  });
+
+  const state = structuredClone(backup.campaignState);
+  const privateState = structuredClone(backup.privateCampaignState);
+  const rename = key => typeof key === 'string'
+    ? key.replace(/^[^/]+/, prefix => ids.get(prefix) ?? prefix) : key;
+  for (const pdf of state.pdfLibrary || []) pdf.id = ids.get(pdf.id) ?? pdf.id;
+  for (const topics of [state.dmTopics, privateState.dmTopics, state.playerInfo]) {
+    if (topics?.playerBoard?.sceneId) topics.playerBoard.sceneId = rename(topics.playerBoard.sceneId);
+    const director = topics?.director;
+    if (!director) continue;
+    director.bookId = rename(director.bookId);
+    for (const field of ['positions', 'routes', 'drafts']) {
+      if (director[field]) director[field] = Object.fromEntries(
+        Object.entries(director[field]).map(([key, value]) => [rename(key), value]));
+    }
+  }
+  return { records, state, privateState };
 }

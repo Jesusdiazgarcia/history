@@ -2,6 +2,8 @@ import Icon from '../../components/Icon';
 import { ClassFrame } from '../../components/GameArt';
 import MonsterPortrait from '../../components/MonsterPortrait';
 import { getMonsterArtwork } from '../../data/monsterArtwork';
+import PortraitStateOverlay from '../../components/PortraitStateOverlay';
+import { resolvePortraitStates } from '../../utils/portraitStates';
 
 const PORTRAIT_SIZE_CLASSES = {
   sm: 'h-9 w-9',
@@ -13,11 +15,9 @@ const PORTRAIT_SIZE_CLASSES = {
 
 export default function CombatantPortrait({ entry, hero, name, size = 'md', concealed = false }) {
   const isFill = size === 'fill';
-  const hasMonsterArtwork = entry.kind === 'npc' && !concealed && getMonsterArtwork(name);
-
-  if (hasMonsterArtwork) {
-    return <MonsterPortrait name={name} size={size} />;
-  }
+  const portraitStates = concealed ? [] : resolvePortraitStates(hero, entry);
+  const artwork = entry.phaseStarted && entry.profile?.form ? entry.profile.form : name;
+  const hasMonsterArtwork = entry.kind === 'npc' && !concealed && getMonsterArtwork(artwork);
 
   const frame = isFill
     ? 'h-full w-full'
@@ -26,9 +26,11 @@ export default function CombatantPortrait({ entry, hero, name, size = 'md', conc
   return (
     <span
       aria-hidden="true"
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden text-accent-gold ${frame}`}
+      className={`portrait-state-host ${portraitStates.map((state) => `has-state-${state.id}`).join(' ')} relative inline-flex shrink-0 items-center justify-center overflow-hidden text-accent-gold ${frame}`}
     >
-      {entry.kind === 'hero' && hero?.portrait ? (
+      {hasMonsterArtwork ? (
+        <MonsterPortrait name={artwork} size={size} />
+      ) : !concealed && entry.kind === 'hero' && hero?.portrait ? (
         <img src={hero.portrait} alt="" loading="lazy" className="h-full w-full object-cover" />
       ) : (
         <Icon
@@ -36,6 +38,7 @@ export default function CombatantPortrait({ entry, hero, name, size = 'md', conc
           size={isFill ? 64 : size === 'lg' || size === 'xl' ? 28 : 20}
         />
       )}
+      <PortraitStateOverlay hero={hero} entry={entry} states={portraitStates} concealed={concealed} />
       {entry.kind === 'hero' && !concealed && <ClassFrame hero={hero} />}
     </span>
   );

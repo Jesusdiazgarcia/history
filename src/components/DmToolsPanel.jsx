@@ -4,7 +4,7 @@ import Icon from './Icon';
 import MonsterPortrait from './MonsterPortrait';
 import DmRehearsalModal from './DmRehearsalModal';
 import { SRD_MONSTERS } from '../data/dndData';
-import { evaluateEncounter } from '../utils/character';
+import EncounterBalance from './EncounterBalance';
 
 const QUICK_NAMES = ['Mirael', 'Tharion', 'Ysara', 'Corven', 'Liora', 'Varkan', 'Elara', 'Rhydan'];
 const RUMORS = [
@@ -600,14 +600,6 @@ export default function DmToolsPanel({
   const toolGroups = advancedMode
     ? DM_TOOL_GROUPS
     : [{ label: 'Esenciales', tabs: SIMPLE_TOOL_TABS }];
-  const encounterEvaluation = evaluateEncounter(characters, encounterDraft.monsters);
-  const encounterDifficultyStyle = {
-    Trivial: 'text-text-secondary',
-    Fácil: 'text-semantic-hp',
-    Medio: 'text-accent-gold',
-    Difícil: 'text-semantic-warning',
-    Mortal: 'text-semantic-danger',
-  };
 
   return (
     <section id="dm-tools" className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col gap-md">
@@ -1245,7 +1237,7 @@ export default function DmToolsPanel({
             <div>
               <h3 className="text-label-lg font-semibold text-text-primary">Constructor de encuentros</h3>
               <p className="mt-xs text-body-sm text-text-secondary">
-                La estimación usa los personajes presentes y los PX de las criaturas. Es una guía, no sustituye el ajuste del DM.
+                Compara el reto por nivel con el estado actual de los personajes presentes.
               </p>
             </div>
             <form onSubmit={addMonsterToEncounter} className="grid grid-cols-1 gap-xs sm:grid-cols-[1fr_8rem_auto]">
@@ -1319,17 +1311,7 @@ export default function DmToolsPanel({
                 <p className="text-label-sm text-text-muted">Añade criaturas para ver la estimación.</p>
               )}
             </div>
-            <section aria-live="polite" className="rounded-lg border-subtle bg-surface-2 p-md">
-              <p className="text-label-sm text-text-secondary">
-                Grupo: {characters.length} {characters.length === 1 ? 'personaje' : 'personajes'} · {encounterDraft.monsters.length} criaturas · {encounterEvaluation.rawXp.toLocaleString('es-ES')} PX base
-              </p>
-              <p className={`mt-xs text-title-md font-semibold ${encounterDifficultyStyle[encounterEvaluation.difficulty] || 'text-text-primary'}`}>
-                Dificultad estimada: {encounterEvaluation.difficulty}
-              </p>
-              <p className="mt-xs text-label-sm text-text-secondary">
-                PX ajustados por cantidad: {encounterEvaluation.adjustedXp.toLocaleString('es-ES')}
-              </p>
-            </section>
+            <EncounterBalance heroes={characters} enemies={encounterDraft.monsters} />
             <div className="grid grid-cols-1 gap-xs sm:grid-cols-3">
               <button
                 type="button"

@@ -17,6 +17,9 @@ import {
   computeArmorAc,
   armorRuleEffects,
   coinsWeight,
+  coinTotalPc,
+  consolidateToGold,
+  spendCoins,
   inventoryWeight,
   evaluateEncounter,
   buildClassSlots,
@@ -27,6 +30,10 @@ import {
   damagePool,
   applyRest,
   applyCharacterDamage,
+  healCharacter,
+  undoHpChange,
+  setCurrentHp,
+  needsDeathSave,
   resolveDeathSave,
   hitDiceCounts,
   hitDiceSpentByType,
@@ -38,6 +45,56 @@ import {
   getAttackBonus,
   formatCharacterSummary,
 } from './character';
+
+describe('Bolsa de monedas', () => {
+  const empty = { pc: 0, pp: 0, pe: 0, po: 0, ppt: 0 };
+
+  it('descuenta oro sin convertir el saldo en platino ni modificar la bolsa original', () => {
+    const coins = Object.freeze({ ...empty, po: 150 });
+    expect(spendCoins(coins, '10')).toEqual({ ...empty, po: 140 });
+    expect(spendCoins(coins, 1)).toEqual({ ...empty, po: 149 });
+    expect(spendCoins(coins, 150)).toEqual(empty);
+    expect(spendCoins(coins, 151)).toBeNull();
+  });
+
+  it('prioriza la moneda pedida y respeta las demás aunque sean convertibles', () => {
+    const coins = { pc: 120, pp: 30, pe: 2, po: 150, ppt: 4 };
+    expect(spendCoins(coins, 12, 'pp')).toEqual({ ...coins, pp: 18 });
+    expect(spendCoins(coins, 80, 'pc')).toEqual({ ...coins, pc: 40 });
+    expect(spendCoins(coins, 10)).toEqual({ ...coins, po: 140 });
+  });
+
+  it('da cambio de una sola pieza cuando no hay suficientes monedas pequeñas', () => {
+    expect(spendCoins({ po: 150 }, 1, 'pp')).toEqual({ ...empty, po: 149, pp: 9 });
+    expect(spendCoins({ po: 2, pp: 2 }, 4, 'pc')).toEqual({ ...empty, po: 2, pp: 1, pc: 6 });
+    expect(spendCoins({ ppt: 14 }, 1)).toEqual({ ...empty, ppt: 13, po: 9 });
+    expect(spendCoins({ ppt: 1, pe: 1, pp: 5 }, 1)).toEqual({ ...empty, ppt: 1 });
+  });
+
+  it('recupera saldos convertidos a platino y conserva el resto exacto', () => {
+    expect(consolidateToGold({ ppt: 14 })).toEqual({ ...empty, po: 140 });
+    expect(consolidateToGold({ ppt: 1, pe: 3, pp: 6, pc: 23 })).toEqual({ ...empty, po: 12, pp: 3, pc: 3 });
+  });
+
+  it('rechaza importes vacíos, fraccionarios, inválidos o fuera del rango seguro', () => {
+    for (const value of ['', 'abc', 0, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(spendCoins({ po: 100 }, value)).toBeNull();
+    }
+    expect(spendCoins({ po: 10 }, 1, 'otro')).toBeNull();
+    expect(spendCoins({ po: -1, pp: 100 }, 1)).toBeNull();
+  });
+
+  it('conserva el valor hasta el último cobre en pagos sucesivos', () => {
+    let coins = { ppt: 2, po: 10, pe: 3, pp: 7, pc: 8 };
+    let balance = 3228;
+    for (const [unit, amount, cost] of [['po', 12, 1200], ['pp', 13, 130], ['pc', 98, 98], ['po', 18, 1800]]) {
+      coins = spendCoins(coins, amount, unit);
+      balance -= cost;
+      expect(coinTotalPc(coins)).toBe(balance);
+    }
+    expect(coins).toEqual(empty);
+  });
+});
 
 describe('D&D 5e XP & progression helpers', () => {
   it('follows official PHB cumulative XP table', () => {
@@ -376,6 +433,57 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
     }, 20);
     expect(naturalTwenty.character.hp.current).toBe(1);
     expect(naturalTwenty.character.deathSaves.fail).toBe(0);
+  });
+
+  it('limita la curación a los PG que faltan y respeta los temporales', () => {
+    const hero = { hp: { current: 8, max: 10, temp: 4 } };
+    const full = healCharacter(hero, 10);
+    expect(full.hp).toEqual({ current: 10, max: 10, temp: 4 });
+    expect(healCharacter(full, 5)).toBe(full);
+    expect(healCharacter(hero, -5)).toBe(hero);
+    expect(healCharacter(hero, 0.5)).toBe(hero);
+    expect(healCharacter({ ...hero, dead: true, hp: { current: 0, max: 10 } }, 10).hp.current).toBe(0);
+  });
+
+  it('al deshacer una curación desde cero recupera las salvaciones y respeta cambios posteriores', () => {
+    const before = { hp: { current: 0, max: 10 }, deathSaves: { ok: 2, fail: 1 } };
+    const healed = healCharacter(before, 4);
+    expect(healed.deathSaves).toMatchObject({ ok: 0, fail: 0 });
+    expect(undoHpChange({ ...healed, name: 'Ada' }, before, healed)).toMatchObject({ ...before, name: 'Ada' });
+    const later = applyCharacterDamage(healed, 1).character;
+    expect(undoHpChange(later, before, healed)).toBe(later);
+  });
+
+  it('limpia la concentración por daño, edición manual a cero y descanso largo', () => {
+    const hero = { hp: { current: 7, max: 10, temp: 1 }, concentration: 'Luz', concentrationId: 'a',
+      conditions: ['Derribado', 'Concentración'] };
+    const manual = setCurrentHp(hero, 0);
+    expect(manual.hp.temp).toBe(1);
+    for (const result of [manual, applyCharacterDamage(hero, 8).character, applyRest(hero, 'long')]) {
+      expect(result).toMatchObject({ concentration: null, concentrationId: null, conditions: ['Derribado'] });
+    }
+    expect(setCurrentHp({ ...manual, deathSaves: { ok: 3, stable: true } }, 1).deathSaves.stable).toBe(false);
+  });
+
+  it('al estabilizarse deja de pedir tiradas y descarta fallos anteriores si vuelve a caer', () => {
+    const hero = { hp: { current: 0, max: 10 }, deathSaves: { ok: 2, fail: 2 } };
+    expect(needsDeathSave(hero)).toBe(true);
+    expect(needsDeathSave(null)).toBe(false);
+    expect(needsDeathSave({ ...hero, dead: true })).toBe(false);
+    const stable = resolveDeathSave(hero, 15).character;
+    expect(needsDeathSave(stable)).toBe(false);
+    expect(stable.deathSaves.fail).toBe(0);
+    expect(resolveDeathSave(stable, 1).result).toBe('ignored');
+    const legacy = { ...stable, deathSaves: { ...stable.deathSaves, fail: 2 } };
+    const hurt = applyCharacterDamage(legacy, 1).character;
+    expect(hurt.deathSaves).toMatchObject({ ok: 0, fail: 1, stable: false });
+    expect(needsDeathSave(hurt)).toBe(true);
+  });
+
+  it('el descanso respeta a un personaje fallecido aunque la ficha solo conserve la marca de sus salvaciones', () => {
+    const hero = { hp: { current: 0, max: 10 }, deathSaves: { dead: true, fail: 3 } };
+    expect(applyRest(hero, 'long')).toBe(hero);
+    expect(healCharacter(hero, 5)).toBe(hero);
   });
 
   it('tracks spent hit dice by die type and restores half of the total on a long rest', () => {

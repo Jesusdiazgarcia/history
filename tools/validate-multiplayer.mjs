@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 import { mergeSyncValues } from '../src/utils/syncStatus.js';
+import { spellRequests } from '../src/utils/combatRequests.js';
 import { validateCampRoll, spendCampDie } from '../src/utils/camp.js';
 import { openMailbox, readLetter, seal } from '../src/utils/whispers.js';
 
@@ -137,6 +138,23 @@ async function validate() {
     assert.equal((await read(second)).state.combatTargets.ada,'ogro');
   });
   const proposal = {hero:'ada',device:first,turn:'turn/1/hero-ada'};
+  await test('Plan cooperativo con confirmaciones individuales y aprobación reservada al DM', async () => {
+    const plan = {id:'plan1',sessionId:'session',leaderId:'ada',allyId:'bea',kind:'assist',readyBy:[],status:'preparada'};
+    await edit(first, (_,row) => {row.state.cooperativeActions=[plan];});
+    await denied(first, (_,row) => {row.state.cooperativeActions[0].readyBy=['ada','bea'];});
+    const base = await read(second);
+    const local = structuredClone(base);
+    local.state.cooperativeActions[0].readyBy = ['bea'];
+    await edit(first, (_,row) => {row.state.cooperativeActions[0].readyBy=['ada'];});
+    const merged = mergeSyncValues(base, local, await read(second));
+    assert.deepEqual(merged.conflicts, []);
+    await edit(second, (_,row) => {row.state.cooperativeActions = merged.value.state.cooperativeActions;});
+    assert.equal((await read(dm)).state.cooperativeActions[0].status, 'lista');
+    await denied(second, s => {s.teamPlan=plan;});
+    await edit(dm,(s,row)=>{s.teamPlan={...row.state.cooperativeActions[0],status:'aprobada',done:{}};});
+    assert.equal((await read(first)).state.combatSession.teamPlan.status,'aprobada');
+    await edit(dm,(s,row)=>{delete s.teamPlan;delete row.state.cooperativeActions;});
+  });
   await test('La ficha que vuelve a estar en línea conserva el turno actualizado por el DM', async () => {
     const before = await read(second);
     const local = structuredClone(before);
@@ -186,6 +204,29 @@ async function validate() {
   await test('Proponer conjuro con nivel de ranura', async () => {
     await edit(first,s => {s.proposals.magic = {...proposal,id:'magic',kind:'spell',spell:1,level:2};});
     await edit(dm,s => {s.proposals.magic.status = 'aprobada';});
+  });
+  await test('Conservar objetivos y pacto y responder a una salvación de conjuro', async () => {
+    const target = {ids:['hero-ada','hero-bea'],pact:true};
+    await edit(first,s => {s.proposals.area = {...proposal,id:'area',kind:'spell',spell:10,level:4,target};});
+    await edit(dm,s => {
+      assert.deepEqual(s.proposals.area.target,target);
+      s.proposals.area.status='aprobada';
+      const {request}=spellRequests({spell:{name:'Bola de Fuego'},save:{ability:'des',dc:14},
+        targets:['ada','bea'].map(charId=>({kind:'hero',charId}))},s.proposals.area);
+      s.requests[request.id]=request;
+    });
+    await edit(second,s=>{s.requests['save-area'].answers.bea={natural:13,total:15,autoFail:false};});
+    assert.equal((await read(dm)).state.combatSession.requests['save-area'].answers.bea.total,15);
+    await edit(dm,s=>{s.requests['save-area'].closed=true;});
+  });
+  await test('Enviar ataque furtivo con su objetivo y los dados adicionales', async () => {
+    await edit(first,s=>{s.proposals.sneak={...proposal,id:'sneak',kind:'attack',name:'Daga',index:0,
+      target:{id:'npc',sneak:true},natural:17,rolls:[3,4,6]};});
+    await edit(dm,s=>{
+      assert.deepEqual(s.proposals.sneak.target,{id:'npc',sneak:true});
+      assert.deepEqual(s.proposals.sneak.rolls,[3,4,6]);
+      s.proposals.sneak.status='aprobada';
+    });
   });
   await test('Proponer oro, aceptar y resolver por el DM', async () => {
     await edit(first,s => {s.proposals.trade = {...proposal,id:'trade',kind:'trade',gold:3,name:'3 PO',ally:'bea',index:0};});

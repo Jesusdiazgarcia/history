@@ -87,6 +87,27 @@ it('consume espacio y mantiene la concentración solo al aplicar', () => {
   expect(spend(heroes.a,p,result)).toMatchObject({slots:{1:[false,false]},concentration:'Luz'});
   expect(heroes.a.slots[1][0]).toBe(true);
 });
+it('muestra y consume la misma ranura superior y respeta las de pacto', () => {
+  const p = { ...attack, kind: 'spell', spell: 'x', level: 3 };
+  const hero = { ...heroes.a, slots: { 1: [false], 3: [true] }, pactLevel: 3, pactSlots: [true] };
+  const check = h => evaluateProposal(s, table, p, entries, { a: h }, spells, 'cerca');
+  const ordinary = check(hero);
+  expect(ordinary.cost).toEqual({ level: 3, pact: false, label: '1 ranura de nivel 3' });
+  const cast = spend(hero, p, ordinary);
+  expect(cast).toMatchObject({ slots: { 3: [false] }, pactSlots: [true] });
+  expect(spend(cast, p, ordinary)).toBe(cast);
+  const pact = check(cast);
+  expect(pact.cost).toEqual({ level: 3, pact: true, label: '1 ranura de pacto de nivel 3' });
+  expect(spend(cast, p, pact).pactSlots).toEqual([false]);
+  expect(check(heroes.a).error).toMatch(/Cambió/);
+});
+
+it('un truco muestra el coste cero y deja las ranuras intactas', () => {
+  const p = { ...attack, kind: 'spell', spell: 'x', level: 0 };
+  const result = evaluateProposal(s, table, p, entries, heroes, [{ ...spells[0], level: 0 }], 'cerca');
+  expect(result.cost.label).toContain('sin coste');
+  expect(spend(heroes.a, p, result).slots).toEqual(heroes.a.slots);
+});
 it('entrega una unidad y descuenta una inspiración', () => {
   const p={...attack,kind:'trade',ally:'b',name:'Poción'};
   expect(spend(heroes.a,p,review(p)).inventory[0].quantity).toBe(1);
@@ -127,7 +148,8 @@ it('recupera el daño real al corregir un fallo y descarta el daño al marcar fa
 });
 
 it('exige confirmación de daño cuando la condición del objetivo convierte el impacto en crítico', () => {
-  const actors = entries.map(e => ({...e,distance:'cerca',conditions:['Paralizado']}));
+  const actors = entries.map(e => ({...e,distance:'cerca',conditions:e.id===attack.target ? ['Paralizado'] : []}));
+  expect(review(attack,s,entries.map(e=>({...e,conditions:['Paralizado']}))).error).toBe('No puede actuar');
   const critical = review(attack,s,actors);
   expect(critical).toMatchObject({critical:true,needsDamage:true,manual:true});
   expect(resolveDamage(critical).error).toBeTruthy();

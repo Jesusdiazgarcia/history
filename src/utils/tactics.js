@@ -25,7 +25,7 @@ export function inArea(cell, center, radius, shape) {
 
 export function settleTokens(encounter) {
   if (!encounter.terrain?.enabled) return encounter;
-  const positions=positionTokens(encounter.entries,encounter.terrain.walls);
+  const positions=positionTokens(encounter.entries,barriers(encounter.terrain));
   if (encounter.entries.every(e=>e.tile===positions.get(e.id))) return encounter;
   return {...encounter,entries:encounter.entries.map(e=>({...e,tile:positions.get(e.id)}))};
 }
@@ -64,11 +64,54 @@ export function positionTokens(entries, walls = []) {
 }
 
 // Only transmit the visible pieces and terrain, never an NPC sheet or the DM's selection.
+export function barriers(terrain) {
+  return [...(terrain?.walls || []), ...(terrain?.doors || [])];
+}
+
+// Ruta de menor coste en ocho direcciones. Una diagonal no atraviesa una esquina cerrada.
+export function movementPath(origin, dest, terrain, occupied = []) {
+  if (!validCell(origin) || !validCell(dest) || origin === dest) return null;
+  const blocked = new Set([...barriers(terrain), ...occupied]);
+  blocked.delete(origin);
+  if (blocked.has(dest)) return null;
+  const costs = new Map([[origin, 0]]);
+  const pending = new Set([origin]);
+  const previous = new Map();
+  while (pending.size) {
+    const from = [...pending].reduce((a,b) => costs.get(a) <= costs.get(b) ? a : b);
+    pending.delete(from);
+    if (from === dest) break;
+    const [x,y] = point(from);
+    for (const to of cells) {
+      if (blocked.has(to) || measure(from,to) !== 1.5) continue;
+      const [u,v] = point(to);
+      if (blocked.has(u+y*COLS) && blocked.has(x+v*COLS)) continue;
+      const cost = costs.get(from) + (terrain?.difficult?.includes(to) ? 3 : 1.5);
+      if (cost >= (costs.get(to) ?? Infinity)) continue;
+      costs.set(to,cost);
+      previous.set(to,from);
+      pending.add(to);
+    }
+  }
+  if (!costs.has(dest)) return null;
+  const path = [];
+  for (let tile = dest; tile !== origin; tile = previous.get(tile)) path.unshift(tile);
+  const trap = path.find(tile => terrain?.traps?.includes(tile));
+  const tile = trap ?? dest;
+  return { tile, trap, cost: costs.get(tile), path: path.slice(0,path.indexOf(tile)+1) };
+}
+
 export function publicMap(entries, terrain) {
   if (!terrain?.shared) return null;
-  const walls = (terrain.walls || []).filter(validCell);
-  const positions = positionTokens(entries,walls);
-  return { walls, tokens: entries.filter(e => positions.has(e.id)).map(e => ({
+  const fog = (terrain.fog || []).filter(validCell);
+  const visible = n => validCell(n) && !fog.includes(n);
+  const layers = {};
+  for (const key of ['walls','doors','openDoors','difficult']) {
+    if (key === 'walls' || terrain[key]?.length) layers[key] = (terrain[key] || []).filter(visible);
+  }
+  if (fog.length) layers.fog = fog;
+  const positions = positionTokens(entries,barriers(terrain));
+  return { ...layers, tokens: entries.filter(e => visible(positions.get(e.id))).map(e => ({
     id:e.id, tile:positions.get(e.id), cover:[2,5].includes(e.cover) ? e.cover : 0,
   })) };
 }

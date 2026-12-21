@@ -1,12 +1,42 @@
 import { describe, expect, it } from 'vitest';
 import {
   isCombatantTurnEligible,
+  inTurnOrder,
+  targetsMissingCondition,
+  validTargets,
+  syncHeroEntry,
   isCriticalHit,
   resolveAttackRoll,
   resetEncounterEntries,
 } from './combatRules';
 
 describe('combat turn eligibility', () => {
+  it('mantiene al héroe a cero PG en el orden hasta que muere', () => {
+    const entry = { kind: 'hero', charId: 'a' };
+    expect(inTurnOrder(entry, [entry], { hp: { current: 0 } })).toBe(true);
+    expect(inTurnOrder(entry, [entry], { dead: true })).toBe(false);
+    expect(inTurnOrder(entry, [entry], { deathSaves: { dead: true } })).toBe(false);
+  });
+
+  it('excluye a ausentes, duplicados y guaridas y conserva los estados ya aplicados', () => {
+    const entries = [{ id: 'a', conditions: ['Derribado'] }, { id: 'b' }, { id: 'c', lair: true }];
+    const ids = ['a', 'b', 'c', 'b', 'ausente'];
+    expect(validTargets(entries, ids)).toEqual(['a', 'b']);
+    expect(targetsMissingCondition(entries, ids, 'Derribado')).toEqual([entries[1]]);
+    expect(targetsMissingCondition(entries, ['a'], 'Derribado')).toEqual([]);
+  });
+
+  it('refleja los estados de la ficha y elimina salvaciones de concentración caducadas', () => {
+    const entry = { conditions: ['Concentración'], pendingSaves: [{ id: 'a', dc: 12 }] };
+    expect(syncHeroEntry(entry, {})).toBe(entry);
+    const next = syncHeroEntry(entry, { conditions: ['Cegado'] });
+    expect(next).toEqual({ conditions: ['Cegado'], pendingSaves: [] });
+    expect(syncHeroEntry(next, { conditions: ['Cegado'] })).toBe(next);
+    expect(syncHeroEntry(next, { conditions: [] }).conditions).toEqual([]);
+    const casting = syncHeroEntry(next, { conditions: ['Cegado'], concentration: 'Luz' });
+    expect(casting.conditions).toEqual(['Cegado', 'Concentración']);
+    expect(syncHeroEntry(casting, { conditions: casting.conditions, concentration: 'Luz' })).toBe(casting);
+  });
   it('skips defeated NPCs while retaining living enemies and heroes', () => {
     expect(isCombatantTurnEligible({ kind: 'npc', hp: 0 })).toBe(false);
     expect(isCombatantTurnEligible({ kind: 'npc', hp: 1 })).toBe(true);

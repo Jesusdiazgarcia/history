@@ -119,3 +119,7 @@
   .table-tool>summary small {max-width:38%}
   .tool-row button {flex-grow:1}
 }
+.table-tool.tool-stack { padding: 1rem; border-color: var(--border-ornate); grid-column:1/-1; }
+.battle-cell[data-fog="player"] { background: #080c15 !important; box-shadow: inset 0 0 10px #000; }
+.battle-cell[data-fog="dm"]::after { content:''; position:absolute; inset:0; background:repeating-linear-gradient(135deg,#63718e66 0 3px,#080c1566 3px 7px); pointer-events:none; }
+.battle-cell .terrain-mark { position:absolute; inset:0; display:grid; place-items:center; font-size:clamp(12px,2vw,22px); color:var(--accent-gold); background:#9d653233; }

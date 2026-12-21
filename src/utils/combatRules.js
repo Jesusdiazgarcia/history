@@ -1,3 +1,6 @@
+import { activeCharacterConditions } from './character.js';
+import { initialForm } from './monsterRules.js';
+
 // Older saves have no cast ID. They can only match an older, untagged cast.
 export function matchesConcentration(entry, hero, check) {
   if (!entry || !check) return false;
@@ -46,23 +49,49 @@ export function canChangeHp(entry) {
   return !!entry && !isLairAction(entry);
 }
 
+export function validTargets(entries, ids) {
+  const available = new Set(entries.filter(canChangeHp).map(entry => entry.id));
+  return [...new Set(ids.filter(id => available.has(id)))];
+}
+
+export function targetsMissingCondition(entries, ids, condition) {
+  const selected = new Set(validTargets(entries, ids));
+  return entries.filter(entry => selected.has(entry.id) && !entry.conditions?.includes(condition));
+}
+
+// La ficha conserva los estados entre encuentros. Mantén los de partidas
+// antiguas que solo los guardaban en la mesa hasta que se editen en la ficha.
+export function syncHeroEntry(entry, hero) {
+  const conditions = activeCharacterConditions(hero, entry.conditions || []);
+  const same = conditions.length === (entry.conditions?.length ?? 0) &&
+    conditions.every((condition, index) => entry.conditions[index] === condition);
+  const next = same ? entry : { ...entry, conditions };
+  if (!next.pendingSaves?.length) return next;
+  const pendingSaves = next.pendingSaves.filter(check => matchesConcentration(next, hero, check));
+  return pendingSaves.length === next.pendingSaves.length ? next : { ...next, pendingSaves };
+}
+
 export function isCombatantTurnEligible(entry) {
   return isLairAction(entry) || entry?.kind !== 'npc' || (entry.side !== 'scenery' && Number(entry.hp) > 0);
 }
 
-export function inTurnOrder(entry, entries) {
+export function inTurnOrder(entry, entries, hero) {
+  if (entry.kind === 'hero' && (hero?.dead || hero?.deathSaves?.dead)) return false;
   return isCombatantTurnEligible(entry) && (!entry.lairOwner ||
     entries.some(owner=>owner.id===entry.lairOwner && owner.hp>0));
 }
 
 export function resetEncounterEntries(entries) {
-  return entries.map((entry) => ({
+  return entries.filter(entry=>!entry.reinforcementOf).map(initialForm).map((entry) => ({
     ...entry,
     init: entry.lair ? 20 : 0,
     ...(entry.tile!=null ? {tile:undefined} : {}),
     actionUsed: false,
     bonusActionUsed: false,
     movementUsed: false,
+    ...(entry.movedMeters ? { movedMeters: 0 } : {}),
+    ...(entry.shieldActive ? { shieldActive: false } : {}),
+    ...(entry.sneakUsed ? { sneakUsed: false } : {}),
     reactionUsed: false,
     lastHit: null,
     ...(entry.pendingSaves ? {pendingSaves:[]} : {}),

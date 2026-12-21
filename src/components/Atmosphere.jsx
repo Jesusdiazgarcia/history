@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
 import Icon from './Icon';
-import { gameStage } from '../utils/gameArt';
 import './Atmosphere.css';
 import { useGame } from '../context/GameContext';
 import { playSound, soundLabels } from '../utils/gameSound';
 import { createSoundPlayer } from '../utils/soundPlayer';
+import { AMBIENCE_MODES, ambientPattern } from '../utils/dynamicAmbience';
+import useAutomaticAmbience from './useAutomaticAmbience';
 
 const scenes = {
   quiet: ['Sin ambiente', '', []],
@@ -58,8 +58,14 @@ export function SoundControls() {
 }
 
 export default function Atmosphere() {
-  const { campaignState, soundSettings: prefs } = useGame();
-  const stage = gameStage(useLocation().pathname, campaignState);
+  const { campaignState, soundSettings: prefs, characters } = useGame();
+  const [localTable, setLocalTable] = useState(null);
+  useEffect(() => {
+    const receive = e => setLocalTable(e.detail);
+    window.addEventListener('local-combat-ambience', receive);
+    return () => window.removeEventListener('local-combat-ambience', receive);
+  }, []);
+  const mode = useAutomaticAmbience({ ...campaignState, liveTable: campaignState.liveTable || localTable }, characters);
   const [event, setEvent] = useState(null);
   const audio = useRef(null);
   const [title, color, notes] = Object.hasOwn(scenes, campaignState.ambience) ? scenes[campaignState.ambience] : scenes.quiet;
@@ -88,16 +94,17 @@ export default function Atmosphere() {
   }, [prefs.effects, color]);
   useEffect(() => {
     if (!audible || !notes.length) return;
+    const { melody, interval } = ambientPattern(mode, notes, title === 'Taberna' ? 1450 : 2600);
     let index = 0;
     function play() {
-      audio.current.ambient(notes[index % notes.length], 4);
+      audio.current.ambient(melody[index % melody.length], Math.min(4, interval / 500));
       if (index % 3 === 0) audio.current.ambient(notes[0] / 2, 7);
       index++;
     }
     play();
-    const timer = setInterval(play, title === 'Taberna' ? 1450 : 2600);
+    const timer = setInterval(play, interval);
     return () => clearInterval(timer);
-  }, [audible, notes, title]);
+  }, [audible, notes, title, mode]);
   useEffect(() => {
     let timeout;
     const show = e => {
@@ -116,18 +123,31 @@ export default function Atmosphere() {
       window.removeEventListener('table-stage', show);
     };
   }, []);
-  const previousStage = useRef(stage);
+  const previousMode = useRef(mode);
   useEffect(() => {
-    if (previousStage.current !== stage) {
-      previousStage.current = stage;
-      window.dispatchEvent(new CustomEvent('table-stage', { detail: stage }));
+    if (previousMode.current !== mode) {
+      previousMode.current = mode;
+      const info = AMBIENCE_MODES[mode];
+      if (info?.cue && audible && notes.length) playSound(info.cue);
+      window.dispatchEvent(new CustomEvent('table-stage', { detail: info?.label || 'Exploración' }));
     }
-  }, [stage]);
+  }, [mode, audible, notes]);
   if (!event || !prefs.effects || event.text === 'Victoria') return null;
-  if (event.stage) return <div key={event.id} aria-hidden="true" className="scene-change epic-heading">
-    <Icon name={event.text === 'Combate' ? 'swords' : event.text === 'Exploración' ? 'explore' : 'camping'} size={23} />
-    {event.text}
-  </div>;
+  if (event.stage) {
+    const stageIcon = event.text === 'Combate'
+      ? 'swords'
+      : event.text === 'Peligro'
+        ? 'warning'
+        : /Descanso/.test(event.text)
+          ? 'camping'
+          : event.text === 'Exploración'
+            ? 'explore'
+            : 'auto_awesome';
+    return <div key={event.id} aria-hidden="true" className="scene-change epic-heading">
+      <Icon name={stageIcon} size={23} />
+      {event.text}
+    </div>;
+  }
   const fumble = event.text === '1 natural' || event.text === '¡Pifia!';
   if (fumble || event.text === '20 natural' || event.text === '¡Golpe crítico!') {
     return <div key={event.id} className="critical-strike epic-heading" data-fumble={fumble} role="status">

@@ -1,15 +1,16 @@
-import { mergeSyncValues } from './syncStatus.js';
+import { comparePending } from './syncStatus.js';
 
-export function reconcileDmTopics(entry, remote) {
-  if (entry?.status !== 'pending') return { value: remote, conflicts: [] };
-  // Las copias antiguas no tienen una base fiable. Requieren una decisión explícita.
-  if (!entry.base) return { value: entry.value, conflicts: ['legacy'], alternative: remote };
-  const merged = mergeSyncValues(entry.base, entry.value, remote);
+export function reconcileDmTopics(entry, remote, choices) {
+  if (entry?.status !== 'pending') return { value: remote, conflicts: [], differences: [] };
+  const pending = { baseSnapshot: entry.base, state: entry.value };
+  const merged = comparePending('private', pending, remote, choices);
   if (!merged.conflicts.length) return merged;
+  // Hasta la revisión se muestran las ediciones locales con los cambios compatibles.
   return {
-    value: mergeSyncValues(entry.base, remote, entry.value).value,
+    ...merged,
+    value: comparePending('private', pending, remote, merged.differences.map(() => 'local')).value,
     alternative: merged.value,
-    conflicts: merged.conflicts,
+    conflicts: entry.base ? merged.conflicts : ['legacy'],
   };
 }
 

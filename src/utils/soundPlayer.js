@@ -87,6 +87,32 @@ export function synthesize(ctx, output, cue, now = ctx.currentTime) {
     case 'notice':
       tone(cue === 'alert' ? 220 : 440, 0, .16, .055);
       break;
+    case 'explore':
+      tone(261.63, 0, .55, .1, .08);
+      tone(392, .12, .7, .08, .08);
+      tone(523.25, .24, .8, .06, .08);
+      break;
+    case 'combat':
+      tone(146.83, 0, .32, .2, .01, 110, 'triangle');
+      tone(220, .08, .3, .16, .01, 164.81, 'triangle');
+      sweep(.14, .34, 2200, 480, .02, .3);
+      break;
+    case 'danger':
+      tone(311.13, 0, .25, .16, .01);
+      tone(293.66, .16, .4, .16, .01);
+      tone(155.56, .32, .6, .13, .01);
+      break;
+    case 'victory':
+      [293.66, 369.99, 440, 587.33].forEach((hz, i) => {
+        tone(hz, i * .11, .7, .12, .025);
+        tone(hz * 2, i * .11, .5, .035, .02);
+      });
+      break;
+    case 'rest':
+      tone(220, 0, .9, .08, .18);
+      tone(277.18, .22, 1.1, .07, .2);
+      tone(329.63, .44, 1.3, .055, .22);
+      break;
   }
 }
 

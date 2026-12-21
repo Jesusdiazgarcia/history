@@ -37,7 +37,8 @@ import {
 import { SKILLS } from '../data/skills';
 import { normalizeCharacter, decodeCharacterCode } from '../utils/importCharacter';
 import { separateCampaignData } from '../utils/campaignState';
-import { createCampaignBackup, normalizeCampaignBackup } from '../utils/campaignBackup';
+import { createCampaignBackup, normalizeCampaignBackup, missingPdfNames, preparePdfRestore, withCampaignPdfs } from '../utils/campaignBackup';
+import { getPdfFile, restorePdfFiles } from '../utils/pdfStore';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 import campaignBanner800 from '../assets/art/campaign-banner-800.webp';
@@ -124,6 +125,7 @@ export default function RosterPage() {
   const [pendingCampaignImport, setPendingCampaignImport] = useState(null);
   const [importError, setImportError] = useState('');
   const [importingFile, setImportingFile] = useState(false);
+  const [exportingBackup, setExportingBackup] = useState(false);
   const [heroCodeDraft, setHeroCodeDraft] = useState('');
   const [heroCodeOpen, setHeroCodeOpen] = useState(false);
   const [heroCodeError, setHeroCodeError] = useState('');
@@ -149,6 +151,11 @@ export default function RosterPage() {
   const [journalFilter, setJournalFilter] = useState('Todos');
   const [journalForm, setJournalForm] = useState({ session: '#15', tag: 'Misión', text: '' });
   const campaignId = activeCampaign?.id || 'baldur';
+  const currentCampaign = useRef(campaignId);
+  useEffect(() => {
+    currentCampaign.current = campaignId;
+    return () => { currentCampaign.current = null; };
+  }, [campaignId]);
   const campaignCover = typeof campaignState.sharedCampaignCover === 'string' &&
     campaignState.sharedCampaignCover.startsWith('data:image/')
     ? campaignState.sharedCampaignCover
@@ -369,26 +376,38 @@ export default function RosterPage() {
     toast(`${characters.length} fichas exportadas`, 'gold');
   };
 
-  const exportFullCampaign = () => {
-    const payload = createCampaignBackup({
-      campaign: activeCampaign,
-      characters,
-      campaignState: {
-        ...campaignState,
-        sharedPartyLoot: partyLoot,
-        sharedJournal: journalEntries,
-        sharedNotes: campaignNotes,
-      },
-      privateCampaignState,
-    });
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `campana-${(activeCampaign?.id || 'baldur')}-${new Date().toISOString().slice(0, 10)}.json`;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('Respaldo completo exportado; incluye notas privadas del DM. Guárdalo en un lugar seguro.', 'heal');
+  const exportFullCampaign = async () => {
+    if (exportingBackup) return;
+    setExportingBackup(true);
+    try {
+      const payload = await withCampaignPdfs(createCampaignBackup({
+        campaign: activeCampaign,
+        characters,
+        campaignState: {
+          ...campaignState,
+          sharedPartyLoot: partyLoot,
+          sharedJournal: journalEntries,
+          sharedNotes: campaignNotes,
+        },
+        privateCampaignState,
+      }), getPdfFile);
+      if (currentCampaign.current !== campaignId) return;
+      const missing = missingPdfNames(payload);
+      if (missing.length && !window.confirm(`Faltan originales en este dispositivo.\n${missing.join('\n')}\n\n¿Descargar un respaldo parcial? Para incluirlos, exporta desde el dispositivo donde los importaste.`)) return;
+      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `campana-${campaignId}-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const count = payload.pdfAttachments.reduce((sum, item) => sum + Object.keys(item.files).length, 0);
+      toast(`Respaldo ${missing.length ? 'parcial' : 'exportado'} · ${count} PDF originales. Contiene información privada del DM.`, 'gold');
+    } catch {
+      toast('No se pudo crear el respaldo. Comprueba el acceso a los PDF y el espacio disponible.', 'danger');
+    } finally {
+      setExportingBackup(false);
+    }
   };
 
   const importCharacters = (event) => {
@@ -403,6 +422,7 @@ export default function RosterPage() {
       try {
         const parsed = JSON.parse(String(reader.result));
         const backup = normalizeCampaignBackup(parsed);
+        if (!backup && parsed?.format === 'obsidiana-campaign-backup') throw new Error('El respaldo está incompleto o tiene una versión incompatible.');
         if (backup) {
           if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
             throw new Error('Solo el DM propietario puede restaurar un respaldo completo de una campaña compartida. Cambia a una campaña local o pide al propietario que restaure el archivo.');
@@ -413,7 +433,7 @@ export default function RosterPage() {
             throw new Error('El respaldo contiene personajes con identificadores repetidos.');
           }
           setPendingImport(null);
-          setPendingCampaignImport({ ...backup, characters: normalized });
+          setPendingCampaignImport({ ...backup, characters: normalized, targetId: campaignId, missing: missingPdfNames(backup) });
           return;
         }
         if (!Array.isArray(parsed)) {
@@ -475,23 +495,29 @@ export default function RosterPage() {
     setImportError('');
   };
 
-  const confirmCampaignImport = () => {
-    if (!pendingCampaignImport) return;
+  const confirmCampaignImport = async () => {
+    if (!pendingCampaignImport || importingFile || pendingCampaignImport.targetId !== campaignId) return;
     if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
       setImportError('Solo el DM propietario puede restaurar un respaldo completo de una campaña compartida. Cambia a una campaña local o pide al propietario que restaure el archivo.');
       return;
     }
-    const importedData = separateCampaignData({
-      ...pendingCampaignImport.campaignState,
-      dmTopics: pendingCampaignImport.privateCampaignState.dmTopics,
-      dmTools: pendingCampaignImport.privateCampaignState.dmTools,
-    }, pendingCampaignImport.privateCampaignState);
-    replaceCharacters(pendingCampaignImport.characters);
-    replaceCampaignState(importedData.shared);
-    replacePrivateCampaignState(importedData.privateState);
-    toast(`Respaldo de campaña restaurado (${pendingCampaignImport.characters.length} personajes).`, 'heal');
-    setPendingCampaignImport(null);
-    setImportError('');
+    setImportingFile(true);
+    try {
+      const { records, state, privateState } = preparePdfRestore(pendingCampaignImport, campaignId);
+      const importedData = separateCampaignData(state, privateState);
+      await restorePdfFiles(records);
+      if (currentCampaign.current !== campaignId) return;
+      replaceCharacters(pendingCampaignImport.characters);
+      replaceCampaignState(importedData.shared);
+      replacePrivateCampaignState(importedData.privateState);
+      toast(`Campaña restaurada · ${pendingCampaignImport.characters.length} personajes · ${records.length} entradas con PDF.`, 'heal');
+      setImportError('');
+    } catch (error) {
+      toast(error.message || 'No se pudo restaurar el respaldo.', 'danger');
+    } finally {
+      setPendingCampaignImport(null);
+      setImportingFile(false);
+    }
   };
 
   const favoriteCharacterIds = useMemo(
@@ -1381,27 +1407,29 @@ export default function RosterPage() {
             />
           </summary>
           <div className="mt-md overflow-x-auto flex flex-col gap-md">
-            {characters.length > 0 && (
-              <div className="flex flex-wrap items-center gap-sm">
+            <div className="flex flex-wrap items-center gap-sm">
+              {characters.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
-                    restParty('short');
-                    toast('Descanso corto grupal completado', 'gold');
+                    if (restParty('short')) toast('Descanso corto completado. Para recuperar PG, gasta dados de golpe en cada ficha.', 'gold');
                   }}
                   className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                 >
                   <Icon name="coffee" size={14} />
                   Descanso Corto del Grupo
                 </button>
-                <button
-                  type="button"
-                  onClick={exportFullCampaign}
-                  className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
-                >
-                  <Icon name="save" size={14} />
-                  Respaldo Campaña
-                </button>
+              )}
+              <button
+                type="button"
+                onClick={exportFullCampaign}
+                disabled={exportingBackup || importingFile}
+                className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
+              >
+                <Icon name="save" size={14} />
+                {exportingBackup ? 'Preparando respaldo…' : 'Respaldo Campaña'}
+              </button>
+              {characters.length > 0 && (
                 <button
                   type="button"
                   onClick={copySessionSummary}
@@ -1410,8 +1438,8 @@ export default function RosterPage() {
                   <Icon name="summarize" size={14} />
                   Resumen de Sesión
                 </button>
-              </div>
-            )}
+              )}
+            </div>
             {characters.length > 0 && (
               <div className="flex flex-wrap items-center gap-xs p-sm rounded bg-surface-2 border-subtle">
                 <span className="text-label-sm text-text-secondary font-semibold">Tirada grupal:</span>
@@ -1636,7 +1664,7 @@ export default function RosterPage() {
                 const txt = journalForm.text.trim();
                 if (!txt) return;
                 setJournalEntries((prev) => [
-                  { id: crypto.randomUUID(), session: journalForm.session, tag: journalForm.tag, text: txt },
+                  { id: crypto.randomUUID(), session: journalForm.session, tag: journalForm.tag, text: txt, createdAt: new Date().toISOString() },
                   ...prev,
                 ]);
                 setJournalForm((f) => ({ ...f, text: '' }));
@@ -1794,13 +1822,14 @@ export default function RosterPage() {
         onCancel={() => setPendingImport(null)}
       />
       <ConfirmDialog
-        open={Boolean(pendingCampaignImport)}
+        open={pendingCampaignImport?.targetId === campaignId}
         variant="danger"
         title="¿Restaurar el respaldo de campaña?"
-        message={`Se reemplazarán ${characters.length} personajes y todos los datos de la campaña, incluidas las notas privadas del DM. Esta acción no se puede deshacer. El archivo contiene ${pendingCampaignImport?.characters.length || 0} personajes.`}
-        confirmLabel="Restaurar respaldo"
+        message={`Se reemplazarán las fichas y los datos de la campaña, incluidas las notas privadas del DM. Esta acción no se puede deshacer. El respaldo contiene ${pendingCampaignImport?.characters.length || 0} personajes y ${pendingCampaignImport?.pdfAttachments.length || 0} entradas con PDF.${pendingCampaignImport?.missing.length ? ' Sin originales adjuntos para ' + pendingCampaignImport.missing.join(', ') + '.' : ''}`}
+        confirmLabel={importingFile ? 'Restaurando…' : 'Restaurar respaldo'}
+        confirmDisabled={importingFile}
         onConfirm={confirmCampaignImport}
-        onCancel={() => setPendingCampaignImport(null)}
+        onCancel={() => { if (!importingFile) setPendingCampaignImport(null); }}
       />
     </div>
   );

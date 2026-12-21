@@ -3,6 +3,7 @@ import { useGame } from '../../context/GameContext';
 import { canRecharge, damageTypes, enraged, monsterHint, monsterProfile } from '../../utils/monsterRules';
 import { damagePool, parseAndRollFormula, signed, effectiveRollMode } from '../../utils/character';
 import { isEncounterEnemy } from '../../utils/combatNavigation';
+import { SRD_MONSTERS } from '../../data/dndData';
 
 export default function MonsterPanel({ creatures, entry, active, encounter, setEncounter, recordUndo, addLog, strike, changeHp, heroes, heroId, setHero, toggleCondition }) {
   const { requestDiceRoll, toast } = useGame();
@@ -109,6 +110,22 @@ export default function MonsterPanel({ creatures, entry, active, encounter, setE
         </div>
         {[['skill','Habilidad especial'],['skillNote','Descripción'],['skillDamage','Daño directo opcional (2d6)'],['phaseName','Nombre de la fase 2']].map(([key,label])=>
           <label key={key}>{label}<input value={profile[key] || ''} maxLength={key==='skillNote'?240:50} onChange={e=>configure(key,e.target.value)}/></label>)}
+        {isEncounterEnemy(entry) && profile.phase>0 && <fieldset disabled={!!entry.phaseStarted} className="tool-stack">
+          <legend className="text-accent-gold">{entry.phaseStarted ? 'Fase activada' : 'Al bajar a '+Math.floor(entry.maxHp*profile.phase/100)+' PG o menos'}</legend>
+          <p>Se activa una sola vez si sobrevive al golpe. La forma cambia la CA y el arma, conserva los PG y la experiencia.</p>
+          <div className="tool-fields">
+            <label>Comportamiento<select value={profile.behavior || ''} onChange={e=>configure('behavior',e.target.value)}>
+              <option value="">Mantener táctica</option><option value="guard">Defensa · +2 CA</option>
+              <option value="assault">Asalto · +1 ataque</option><option value="recharge">Recuperar habilidad</option>
+            </select></label>
+            {[['form','Transformarse en'],['reinforcement','Pedir refuerzos']].map(([key,label])=>
+              <label key={key}>{label}<select value={profile[key] || ''} onChange={e=>configure(key,e.target.value)}>
+                <option value="">Sin cambio</option>{SRD_MONSTERS.map(m=><option key={m.name}>{m.name}</option>)}
+              </select></label>)}
+            {profile.reinforcement && <label>Cantidad<select value={profile.reinforcementCount || 1} onChange={e=>configure('reinforcementCount',Number(e.target.value))}>
+              {[1,2,3,4].map(n=><option key={n}>{n}</option>)}</select></label>}
+          </div>
+        </fieldset>}
         {isEncounterEnemy(entry) && <button onClick={toggleLair}>{lair ? 'Retirar guarida' : 'Vincular guarida · iniciativa 20'}</button>}
         <p>El temblor de la guarida se aplica a un objetivo después de resolver la salvación. Deja de actuar si cae su dueño.</p>
         {[['resist','Resistencias · mitad'],['immune','Inmunidades · sin daño'],['weak','Vulnerabilidades · doble']].map(([key,label])=>

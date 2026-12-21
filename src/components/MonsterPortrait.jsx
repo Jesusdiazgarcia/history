@@ -4,6 +4,7 @@ const SIZE_CLASSES = {
   sm: 'h-9 w-9',
   md: 'h-12 w-12',
   lg: 'h-16 w-16',
+  xl: 'h-28 w-28 sm:h-40 sm:w-40',
   fill: 'h-full w-full',
 };
 
@@ -17,7 +18,7 @@ export default function MonsterPortrait({ name, size = 'md', className = '' }) {
     : `rounded-lg border border-accent-gold/35 bg-surface-2 ${SIZE_CLASSES[size] || SIZE_CLASSES.md}`;
   const imageClass = isFill
     ? 'h-full w-full object-cover object-center'
-    : 'h-full w-full object-contain p-3';
+    : 'h-full w-full object-contain p-1';
 
   return (
     <span

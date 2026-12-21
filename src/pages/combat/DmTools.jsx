@@ -3,12 +3,17 @@ import Icon from '../../components/Icon';
 import { useGame } from '../../context/GameContext';
 import { TacticalBoard } from '../../components/TacticalBoard';
 import { canRecharge, monsterHint, monsterProfile } from '../../utils/monsterRules';
-import { measure, obstructed } from '../../utils/tactics';
+import { measure, obstructed, barriers } from '../../utils/tactics';
+import { extraDamage, remainingMovement, opportunityTargets, turnActions } from '../../utils/turnOptions';
+import { turnSpells, labels } from '../../utils/combatSession';
+import { SPELLS } from '../../data/dndData';
+import { isEncounterEnemy } from '../../utils/combatNavigation';
+import CombatPrompts from './CombatPrompts';
 import MonsterPanel from './MonsterPanel';
 import { effectiveRollMode } from '../../utils/character';
 import { isLairAction, matchesConcentration } from '../../utils/combatRules';
 
-export default function DmTools({ entries, active, encounter, heroes, heroById, nameOf, setEncounter,
+export default function DmTools({ entries, active, encounter, heroes, heroById, nameOf, setEncounter, offerReaction, session,
   recordUndo, setCover, selectArea, setQuick, quick, strike, addLog, changeHp, heroId, setHero, toggleCondition, save }) {
   const { toast } = useGame();
   const [selection, setSelection] = useState(null);
@@ -31,9 +36,16 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
     if (active.lair) hints.push(active.actionUsed?'Guarida resuelta':'Resuelve la guarida antes de pasar el turno');
     else if (cannotAct) hints.push('No puede atacar en su estado actual');
     else {
-      if (!active.actionUsed) hints.push('Acción disponible');
+      if (hero) {
+        const spells = turnSpells(hero,active,SPELLS).filter(sp=>!/reacci|reaction/i.test(sp.time));
+        const actions = turnActions(hero,active,{spells,enemies:monsters.some(e=>e.hp>0 && isEncounterEnemy(e)),
+          allies:entries.some(e=>e.kind==='hero' && e.id!==active.id),tradable:hero.coins?.po ? ['gold'] : hero.inventory || []});
+        if (actions.length) hints.push('Opciones · '+actions.map(key=>labels[key]).join(' · '));
+        if (spells.length) hints.push('Conjuros disponibles · '+spells.map(sp=>sp.name).join(', '));
+      } else if (!active.actionUsed) hints.push('Acción disponible');
       if (!active.bonusActionUsed) hints.push('Acción adicional disponible');
-      if (!active.movementUsed) hints.push('Movimiento disponible');
+      const remaining = remainingMovement(hero,active);
+      if (remaining) hints.push('Movimiento restante · '+remaining.toLocaleString('es-ES')+' m');
       if (!active.reactionUsed) hints.push('Reacción disponible');
       if (mode==='dis') hints.push('El atacante tiene desventaja. Revisa si alguna ventaja la cancela.');
     }
@@ -46,12 +58,27 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
       if (conditions.includes('Derribado')) hints.push('Derribado · ventaja a 1,5 m o menos, desventaja desde más lejos');
       if (target.cover) hints.push('Cobertura · +'+target.cover+' CA');
       if (distance != null) hints.push('Objetivo a '+distance.toLocaleString('es-ES')+' m');
-      if (obstructed(active.tile,target.tile,encounter.terrain?.walls)) hints.push('Revisa la línea de visión');
+      if (obstructed(active.tile,target.tile,barriers(encounter.terrain))) hints.push('Revisa la línea de visión');
     }
   }
-  const update = (terrain,positions) => {
+  const update = (terrain,positions,move) => {
     recordUndo('editar mapa táctico');
-    setEncounter(prev=>({...prev,terrain:terrain ? {...terrain,enabled:true} : undefined,entries:prev.entries.map(e=>positions.has(e.id)?{...e,tile:positions.get(e.id)}:e)}));
+    const mover = move && entries.find(e=>e.id===move.id);
+    if (move?.cost && isEncounterEnemy(mover)) {
+      const nearby = opportunityTargets(entries,move);
+      if (nearby.length) offerReaction(nearby,'opportunity','Un enemigo sale de tu alcance. ¿Ataque de oportunidad?');
+    }
+    setEncounter(prev=>({...prev,terrain:terrain ? {...terrain,enabled:true} : undefined,entries:prev.entries.map(e=>{
+      if (!positions.has(e.id)) return e;
+      const next = {...e,tile:positions.get(e.id)};
+      if (move?.id===e.id && move.cost) {
+        next.movedMeters = (e.movedMeters || 0)+move.cost;
+        next.movementUsed = move.exhausted;
+      }
+      return next;
+    })}));
+    if (move) addLog(move.message);
+    if (move?.route.trap!=null) toast(move.message,'danger');
   };
   function aim(origin,dest) {
     if (origin.kind==='hero' && dest.kind==='npc') {
@@ -63,15 +90,35 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
     } else toast('Elige un personaje y una criatura.','gold');
   }
   return <div className="dm-toolset">
+    <CombatPrompts {...{entries,session,nameOf,setEncounter,recordUndo,changeHp,addLog}} />
     <TacticalBoard entries={entries} activeId={active?.id} heroes={heroById} terrain={encounter.terrain}
       {...{nameOf,update,aim,setCover}} selectArea={ids=>{selectArea(ids);toast(ids.length+' objetivos seleccionados','gold');}} />
     <details className="table-tool">
-      <summary><Icon name="lightbulb" size={19}/> Asistente del DM <small>{saves.length ? saves.length+' salvaciones pendientes' : active ? nameOf(active) : 'Sin turno'}</small></summary>
+      <summary><Icon name="lightbulb" size={19}/> Asistente del DM <small>{saves.length ? (saves.length === 1 ? '1 salvación pendiente' : saves.length+' salvaciones pendientes') : active ? nameOf(active) : 'Sin turno'}</small></summary>
       <div className="tool-stack">
         {saves.map(({e,check})=><button key={check.id} onClick={()=>save(e,check)}>Concentración · {nameOf(e)} · Tirar CON contra CD {check.dc}</button>)}
         {active ? <>
           <strong>{nameOf(active)} · {monsterHint(active) || 'Recursos de turno'}</strong>
           <ul>{hints.map((h,i)=><li key={i}>• {h}</li>)}</ul>
+          {heroById[active.charId]?.attacks?.length > 0 && <details key={active.id}>
+            <summary>Daño de armas encantadas</summary>
+            <p>Solo durante el encuentro. Añade el bono que aún no figure en el daño del arma.</p>
+            {heroById[active.charId].attacks.map((attack,i)=><label key={i}>{attack.name}
+              <input placeholder="Ej. 2 o 1d6" maxLength={6} defaultValue={active.weaponBonuses?.[attack.name] || ''}
+                onBlur={event=>{
+                  const raw = event.target.value.trim();
+                  const formula = extraDamage(raw);
+                  if (raw && !formula) {
+                    event.target.value = active.weaponBonuses?.[attack.name] || '';
+                    return toast('Usa un bono como 2 o 1d6.', 'danger');
+                  }
+                  if (formula === (active.weaponBonuses?.[attack.name] || '')) return;
+                  recordUndo('modificar arma');
+                  setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id===active.id ?
+                    {...e,weaponBonuses:{...e.weaponBonuses,[attack.name]:formula}} : e)}));
+                }}/>
+            </label>)}
+          </details>}
         </> : <p>Elige un combatiente activo para ver sugerencias de turno.</p>}
         {monsters.filter(e=>e.hp>0 && !e.reactionUsed && e.id!==active?.id).length>0 &&
           <p>Con reacción · {monsters.filter(e=>e.hp>0 && !e.reactionUsed && e.id!==active?.id).map(nameOf).join(', ')}</p>}

@@ -59,6 +59,13 @@ it('deshace el reparto y recupera los metadatos de participación', () => {
   expect(reverseCombatOperation({ before:after, after:before }, initial, before.characters).encounter).toMatchObject(granted);
 });
 
+it('conserva las tiradas de daño sin contar dos críticos por impacto, incluso en historiales anteriores', () => {
+  const attack = { characterId: 'a', kind: 'crit', label: 'Espada' };
+  const damage = { ...attack, label: 'Daño (CRÍTICO): Espada' };
+  expect(campaignStats([], [attack, damage, attack, { ...damage, kind: 'damage' }], 'a'))
+    .toMatchObject({ rolls: 4, critical: 2 });
+});
+
 it('filtra crónica, premios y logros por ficha y descarta duplicados', () => {
   const event = { id:'1', rows:[{ id:'a', po:3 }, { id:'b', po:8 }], outcome:'Resolución pacífica', round:2 };
   const stats = campaignStats([event,event], [{characterId:'b', kind:'crit'}], 'a');
@@ -80,8 +87,8 @@ it('cifra susurros fuera del registro y vincula la lectura al contexto', async (
 
 const table = { turnId:'t', activeCharacterId:'a', turns:[] };
 const heroes = { a:{ id:'a', hp:{current:5}, coins:{po:4}, preparedSpells:['x'], slots:{1:[false],2:[true]} }, b:{id:'b'} };
-const review = p => evaluateProposal({ ...newSession(), claims:{a:'d'} }, table,
-  { hero:'a', device:'d', turn:turnId(table), ...p }, [{charId:'a'},{charId:'b'}], heroes, [{id:'x', level:1, name:'Luz'}]);
+const review = (p, roster = heroes) => evaluateProposal({ ...newSession(), claims:{a:'d'} }, table,
+  { hero:'a', device:'d', turn:turnId(table), ...p }, [{charId:'a'},{charId:'b'}], roster, [{id:'x', level:1, name:'Luz'}]);
 it('impide transferencias sin fondos y descuenta el oro aprobado', () => {
   const p = { kind:'trade', ally:'b', gold:3, name:'3 PO' };
   expect(spend(heroes.a, p, review(p)).coins.po).toBe(1);
@@ -93,5 +100,6 @@ it('solo gasta un espacio superior si coincide con la propuesta', () => {
   expect(spend(heroes.a, p, review(p)).slots[2]).toEqual([false]);
   expect(review({ ...p, level:1 }).error).toBeTruthy();
   const pact = { ...heroes.a, slots:{}, pactSlots:[true], pactLevel:2 };
-  expect(spend(pact, p, review(p))).toMatchObject({ slots:{}, pactSlots:[false] });
+  expect(spend(pact, p, review(p))).toBe(pact);
+  expect(spend(pact, p, review(p, { ...heroes, a:pact }))).toMatchObject({ slots:{}, pactSlots:[false] });
 });

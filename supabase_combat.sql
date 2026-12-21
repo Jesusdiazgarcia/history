@@ -18,6 +18,7 @@ declare
   hero text;
   req jsonb;
   current_turn text;
+  prior_plan jsonb;
 begin
   if current_user not in ('authenticated','anon') or public.is_campaign_owner(old.id) then return new; end if;
   if actor is null or new.id <> old.id or new.state->'liveTable' is distinct from board then
@@ -59,6 +60,47 @@ begin
   select array(select elem->>'characterId' from jsonb_array_elements(board->'combatants') elem
     where elem->>'kind'='hero' and elem->>'characterId' is not null) into participating;
   current_turn := concat(board->>'turnId','/',board->>'round','/',board#>>'{turns,0,id}');
+  -- Los planes no ejecutan acciones. Cada jugador solo confirma su propia ficha.
+  if old.state->'cooperativeActions' is distinct from new.state->'cooperativeActions' then
+    a := coalesce(old.state->'cooperativeActions', '[]');
+    b := coalesce(new.state->'cooperativeActions', '[]');
+    if jsonb_typeof(b) <> 'array' or jsonb_array_length(b) > 24
+       or (select count(distinct p->>'id') from jsonb_array_elements(b) p) <> jsonb_array_length(b) then
+      raise exception 'combat_permission_denied' using errcode='42501';
+    end if;
+    for change in select value from jsonb_array_elements(b) loop
+      select value into prior_plan from jsonb_array_elements(a) where value->>'id'=change->>'id';
+      if prior_plan is not distinct from change then continue; end if;
+      if change->>'sessionId' is distinct from prev->>'id' then
+        if prior_plan->>'sessionId'=prev->>'id' then raise exception 'combat_permission_denied' using errcode='42501'; end if;
+        continue;
+      end if;
+      hero := change->>'leaderId';
+      if prior_plan is null then
+        if prev->'claims'->>hero=actor and change->'readyBy'='[]'::jsonb and change->>'status'='preparada'
+           and hero=any(participating) then continue; end if;
+      elsif (prior_plan - array['readyBy','status']) = (change - array['readyBy','status'])
+        and prior_plan->>'status' in ('preparada','lista')
+        and change->>'status' in ('preparada','lista','cancelada')
+        and (prev->'claims'->>hero=actor or prev->'claims'->>(change->>'allyId')=actor)
+        and jsonb_typeof(change->'readyBy')='array' then
+        for k in select jsonb_array_elements_text(prior_plan->'readyBy' || (change->'readyBy')) loop
+          if (prior_plan->'readyBy' ? k) is distinct from (change->'readyBy' ? k) and
+            (prev->'claims'->>k is distinct from actor or (k is distinct from hero and k is distinct from change->>'allyId')) then
+            raise exception 'combat_permission_denied' using errcode='42501';
+          end if;
+        end loop;
+        continue;
+      end if;
+      raise exception 'combat_permission_denied' using errcode='42501';
+    end loop;
+    if exists (select 1 from jsonb_array_elements(a) p where p->>'sessionId'=prev->>'id'
+        and p->>'status'<>'cancelada' and p->>'id' is distinct from prev#>>'{teamPlan,id}'
+        and not (coalesce(prev->'teamReviewed','{}') ? (p->>'id'))
+        and not (b @> jsonb_build_array(jsonb_build_object('id',p->>'id')))) then
+      raise exception 'combat_permission_denied' using errcode='42501';
+    end if;
+  end if;
   foreach section in array array['claims','signals','plans','requests','proposals','combatTargets','whispers'] loop
     a := case when section='combatTargets' then coalesce(old.state->section,'{}')
               when section='whispers' then coalesce(prev->section,'{}') else prev->section end;

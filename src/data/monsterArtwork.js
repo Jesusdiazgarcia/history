@@ -12,6 +12,6 @@ const MONSTER_ARTWORK = Object.freeze({
 });
 
 export const getMonsterArtwork = (name) => {
-  const baseName = String(name || '').trim().replace(/\s+#?\d+$/, '');
+  const baseName = String(name || '').trim().replace(/\s+(?:#?\d+|\(\d+\))$/, '');
   return MONSTER_ARTWORK[baseName] || null;
 };

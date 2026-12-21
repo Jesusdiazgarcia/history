@@ -5,9 +5,49 @@ import {
   getSyncStatusLabel,
   hasRemoteVersionConflict,
   mergeSyncValues,
+  comparePending,
+  resolvePending,
 } from './syncStatus';
 
 describe('sync status helpers', () => {
+  it('elige por campo, combina cambios independientes y vuelve a detectar ediciones posteriores', () => {
+    const base = { id: '1', hp: { current: 10 }, notes: '', coins: { po: 5 }, exp: 0 };
+    const pending = { version: 'v1', baseSnapshot: { characters: [base], state: {} },
+      characters: [{ ...base, hp: { current: 6 }, notes: 'a', exp: 25 }], state: {} };
+    const remote = { characters: [{ ...base, hp: { current: 2 }, notes: 'b', coins: { po: 8 } }], state: {} };
+    const { differences } = comparePending('campaign', pending, remote);
+    expect(differences).toEqual([
+      { path: 'characters[1].hp.current', local: 6, remote: 2 },
+      { path: 'characters[1].notes', local: 'a', remote: 'b' },
+    ]);
+    const review = { scope: 'campaign', version: 'v1', differences, remote, updatedAt: 't1' };
+    const choices = ['local', 'remote'];
+    expect(resolvePending(review, pending, ['local'])).toBeNull();
+    expect(resolvePending(review, { ...pending, version: 'v2' }, choices)).toBeNull();
+    const next = resolvePending(review, pending, choices);
+    expect(next.characters[0]).toMatchObject({ hp: { current: 6 }, notes: 'b', coins: { po: 8 }, exp: 25 });
+    expect(next.baseSnapshot).toEqual(remote);
+    expect(comparePending('campaign', next, { ...remote, characters: [{ ...remote.characters[0], hp: { current: 3 } }] })
+      .conflicts).toEqual(['characters[1].hp.current']);
+  });
+
+  it('una eliminación frente a una edición se resuelve sin crear fichas parciales', () => {
+    const hero = { id: 'h', name: 'Ana', level: 1 };
+    const remote = [{ ...hero, level: 2 }];
+    expect(mergeSyncValues([hero], [], remote).conflicts).toEqual(['[h]']);
+    expect(mergeSyncValues([hero], [], remote, ['local']).value).toEqual([]);
+    expect(mergeSyncValues([hero], [], remote, ['remote']).value).toEqual(remote);
+  });
+
+  it('compara las notas privadas antiguas sin base común sin adjudicar campos ausentes', () => {
+    const pending = { version: 'a', state: { notes: 'local', onlyHere: 2 } };
+    const remote = { notes: 'remota', onlyThere: 3 };
+    const { differences } = comparePending('private', pending, remote);
+    expect(differences).toHaveLength(3);
+    const next = resolvePending({ scope: 'private', remote, differences, version: 'a' }, pending, ['local', 'local', 'remote']);
+    expect(next.state).toEqual({ notes: 'local', onlyHere: 2, onlyThere: 3 });
+    expect(next.characters).toBeUndefined();
+  });
   it('compares saved snapshots regardless of object key order', () => {
     expect(areSyncValuesEqual(
       { characters: [{ name: 'Lyra', stats: { wis: 12, dex: 14 } }] },

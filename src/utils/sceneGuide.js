@@ -1,13 +1,23 @@
-function words(text) {
+export function words(text) {
   return String(text).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+export function creatureName(title) {
+  return title.split('(')[0]
+    .replace(/\b(?:level|lvl|nivel|nv)\s*\d+\b/gi, '')
+    .trim().replace(/\b(?:polimorfizad[ao]|reducid[ao]|modificad[ao])$/i, '').trim();
+}
+
+export function creatureMatch(text, title) {
+  const name = words(creatureName(title));
+  if (name.length < 3) return null;
+  const pattern = name.split(' ').map(word => word + '(?:s|es)?').join(' ');
+  const passage = words(text).replace(/\b(?:encuentro|encounter|nivel|level|lvl|sala|room|escena|scene) \d+\b/g, ' ');
+  return new RegExp('\\b(?:(\\d+|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|two|three|four|five|six) (?:x )?)?' + pattern + '\\b').exec(passage);
+}
+
 export function mentionsCreature(text, title) {
-  const name = words(title.split('(')[0])
-    .replace(/\b(?:level|lvl|nivel|nv)\s*\d+\b/g, '')
-    .replace(/\b(?:polimorfizad[ao]|reducid[ao]|modificad[ao])$/, '').trim();
-  const passage = ' ' + words(text) + ' ';
-  return name.length > 2 && ['', 's', 'es'].some(end => passage.includes(' ' + name + end + ' '));
+  return !!creatureMatch(text, title);
 }
 
 export function readCreature(block) {

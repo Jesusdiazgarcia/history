@@ -12,7 +12,7 @@ export const COINS = [
 ];
 
 export const CHARACTER_CONDITIONS = [
-  'Cegado', 'Encantado', 'Ensordecido', 'Asustado', 'Agarrado',
+  'Cegado', 'Encantado', 'Ensordecido', 'Asustado', 'Agarrado', 'Congelado',
   'Incapacitado', 'Invisible', 'Paralizado', 'Petrificado', 'Envenenado',
   'Derribado', 'Restringido', 'Aturdido', 'Inconsciente', 'Concentración',
 ];

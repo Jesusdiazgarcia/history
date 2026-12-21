@@ -18,7 +18,9 @@ export function campaignStats(results, rolls, heroId) {
     [milestones, 'Un nuevo capítulo', 'Recibe un hito'],
   ];
   return { count: encounters.length, wins, milestones, xp: total('xp'), gold: total('po'),
-    latest: encounters[0], rolls: recent.length, critical: recent.filter(r => r.kind === 'crit').length,
+    // Las fichas anteriores también marcaban como crítico el daño del mismo ataque.
+    latest: encounters[0], rolls: recent.length, critical: recent.filter(r =>
+      r.kind === 'crit' && !/^Daño \(CRÍTICO\):/i.test(r.label || '')).length,
     badges: badges.filter(([earned]) => earned).map(([, name, description]) => ({ name, description })),
   };
 }

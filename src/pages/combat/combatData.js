@@ -33,6 +33,9 @@ export const DISTANCES = ['1,5 m (CaC)', '9 m', '18+ m', 'Volando'];
 
 export const resetTurnActions = (entry) => startMonsterTurn({
   ...entry,
+  movedMeters: 0,
+  shieldActive: false,
+  sneakUsed: false,
   actionUsed: false,
   bonusActionUsed: false,
   movementUsed: false,

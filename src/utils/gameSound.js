@@ -4,6 +4,7 @@ const defaultVolume = 35;
 export const soundLabels = {
   sword: 'Espada', bite: 'Mordisco', claws: 'Garras', impact: 'Golpe', projectile: 'Proyectil',
   magic: 'Magia', heal: 'Curación', coins: 'Monedas', turn: 'Turno',
+  explore: 'Exploración', combat: 'Combate', danger: 'Peligro', victory: 'Victoria', rest: 'Descanso',
 };
 
 export function readSoundSettings() {

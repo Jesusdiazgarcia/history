@@ -124,7 +124,7 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
       const adventure = await extractPdfText(adventureFile, (page, total) => setProgress(`Aventura: página ${page} de ${total}…`));
       setProgress('Leyendo estadísticas…');
       const stats = await extractPdfText(statsFile, (page, total) => setProgress(`Estadísticas: página ${page} de ${total}…`));
-      const guide = buildAdventureDmGuide(adventure.text, stats.text);
+      const guide = buildAdventureDmGuide(adventure.text, stats.text, null, adventure.pageTexts);
       if (!guide.scenes.length) throw new Error('No se encontraron escenas. Comprueba que el PDF de aventura tenga texto seleccionable.');
       if (!guide.statBlocks.length) throw new Error('No se encontraron fichas. Comprueba que el PDF de estadísticas tenga texto seleccionable.');
       const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `adventure-${Date.now()}`;

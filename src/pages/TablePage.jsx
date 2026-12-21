@@ -12,6 +12,9 @@ import { PlayerCombat } from '../components/CombatLink';
 import Camp from '../components/Camp';
 import { SharedMap } from '../components/TacticalBoard';
 import CampaignStats from '../components/CampaignStats';
+import CooperativeActions from '../components/CooperativeActions';
+import DeedsHistory from '../components/DeedsHistory';
+import PersonalJournalPanel from '../components/PersonalJournalPanel';
 import { ResultsHistory, RewardNotice } from './combat/EncounterResults';
 import { useGame } from '../context/GameContext';
 import { markTableVisited } from '../utils/setupProgress';
@@ -47,14 +50,14 @@ const CONDITION_LIMIT = 3;
 // Qué le toca hacer a un héroe ahora, sea o no su turno.
 // «No puede actuar» sale de las mismas reglas que usa el combate.
 const heroNextStep = ({ hero, hp, isTurn, concentrating }) => {
-  if (hero?.dead) return 'Muerto: no vuelve sin resurrección';
+  if (hero?.dead || hero?.deathSaves?.dead) return 'Muerto. Necesita resurrección';
   if (hp <= 0) {
     return hero?.deathSaves?.stable ? 'Estable a 0 PG' : 'Salvación contra muerte · CD 10';
   }
   if (effectiveRollMode(hero, 'attack').cannotAct) return 'Sin acción este turno';
   if (isTurn) return 'Es tu turno';
   if (concentrating || (hero?.conditions || []).includes('Concentración')) {
-    return 'Salvación de Constitución · CD 10 si recibe daño';
+    return 'Si recibe daño, salvación de Constitución. La CD es 10 o la mitad del daño, lo que sea mayor.';
   }
   if ((hero?.conditions || []).includes('Derribado')) return 'Levantarse cuesta la mitad del movimiento';
   if ((hero?.conditions || []).includes('Cegado')) return 'Ataca con desventaja';
@@ -678,6 +681,14 @@ export default function TablePage() {
         {!previewMode && !projectorMode && selectedCharacter && liveTable?.combatants && campaignState.combatSession && campaignState.combatSession.mode !== 'manual' && (
           <PlayerCombat key={campaignState.combatSession.id + selectedCharacter.id} hero={selectedCharacter} heroes={presentCharacters} target={selectedCombatTarget} changeTarget={toggleCombatTarget}/>
         )}
+        {!projectorMode && (
+          <CooperativeActions
+            selectedCharacter={selectedCharacter}
+            heroes={presentCharacters}
+            liveCombatants={liveCombatants}
+            readOnly={previewMode}
+          />
+        )}
         {selectedCharacter && (
           <section className="rounded-lg border-subtle bg-surface-1 p-md">
             <h2 className="epic-heading text-title-sm text-accent-gold">Avisos al DM</h2>
@@ -1085,6 +1096,11 @@ export default function TablePage() {
         <CampaignStats key={campaignId + '/' + selectedCharacter?.id} campaignId={campaignId}
           hero={selectedCharacter} results={campaignState.encounterResults} rolls={rollHistory}
           dm={!previewMode && dashboardRole === 'dm' && activeCampaign?.role !== 'member'} />
+        <DeedsHistory deeds={campaignState.deedsByCharacter?.[selectedCharacter?.id] || []} compact />
+        <PersonalJournalPanel
+          title={selectedCharacter ? `Diario personal · ${selectedCharacter.name}` : 'Diario personal'}
+          entries={campaignState.personalJournals?.[selectedCharacter?.id] || []}
+        />
         <ResultsHistory results={campaignState.encounterResults} hero={selectedCharacter}
           player={previewMode || dashboardRole !== 'dm' || activeCampaign?.role === 'member'} />
         {rollHistory.length > 0 && (
@@ -1179,6 +1195,11 @@ export default function TablePage() {
                       <p className="text-label-sm text-text-secondary">
                         {quest.status}{assignedToCharacter ? ' · Para ti' : ' · Para otro personaje'}
                       </p>
+                      {quest.consequenceNotes?.length > 0 && (
+                        <p className="text-label-sm text-accent-gold">
+                          Actualización: {quest.consequenceNotes.at(-1).text}
+                        </p>
+                      )}
                     </div>
                     {quest.status === 'Activa' && assignedToCharacter && (
                       <button

@@ -13,11 +13,53 @@ const profiles = {
 };
 
 export function monsterProfile(e) {
-  return { strikes:1, recharge:0, legendary:0, phase:0, phaseBonus:0, immune:[], weak:[], resist:[],
-    ...profiles[e.name?.replace(/\s+\(\d+\)$/,'')], ...e.profile };
+  const base = (e.phaseStarted && e.profile?.form) || e.name?.replace(/\s+\(\d+\)$/,'');
+  const profile = { strikes:1, recharge:0, legendary:0, phase:0, phaseBonus:0, immune:[], weak:[], resist:[],
+    ...profiles[base], ...e.profile };
+  if (e.phaseStarted && profile.behavior==='assault') profile.strikes = Math.min(7,profile.strikes+1);
+  return profile;
 }
 export function enraged(e) {
-  return e.hp > 0 && e.hp * 100 <= monsterProfile(e).phase * e.maxHp;
+  return e.hp > 0 && (!!e.phaseStarted || e.hp * 100 <= monsterProfile(e).phase * e.maxHp);
+}
+
+export function phaseTransition(entry, hp, monsters, uid = () => crypto.randomUUID()) {
+  const p = monsterProfile(entry);
+  const threshold = p.phase * entry.maxHp / 100;
+  if (!p.phase || entry.phaseStarted || hp <= 0 || entry.hp <= threshold || hp > threshold) return null;
+  const form = monsters.find(m=>m.name===p.form);
+  const ally = monsters.find(m=>m.name===p.reinforcement);
+  const { name, ac, atkName, atkBonus, atkDmg } = entry;
+  const changes = { phaseStarted:true, originalForm:{ name, ac, atkName, atkBonus, atkDmg } };
+  const messages = [name+' · '+(p.phaseName || 'Fase 2')];
+  if (form) {
+    Object.assign(changes,{ name:form.name+' · '+name, ac:form.ac, atkName:form.atkName, atkBonus:form.atkBonus, atkDmg:form.atkDmg });
+    messages.push('Se transforma en '+form.name);
+  }
+  if (p.behavior==='guard') {
+    changes.ac = Number(changes.ac ?? ac)+2;
+    messages.push('Defensa +2 CA');
+  } else if (p.behavior==='assault') messages.push('Asalto +1 ataque');
+  else if (p.behavior==='recharge') {
+    changes.spentSkill = false;
+    changes.skillUsed = false;
+    messages.push('Recupera su habilidad');
+  }
+  const count = ally ? Math.max(1,Math.min(4,Number(p.reinforcementCount)||1)) : 0;
+  const reinforcements = Array.from({length:count},(_,i)=>({
+    id:uid(), kind:'npc', reinforcementOf:entry.id, name:ally.name+' ('+(i+1)+')',
+    init:entry.init-1, initBonus:ally.bonus, hp:ally.hp, maxHp:ally.hp, ac:ally.ac, xp:ally.xp,
+    atkName:ally.atkName, atkBonus:ally.atkBonus, atkDmg:ally.atkDmg, conditions:[], effects:[],
+  }));
+  if (count) messages.push('Refuerzos · '+count+' × '+ally.name);
+  return { changes, reinforcements, message:messages.join(' · ') };
+}
+
+export function initialForm(entry) {
+  if (!entry.phaseStarted && !entry.reinforcementOf && !entry.pendingImpact && !entry.spellChecks?.length) return entry;
+  const original = {...entry,...entry.originalForm};
+  for (const key of ['originalForm','phaseStarted','reinforcementOf','pendingImpact','spellChecks']) delete original[key];
+  return original;
 }
 export function adjustedDamage(entry, amount, type) {
   const hit = Math.max(0, Math.trunc(Number(amount) || 0));

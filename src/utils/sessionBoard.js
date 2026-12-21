@@ -63,10 +63,17 @@ export function createLiveTableSnapshot({
   const publicEntry = (entry) => ({
     id: entry.id,
     kind: entry.kind === 'hero' ? 'hero' : 'enemy',
+    ...(isLairAction(entry) || entry.side === 'scenery' ? { scenery:true } : {}),
     ...(entry.kind === 'npc' && !isEncounterEnemy(entry) ? { protectedTarget: true } : {}),
     characterId: entry.kind === 'hero' ? entry.charId : null,
     ...(entry.kind === 'hero' ? {
       actionUsed: !!entry.actionUsed, movementUsed: !!entry.movementUsed,
+      ...(entry.movedMeters ? { movedMeters: entry.movedMeters } : {}),
+      ...(entry.shieldActive ? { shieldActive: true } : {}),
+      ...(entry.effects?.some(e=>/^furia$/i.test(e?.name) && !e.damage) ? {rage:true} : {}),
+      ...(entry.sneakUsed ? { sneakUsed: true } : {}),
+      ...(entry.weaponBonuses ? { weaponBonuses: entry.weaponBonuses } : {}),
+      ...(entry.effects?.some(e => e?.damage) ? { damageEffects: entry.effects.filter(e => e?.damage).map(e => e.damage) } : {}),
       reactionUsed: !!entry.reactionUsed, bonusActionUsed: !!entry.bonusActionUsed,
     } : {}),
     name: entry.kind === 'hero' ? nameOf(entry) : enemyLabels.get(entry.id),

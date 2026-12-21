@@ -1,4 +1,5 @@
 import { announceRest } from '../utils/gameArt';
+import { recordJournalChanges } from '../utils/personalJournal';
 import { playSound, readSoundSettings, saveSoundSettings, subscribeSoundSettings } from '../utils/gameSound';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import kaelenPortrait from '../assets/art/kaelen.jpg';
@@ -14,7 +15,8 @@ import { dieEvent } from '../utils/diceStyle';
 import {
   areSyncValuesEqual,
   hasRemoteVersionConflict,
-  mergeSyncValues,
+  comparePending,
+  resolvePending,
 } from '../utils/syncStatus';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
@@ -339,9 +341,11 @@ export function GameProvider({ children }) {
 
   const updateCampaignState = useCallback((patch) => {
     markSyncPending();
+    const roster = charactersRef.current;
+    const publishedAt = new Date().toISOString();
     setCampaignState((current) => {
       const updates = typeof patch === 'function' ? patch(current) : patch;
-      return { ...current, ...updates };
+      return recordJournalChanges(current, { ...current, ...updates }, roster, publishedAt);
     });
   }, [markSyncPending, setCampaignState]);
   const updatePrivateCampaignState = useCallback((patch) => {
@@ -468,68 +472,58 @@ export function GameProvider({ children }) {
     setSyncNotice(message);
   }, []);
 
-  const reportSyncConflict = useCallback((paths) => {
-    const affectedArea = paths.some((path) => path.includes('preparedSpells'))
-      ? 'los conjuros preparados'
-      : paths.some((path) => path.includes('characters'))
-        ? 'las fichas de personaje'
-        : 'la campaña';
-    const message = `Se detectaron cambios simultáneos en ${affectedArea}. Tu copia quedó guardada en este dispositivo para evitar sobrescribir la versión remota.`;
-    setSyncNotice(message);
+  const [reviews, setReviews] = useState({});
+  const syncReview = [reviews.campaign, reviews.private].find(review =>
+    review?.campaignId === activeCampaignId && activeCampaign?.isRemote &&
+    (review.scope === 'campaign' || activeCampaign.role === 'owner'));
+
+  const clearReview = useCallback(scope => {
+    setReviews(current => current[scope]?.campaignId === activeCampaignId
+      ? { ...current, [scope]: null } : current);
+  }, [activeCampaignId]);
+
+  const reportSyncConflict = useCallback((scope, pending, remote, updatedAt, differences) => {
+    if (activeCampaignIdRef.current !== activeCampaignId) return;
+    const review = { campaignId: activeCampaignId, scope, version: pending.version, remote, updatedAt, differences };
+    setReviews(current => ({ ...current, [scope]: review }));
     setSyncStatus('error');
-    if (lastCloudError.current === message) return;
-    lastCloudError.current = message;
-  }, []);
+    setSyncNotice('');
+  }, [activeCampaignId]);
 
-  const keepLocalConflictVersion = useCallback(async () => {
-    if (!isSupabaseConfigured || !supabase || !activeCampaign?.isRemote || !navigator.onLine) return;
-    const pendingKey = pendingCampaignStateKeyFor(activeCampaignId);
-    const pending = readPendingState(pendingKey);
-    if (!pending) return;
-
-    const { data: remote, error } = await supabase
-      .from('campaigns')
-      .select('characters, state, updated_at')
-      .eq('id', activeCampaignId)
-      .maybeSingle();
-    if (error || !remote) {
-      reportCloudError(error || new Error('No se encontró la campaña para sincronizar.'));
-      return;
+  const resolveSyncConflict = useCallback((review, choices) => {
+    if (!activeCampaign?.isRemote || activeCampaignIdRef.current !== review.campaignId ||
+        review !== syncReview || !navigator.onLine) return false;
+    const shared = review.scope === 'campaign';
+    if (!shared && activeCampaign.role !== 'owner') return false;
+    const key = shared ? pendingCampaignStateKeyFor(activeCampaignId) : pendingPrivateStateKeyFor(activeCampaignId);
+    const resolved = resolvePending(review, readPendingState(key), choices);
+    if (!resolved) {
+      clearReview(review.scope);
+      toastRef.current?.('Los datos cambiaron durante la revisión. Vuelve a comparar las versiones.', 'gold');
+      retrySync();
+      return false;
     }
-
-    const baseSnapshot = {
-      characters: Array.isArray(remote.characters)
-        ? remote.characters.map(toMetricCharacter)
-        : [],
-      state: stripPrivateCampaignData(remote.state || {}),
-    };
     try {
-      localStorage.setItem(pendingKey, JSON.stringify({
-        ...pending,
-        baseUpdatedAt: remote.updated_at,
-        baseSnapshot,
-      }));
-    } catch (storageError) {
-      reportCloudError(storageError);
-      return;
+      // Guardar primero la elección. La cola normal vuelve a leer el servidor y
+      // comprueba su versión antes de enviar, también si hubo otra edición.
+      localStorage.setItem(key, JSON.stringify(resolved));
+    } catch {
+      toastRef.current?.('No hay espacio para guardar la selección. Conservamos tu copia anterior.', 'danger');
+      return false;
     }
+    clearReview(review.scope);
     setSyncNotice('');
     setSyncStatus('syncing');
-    setSyncRetryCount((count) => count + 1);
-  }, [activeCampaign?.isRemote, activeCampaignId, reportCloudError]);
-
-  const useRemoteConflictVersion = useCallback(() => {
-    if (!activeCampaign?.isRemote) return;
-    const pendingCampaign = readPendingState(pendingCampaignStateKeyFor(activeCampaignId));
-    const pendingPrivate = readPendingState(pendingPrivateStateKeyFor(activeCampaignId));
-    if (pendingCampaign) clearPendingState(pendingCampaignStateKeyFor(activeCampaignId), pendingCampaign.version);
-    if (pendingPrivate) clearPendingState(pendingPrivateStateKeyFor(activeCampaignId), pendingPrivate.version);
-    skipRemotePush.current = true;
-    skipRemotePrivatePush.current = true;
-    setSyncNotice('');
-    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
-    setSyncRetryCount((count) => count + 1);
-  }, [activeCampaign?.isRemote, activeCampaignId]);
+    if (shared) {
+      skipRemotePush.current = false;
+      setCharacters(resolved.characters);
+      setCampaignState(resolved.state);
+    } else {
+      skipRemotePrivatePush.current = false;
+      setPrivateCampaignState(resolved.state);
+    }
+    return true;
+  }, [activeCampaign, activeCampaignId, syncReview, clearReview, retrySync, setCampaignState, setPrivateCampaignState]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return undefined;
@@ -616,7 +610,7 @@ export function GameProvider({ children }) {
           .eq('id', activeCampaignId)
           .maybeSingle();
         // Una acción nueva puede haber reemplazado la copia mientras esperábamos la lectura.
-        if (readPendingState(pendingKey)?.version !== pending.version) return;
+        if (activeCampaignIdRef.current !== activeCampaignId || readPendingState(pendingKey)?.version !== pending.version) return;
         if (readError) {
           reportCloudError(readError);
           return;
@@ -632,35 +626,12 @@ export function GameProvider({ children }) {
             : [],
           state: stripPrivateCampaignData(remote.state || {}),
         };
-        const localSnapshot = {
-          characters: pendingToSync.characters,
-          state: pendingToSync.state,
-        };
-        if (!pendingToSync.baseSnapshot) {
-          if (areSyncValuesEqual(localSnapshot, remoteSnapshot)) {
-            clearPendingState(pendingKey, pendingToSync.version);
-            storeRemoteVersion(activeCampaignId, 'campaign', remote.updated_at);
-            remoteSnapshotsRef.current.campaign = remoteSnapshot;
-            const hasOtherPendingChanges = readPendingState(
-              pendingPrivateStateKeyFor(activeCampaignId),
-            );
-            setSyncStatus(hasOtherPendingChanges ? 'syncing' : 'synced');
-            setSyncNotice('');
-            return;
-          }
-          reportSyncConflict(['campaña pendiente']);
-          return;
-        }
-
-        const merged = mergeSyncValues(
-          pendingToSync.baseSnapshot,
-          localSnapshot,
-          remoteSnapshot,
-        );
+        const merged = comparePending('campaign', pendingToSync, remoteSnapshot);
         if (merged.conflicts.length) {
-          reportSyncConflict(merged.conflicts);
+          reportSyncConflict('campaign', pendingToSync, remoteSnapshot, remote.updated_at, merged.differences);
           return;
         }
+        clearReview('campaign');
 
         const rebasedPending = {
           ...pendingToSync,
@@ -677,29 +648,34 @@ export function GameProvider({ children }) {
         }
 
         const updatedAt = nextRemoteTimestamp(remote.updated_at);
-        let updateQuery = supabase
-          .from('campaigns')
-          .update({
-            characters: rebasedPending.characters,
-            state: rebasedPending.state,
-            updated_at: updatedAt,
-          })
-          .eq('id', activeCampaignId);
-        updateQuery = typeof remote.updated_at === 'string'
-          ? updateQuery.eq('updated_at', remote.updated_at)
-          : updateQuery.is('updated_at', null);
-        const { data, error } = await updateQuery.select('updated_at').maybeSingle();
-        if (error) {
-          reportCloudError(error);
-          return;
-        }
-        if (!data) {
-          pendingToSync = rebasedPending;
-          continue;
+        let savedAt = remote.updated_at;
+        // Aceptar los datos que ya están en el servidor no genera una nueva versión.
+        if (hasLegacyMeasurements(remote.characters) || !areSyncValuesEqual(merged.value, remoteSnapshot)) {
+          let updateQuery = supabase
+            .from('campaigns')
+            .update({
+              characters: rebasedPending.characters,
+              state: rebasedPending.state,
+              updated_at: updatedAt,
+            })
+            .eq('id', activeCampaignId);
+          updateQuery = typeof remote.updated_at === 'string'
+            ? updateQuery.eq('updated_at', remote.updated_at)
+            : updateQuery.is('updated_at', null);
+          const { data, error } = await updateQuery.select('updated_at').maybeSingle();
+          if (activeCampaignIdRef.current !== activeCampaignId) return;
+          if (error) {
+            reportCloudError(error);
+            return;
+          }
+          if (!data) {
+            pendingToSync = rebasedPending;
+            continue;
+          }
+          savedAt = data.updated_at || updatedAt;
         }
 
         clearPendingState(pendingKey, rebasedPending.version);
-        const savedAt = data.updated_at || updatedAt;
         storeRemoteVersion(activeCampaignId, 'campaign', savedAt);
         remoteSnapshotsRef.current.campaign = {
           characters: rebasedPending.characters,
@@ -740,6 +716,7 @@ export function GameProvider({ children }) {
     authReady,
     reportCloudError,
     reportSyncConflict,
+    clearReview,
     setCampaignState,
     remoteLoadedCampaignId,
     syncRetryCount,
@@ -785,48 +762,30 @@ export function GameProvider({ children }) {
     const syncPrivateCampaign = async () => {
       const pendingKey = pendingPrivateStateKeyFor(activeCampaignId);
       const latestPending = readPendingState(pendingKey);
-      if (latestPending && latestPending.version !== pending.version) return;
-      let pendingToSync = latestPending || pending;
+      if (latestPending?.version !== pending.version) return;
+      let pendingToSync = latestPending;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         const currentPending = readPendingState(pendingKey);
-        if (currentPending && currentPending.version !== pending.version) return;
+        if (currentPending?.version !== pending.version) return;
 
         const { data: remote, error: readError } = await supabase
           .from('campaign_private_state')
           .select('state, updated_at')
           .eq('campaign_id', activeCampaignId)
           .maybeSingle();
+        if (activeCampaignIdRef.current !== activeCampaignId || readPendingState(pendingKey)?.version !== pending.version) return;
         if (readError) {
           reportCloudError(readError);
           return;
         }
 
         const remoteState = remote?.state || {};
-        if (!pendingToSync.baseSnapshot) {
-          if (areSyncValuesEqual(pendingToSync.state, remoteState)) {
-            clearPendingState(pendingKey, pendingToSync.version);
-            storeRemoteVersion(activeCampaignId, 'private', remote?.updated_at);
-            remoteSnapshotsRef.current.private = remoteState;
-            const hasOtherPendingChanges = readPendingState(
-              pendingCampaignStateKeyFor(activeCampaignId),
-            );
-            setSyncStatus(hasOtherPendingChanges ? 'syncing' : 'synced');
-            setSyncNotice('');
-            return;
-          }
-          reportSyncConflict(['estado privado']);
-          return;
-        }
-
-        const merged = mergeSyncValues(
-          pendingToSync.baseSnapshot,
-          pendingToSync.state,
-          remoteState,
-        );
+        const merged = comparePending('private', pendingToSync, remoteState);
         if (merged.conflicts.length) {
-          reportSyncConflict(merged.conflicts);
+          reportSyncConflict('private', pendingToSync, remoteState, remote?.updated_at ?? null, merged.differences);
           return;
         }
+        clearReview('private');
 
         const rebasedPending = {
           ...pendingToSync,
@@ -848,7 +807,9 @@ export function GameProvider({ children }) {
           updated_at: updatedAt,
         };
         let result;
-        if (remote) {
+        if (remote && areSyncValuesEqual(merged.value, remoteState)) {
+          result = { data: remote };
+        } else if (remote) {
           let updateQuery = supabase
             .from('campaign_private_state')
             .update(values)
@@ -864,6 +825,7 @@ export function GameProvider({ children }) {
             .select('updated_at')
             .maybeSingle();
         }
+        if (activeCampaignIdRef.current !== activeCampaignId) return;
         if (result.error) {
           if (result.error.code === '23505') {
             pendingToSync = rebasedPending;
@@ -916,6 +878,7 @@ export function GameProvider({ children }) {
     remoteLoadedCampaignId,
     reportCloudError,
     reportSyncConflict,
+    clearReview,
     setPrivateCampaignState,
     syncRetryCount,
   ]);
@@ -1050,8 +1013,6 @@ export function GameProvider({ children }) {
         return;
       }
 
-      const pendingCampaign = readPendingState(pendingCampaignStateKeyFor(activeCampaignId));
-      const pendingPrivate = readPendingState(pendingPrivateStateKeyFor(activeCampaignId));
       let privateData = null;
       if (activeCampaign.role === 'owner') {
         const privateResult = await supabase
@@ -1067,6 +1028,9 @@ export function GameProvider({ children }) {
         privateData = privateResult.data;
       }
 
+      const pendingCampaign = readPendingState(pendingCampaignStateKeyFor(activeCampaignId));
+      const pendingPrivate = activeCampaign.role === 'owner'
+        ? readPendingState(pendingPrivateStateKeyFor(activeCampaignId)) : null;
       const remoteCharacters = Array.isArray(data.characters)
         ? data.characters.map(toMetricCharacter)
         : [];
@@ -1107,13 +1071,12 @@ export function GameProvider({ children }) {
         setCharacters(nextCharacters);
       }
       skipRemotePrivatePush.current = !pendingPrivate;
-      setCampaignState({
-        ...loadCampaignState(activeCampaignId),
-        ...stripPrivateCampaignData(pendingCampaign?.state || remoteState),
-      });
+      setCampaignState(pendingCampaign
+        ? stripPrivateCampaignData(pendingCampaign.state)
+        : { ...loadCampaignState(activeCampaignId), ...remoteState });
       setPrivateCampaignState(
         activeCampaign.role === 'owner'
-          ? privateData?.state || loadPrivateCampaignState(activeCampaignId)
+          ? pendingPrivate?.state || privateData?.state || loadPrivateCampaignState(activeCampaignId)
           : {},
       );
       setRemoteLoadedCampaignId(activeCampaignId);
@@ -1598,11 +1561,12 @@ export function GameProvider({ children }) {
   }, [markSyncPending, blockedCombatEdit]);
 
   const restParty = useCallback((type) => {
-    if (blockedCombatEdit(null)) return;
+    if (blockedCombatEdit(null)) return false;
     markSyncPending();
     setCharacters((list) => list.map((c) => applyRest(c, type)));
     if (type === 'long' && characters.some(h => applyRest(h, type).hp.current > h.hp.current)) playSound('heal');
     announceRest(type);
+    return true;
   }, [markSyncPending, blockedCombatEdit, characters]);
 
   const value = {
@@ -1648,11 +1612,11 @@ export function GameProvider({ children }) {
     replacePrivateCampaignState,
     onlineCount,
     isOnline,
-    syncStatus,
+    syncStatus: syncReview && isOnline ? 'error' : syncStatus,
     syncNotice,
     retrySync,
-    keepLocalConflictVersion,
-    useRemoteConflictVersion,
+    syncReview,
+    resolveSyncConflict,
     lastSyncedAt,
     isCampaignLoading: Boolean(
       activeCampaign?.isRemote &&

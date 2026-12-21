@@ -11,6 +11,21 @@ import {
 const spellNamed = (name) => SPELLS.find((spell) => spell.name === name);
 
 describe('spell access and casting requirements', () => {
+  it('permite preparar pero bloquea lanzar conjuros, trucos y rituales sin poder actuar', () => {
+    const spell = { custom: true, level: 1, ritual: true, id: 'prueba' };
+    for (const [state, reason] of [
+      [{ hp: { current: 0 } }, 'down'],
+      [{ conditions: ['Inconsciente'] }, 'incapacitated'],
+      [{ dead: true }, 'down'],
+    ]) {
+      const access = getSpellAccess({ classLine: 'Mago 1', slots: { 1: [true] }, ...state });
+      expect(preparationBlockReason(spell, access)).toBeNull();
+      const args = { ...access, spell, preparedSpellIds: [spell.id], availableLevels: [1] };
+      expect(spellCastBlockReason(args)).toBe(reason);
+      expect(spellCastBlockReason({ ...args, ritual: true })).toBe(reason);
+      expect(spellCastBlockReason({ ...args, spell: { ...spell, level: 0 } })).toBe(reason);
+    }
+  });
   it('impide preparar Paso Brumoso a nivel 2 y lo permite a nivel 3 incluso sin ranuras libres', () => {
     const step = spellNamed('Paso Brumoso');
     const low = getSpellAccess({ classLine: 'Enano · Mago 2', slots: { 1: [true, true, true] } });

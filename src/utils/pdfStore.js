@@ -41,6 +41,27 @@ const runRequest = async (mode, action) => {
 
 export const savePdfFile = (record) => runRequest('readwrite', (store) => store.put(record));
 
+export async function restorePdfFiles(records) {
+  if (!records.length) return;
+  const db = await openDatabase();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(new Error('No se pudieron guardar los PDF. Revisa el espacio disponible.'));
+      try {
+        const store = tx.objectStore(STORE_NAME);
+        for (const record of records) store.add(record);
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+  } finally {
+    db.close();
+  }
+}
+
 export const getPdfFile = (id) => runRequest('readonly', (store) => store.get(id));
 
 // Las guías antiguas conservan sus archivos y los identificadores usados por los borradores.
@@ -50,12 +71,12 @@ export async function getCampaignGuide(id) {
     // Los PDFs de la biblioteca incluida se sirven desde public/campaign-library.
     return loadBuiltinPdfRecord(id).catch(() => null);
   }
-  if (!record?.guide || record.guide.version >= 3) return record;
+  if (!record?.guide || record.guide.version >= 4) return record;
   if (!record.adventureBlob || !record.statsBlob) return record;
   try {
     const adventure = await extractPdfText(record.adventureBlob);
     const stats = await extractPdfText(record.statsBlob);
-    const guide = buildAdventureDmGuide(adventure.text, stats.text, record.guide);
+    const guide = buildAdventureDmGuide(adventure.text, stats.text, record.guide, adventure.pageTexts);
     if (!guide.scenes.length || !guide.statBlocks.length) return record;
     const ids = new Set(guide.scenes.map(scene => scene.id));
     if (record.guide.scenes?.some(scene => !ids.has(scene.id))) return record;

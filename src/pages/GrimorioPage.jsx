@@ -2,6 +2,7 @@ import { CardArt } from '../components/GameArt';
 import { playSound } from '../utils/gameSound';
 import PlayGuide from '../components/PlayGuide';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Navigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import { useReturn, useVisitState } from '../utils/navigation';
@@ -13,14 +14,15 @@ import { SPELLS } from '../data/dndData';
 import { portraitFocusStyle } from '../utils/portraitFocus';
 import {
   spellStats,
+  castingAbility,
+  castingModifier,
   signed,
   CASTING_LABEL,
-  mod,
   toMetricDistanceText,
   applyRest,
   characterPactSlots,
   characterSpellSlots,
-  armorRuleEffects,
+  endConcentration,
 } from '../utils/character';
 import {
   getSpellAccess,
@@ -36,12 +38,20 @@ const CUSTOM_SPELLS_KEY = 'dd5e-custom-spells-v1';
 const SPELL_BLOCK_MESSAGES = {
   class: 'Este conjuro no está disponible para ninguna de tus clases.',
   level: 'Tu personaje aún no puede preparar conjuros de este nivel.',
-  unprepared: 'Prepara el conjuro antes de lanzarlo con una ranura.',
-  slots: 'No tienes ranuras de ese nivel disponibles. Recupera espacios con un descanso.',
+  down: 'A 0 PG no puedes lanzar conjuros. Revisa tus puntos de golpe en la ficha.',
+  incapacitated: 'Un estado te impide actuar. Revisa los estados de tu ficha con el DM.',
+  armor: 'Llevas una armadura que no dominas. Quítatela en Equipo para lanzar conjuros.',
+  unprepared: 'Pulsa la estrella junto al conjuro para prepararlo.',
+  slots: 'No quedan ranuras suficientes. Un descanso largo las recupera. Las de pacto también vuelven con un descanso corto.',
   ritual: 'Este conjuro no se puede lanzar como ritual.',
 };
 
 const spellBlockMessage = (reason) => SPELL_BLOCK_MESSAGES[reason] || '';
+const spellStatus = {
+  class: 'Otra clase', level: 'Nivel insuficiente', down: 'Sin PG',
+  incapacitated: 'No puedes actuar', armor: 'Armadura incompatible',
+  unprepared: 'Sin preparar', slots: 'Sin ranuras',
+};
 
 const loadCustomSpells = () => {
   try {
@@ -104,7 +114,7 @@ function SpellDetails({
       <FavoriteSpell spell={spell}/>
       <p className="text-body-md text-text-secondary leading-relaxed">{spell.desc}</p>
 
-      {beginnerMode && showCast && (
+      {beginnerMode && showCast && (!castBlockReason || (spell.ritual && !ritualBlockReason)) && (
         <section className="rounded-lg border border-accent-gold/35 bg-accent-gold/5 p-sm">
           <h3 className="text-label-lg font-semibold text-accent-gold">Antes de lanzar</h3>
           <ul className="mt-xs list-disc space-y-1 pl-lg text-label-sm text-text-secondary">
@@ -114,7 +124,7 @@ function SpellDetails({
               {spell.conc
                 ? currentConcentration
                   ? `Este conjuro requiere concentración y reemplazará «${currentConcentration}».`
-                  : 'Este conjuro requiere concentración; no podrás mantener otro a la vez.'
+                  : 'Este conjuro requiere concentración. Solo puedes mantener uno a la vez.'
                 : 'Este conjuro no requiere concentración.'}
             </li>
             {spell.comp?.includes('M') && <li>Necesitas los componentes materiales que indique la descripción.</li>}
@@ -159,8 +169,8 @@ function SpellDetails({
         <span className="text-text-secondary">{spell.upcast}</span>
       </div>
 
-      {showCast && castLevel > spell.level && <p className="text-label-sm text-accent-gold">Se usará una ranura de nivel {castLevel}.</p>}
-      {showCast && spell.level > 0 && availableLevels.length > 1 && (
+      {showCast && !castBlockReason && castLevel > spell.level && <p className="text-label-sm text-accent-gold">Se usará una ranura de nivel {castLevel}.</p>}
+      {showCast && !castBlockReason && spell.level > 0 && availableLevels.length > 1 && (
         <div className="flex items-center justify-between gap-sm flex-wrap">
           <span className="text-label-sm text-text-secondary">Nivel de ranura</span>
           <div className="flex items-center gap-1 flex-wrap">
@@ -168,7 +178,7 @@ function SpellDetails({
               <button
                 key={lvl}
                 type="button"
-                onClick={() => setCastLevel(lvl)}
+                onClick={() => { setCastLevel(lvl); setCheckedBeforeCasting(false); }}
                 className={`px-sm py-0.5 rounded text-label-sm font-semibold tabular-data ${
                   castLevel === lvl
                     ? 'bg-semantic-magic text-on-semantic-magic'
@@ -186,7 +196,7 @@ function SpellDetails({
         <div className="flex flex-col gap-xs">
           <button
             type="button"
-            onClick={() => onCast(castLevel)}
+            onClick={() => { if (onCast(castLevel)) setCheckedBeforeCasting(false); }}
             disabled={Boolean(castBlockReason) || (beginnerMode && !checkedBeforeCasting)}
             className="min-h-11 w-full py-sm rounded bg-semantic-magic text-on-semantic-magic font-semibold text-label-lg hover:brightness-110 disabled:opacity-45"
           >
@@ -197,7 +207,7 @@ function SpellDetails({
           {spell.ritual && onRitual && (
             <button
               type="button"
-              onClick={onRitual}
+              onClick={() => { if (onRitual()) setCheckedBeforeCasting(false); }}
               disabled={Boolean(ritualBlockReason) || (beginnerMode && !checkedBeforeCasting)}
               className="min-h-11 w-full py-xs rounded bg-surface-2 border border-accent-gold/50 text-accent-gold font-semibold text-label-sm hover:bg-surface-hover disabled:opacity-45"
             >
@@ -250,7 +260,9 @@ export default function GrimorioPage() {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (e.key === 'Escape' && detailOpen) setDetailOpen(false);
+      if (e.key === 'Escape' && homebrewOpen) setHomebrewOpen(false);
+      else if (e.key === 'Escape' && detailOpen) setDetailOpen(false);
+      if (homebrewOpen || (detailOpen && window.matchMedia('(max-width: 1023px)').matches)) return;
       if (
         e.key === '/' &&
         !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
@@ -261,11 +273,13 @@ export default function GrimorioPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [detailOpen]);
+  }, [detailOpen, homebrewOpen]);
 
   if (!char) return <Navigate to="/" replace />;
 
   const { dc, attack } = spellStats(char);
+  const magicAbility = castingAbility(char);
+  const castingMod = castingModifier(char);
   const preparedIds = char.preparedSpells || [];
   const allSpells = [...SPELLS, ...customSpells];
   const spellAccess = getSpellAccess(char);
@@ -273,7 +287,7 @@ export default function GrimorioPage() {
     (char.classLine || '').includes('Paladín') || (char.classLine || '').includes('Explorador');
   const suggestedPreparedMax = Math.max(
     1,
-    Math.floor(char.level / (isHalfCaster ? 2 : 1)) + mod(char.stats[char.casting || 'car']),
+    Math.floor((Number(char.level) || 1) / (isHalfCaster ? 2 : 1)) + castingMod,
   );
   const preparedSpellCount = allSpells.filter(
     (spell) => spell.level > 0 && preparedIds.includes(spell.id) && !preparationBlockReason(spell, spellAccess),
@@ -382,14 +396,11 @@ export default function GrimorioPage() {
       toast(spellBlockMessage(blockReason), 'danger');
       return;
     }
-    if (armorRuleEffects(char).nonProficient) {
-      toast('No puedes lanzar conjuros con una armadura que no dominas', 'danger');
-      return;
-    }
     if (spell.conc && char.concentration && char.concentration !== spell.name &&
         !window.confirm('¿Terminar la concentración en ' + char.concentration + ' para lanzar ' + spell.name + '?')) return;
     if (!completeCast(spell)) return;
     toast(`Ritual lanzado: ${spell.name} (+10 min, sin gastar ranura)`, 'gold');
+    return true;
   };
 
   const castSpell = (spell, targetLevel = spell.level) => {
@@ -399,16 +410,12 @@ export default function GrimorioPage() {
       toast(spellBlockMessage(blockReason), 'danger');
       return;
     }
-    if (armorRuleEffects(char).nonProficient) {
-      toast('No puedes lanzar conjuros con una armadura que no dominas', 'danger');
-      return;
-    }
     if (spell.conc && char.concentration && char.concentration !== spell.name &&
         !window.confirm('¿Terminar la concentración en ' + char.concentration + ' para lanzar ' + spell.name + '?')) return;
     if (spell.level === 0) {
       if (!completeCast(spell)) return;
       toast(`Truco lanzado: ${spell.name}`, 'magic');
-      return;
+      return true;
     }
     const ordinarySlots = characterSpellSlots(char);
     const ownSlots = ordinarySlots[desired] || [];
@@ -416,7 +423,7 @@ export default function GrimorioPage() {
     if (ownIdx !== -1) {
       if (!spendSlot(desired, ownIdx) || !completeCast(spell)) return;
       toast(`Conjuro lanzado: ${spell.name} (ranura nivel ${desired})`, 'magic');
-      return;
+      return true;
     }
     if (char.pactLevel && desired <= char.pactLevel) {
       const pact = characterPactSlots(char);
@@ -424,15 +431,16 @@ export default function GrimorioPage() {
       if (pactIdx !== -1) {
         if (!spendSlot(PACT_SLOT_KEY, pactIdx) || !completeCast(spell)) return;
         toast(`Conjuro lanzado: ${spell.name} (ranura de Pacto)`, 'magic');
-        return;
+        return true;
       }
     }
     toast(`Sin ranuras de nivel ${desired} disponibles`, 'danger');
   };
 
   const restoreSlots = () => {
+    if (char.dead || char.deathSaves?.dead) return toast('Un descanso no resucita al personaje.', 'gold');
     if (!updateCharacter(char.id, (c) => applyRest(c, 'long'))) return;
-    toast('Ranuras restauradas tras descanso largo', 'heal');
+    toast('Descanso largo completado en toda la ficha. Se recuperan las ranuras y termina la concentración.', 'heal');
   };
 
   const openDetail = (spell) => {
@@ -463,7 +471,7 @@ export default function GrimorioPage() {
     if (usage === 'ritual') return s.ritual;
     if (usage === 'reaction') return /reacci|reaction/i.test(s.time);
     if (usage === 'bonus') return /adicional|bonus/i.test(s.time);
-    if (usage === 'available') return !armorRuleEffects(char).nonProficient && (!getSpellBlockReason(s) || (s.ritual && !getSpellBlockReason(s, s.level, true)));
+    if (usage === 'available') return !getSpellBlockReason(s) || (s.ritual && !getSpellBlockReason(s, s.level, true));
     return true;
   });
   const selected = spells.find(s => s.id === selectedId) || spells[0];
@@ -527,7 +535,7 @@ export default function GrimorioPage() {
                 Grimorio de {char.name}
               </h1>
               <p className="text-body-sm text-text-secondary truncate">
-                {char.classLine} · Aptitud Mágica: {CASTING_LABEL[char.casting || 'car']}
+                {char.classLine} · Aptitud Mágica: {CASTING_LABEL[magicAbility]}
               </p>
             </div>
           </button>
@@ -536,7 +544,7 @@ export default function GrimorioPage() {
             <BeginnerModeToggle />
             {beginnerMode && (
               <BeginnerTip compact title="Usar el grimorio">
-                Elige conjuros por el efecto que buscas. Abre «Ver y lanzar» para revisar alcance, concentración y el coste antes de confirmar.
+                La estrella prepara un conjuro y el corazón lo guarda en favoritos. En «Ver y lanzar», revisa el coste y marca la casilla para confirmar. «Ver opciones» explica qué falta. Los trucos se lanzan sin ranura.
               </BeginnerTip>
             )}
             <div className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm">
@@ -550,7 +558,7 @@ export default function GrimorioPage() {
             </div>
             {char.concentration ? (
               <button
-                onClick={() => updateCharacter(char.id, (c) => ({ ...c, concentration: null, concentrationId: null }))}
+                onClick={() => updateCharacter(char.id, endConcentration)}
                 title="Terminar concentración"
                 className="px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 flex items-center gap-sm hover:bg-surface-hover"
               >
@@ -582,7 +590,7 @@ export default function GrimorioPage() {
                 className="inline-flex items-center gap-xs px-md py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
               >
                 <Icon name="hotel" size={16} />
-                Descanso largo: restaurar todo
+                Descanso largo de la ficha
               </button>
             </div>
           )}
@@ -710,13 +718,15 @@ export default function GrimorioPage() {
                   : null;
                 const canCast = !castBlockReason;
                 const canCastRitual = spell.ritual && !ritualBlockReason;
+                const showOptions = beginnerMode || !canCast || (spell.level && !availableCastingLevels.includes(spell.level)) || spell.conc;
+                const actionLabel = !canCast ? 'Ver opciones' : showOptions ? 'Ver y lanzar' : 'Lanzar';
                 return (
                   <div
                     key={spell.id}
                     role="button"
                     tabIndex={0}
                     onClick={() => openDetail(spell)}
-                    onKeyDown={(e) => e.key === 'Enter' && openDetail(spell)}
+                    onKeyDown={(e) => e.target === e.currentTarget && e.key === 'Enter' && openDetail(spell)}
                     className={`spell-card py-sm px-sm cursor-pointer hover:bg-surface-2 rounded transition-colors ${
                       selected.id === spell.id ? 'bg-surface-2 border-l-2 border-accent-gold' : ''
                     }`}
@@ -741,11 +751,8 @@ export default function GrimorioPage() {
                       <span className="text-label-sm text-text-secondary">
                         {beginnerMode
                           ? `${levelLabel(spell.level)} · ${spell.school} · ${
-                              spell.level === 0
-                                ? 'No gasta espacio'
-                                : canCast || canCastRitual
-                                  ? canCast ? 'Usa un espacio' : 'Puede lanzarse como ritual'
-                                  : spellBlockMessage(castBlockReason)
+                              canCast ? spell.level === 0 ? 'Sin coste de ranura' : 'Usa una ranura'
+                                : canCastRitual ? 'Disponible como ritual' : spellStatus[castBlockReason]
                             }${spell.conc ? ' · Concentración' : ''}${spell.ritual ? ' · Ritual' : ''}`
                           : `${levelLabel(spell.level)} · ${spell.school} · ${spell.time}`}
                       </span>
@@ -776,19 +783,17 @@ export default function GrimorioPage() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (beginnerMode || !canCast || (spell.level && !availableCastingLevels.includes(spell.level)) || spell.conc) openDetail(spell);
+                          if (showOptions) openDetail(spell);
                           else castSpell(spell);
                         }}
                         aria-label={
                           !canCast
                             ? `Ver opciones de ${spell.name}: ${spellBlockMessage(castBlockReason)}`
-                            : `${beginnerMode ? 'Ver y lanzar' : 'Lanzar'} ${spell.name}`
+                            : `${actionLabel} ${spell.name}`
                         }
                         className="min-h-11 px-md py-xs rounded bg-surface-1 border border-accent-gold/40 text-accent-gold hover:bg-surface-hover text-label-sm font-semibold shrink-0"
                       >
-                        {beginnerMode || !canCast
-                          ? canCast ? 'Ver y lanzar' : 'Ver opciones'
-                          : 'Lanzar'}
+                        {actionLabel}
                       </button>
                     </div>
                   </div>
@@ -843,17 +848,17 @@ export default function GrimorioPage() {
             />
           </aside>}
 
-          {detailOpen && selected && selected.id === selectedId && (
+          {detailOpen && selected && selected.id === selectedId && createPortal(
             <div
               role="dialog"
               aria-modal="true"
               aria-labelledby="spell-detail-title"
               onClick={() => setDetailOpen(false)}
-              className="fixed inset-0 z-50 flex items-end overflow-y-auto p-sm bg-canvas/80 backdrop-blur-md sm:items-center sm:p-lg lg:hidden"
+              className="fixed inset-0 z-[60] flex items-end justify-center overflow-y-auto overscroll-contain p-sm pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-canvas/80 backdrop-blur-md sm:items-center sm:p-lg lg:hidden"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg w-full max-w-[28rem] max-h-[calc(100dvh-2rem)] overflow-y-auto flex flex-col gap-md"
+                className="bg-surface-1 border-ornate rounded-lg p-sm sm:p-lg w-full max-w-[28rem] max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain flex flex-col gap-md"
               >
                 <div className="flex items-start justify-between gap-sm border-b border-outline/40 pb-md">
                   <CardArt spell={selected} />
@@ -882,27 +887,25 @@ export default function GrimorioPage() {
                     selected.ritual ? getSpellBlockReason(selected, selected.level, true) : null
                   }
                   onCast={(lvl) => {
-                    castSpell(selected, lvl);
-                    setDetailOpen(false);
+                    if (castSpell(selected, lvl)) setDetailOpen(false);
                   }}
                   onRitual={() => {
-                    castRitual(selected);
-                    setDetailOpen(false);
+                    if (castRitual(selected)) setDetailOpen(false);
                   }}
                   beginnerMode={beginnerMode}
                   currentConcentration={char.concentration}
                 />
               </div>
-            </div>
+            </div>, document.body
           )}
 
-          {homebrewOpen && (
+          {homebrewOpen && createPortal(
             <div
               role="dialog"
               aria-modal="true"
               aria-labelledby="homebrew-spell-title"
               onClick={() => setHomebrewOpen(false)}
-              className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-sm bg-canvas/80 backdrop-blur-md sm:p-lg"
+              className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto overscroll-contain p-sm bg-canvas/80 backdrop-blur-md sm:p-lg"
             >
               <div
                 onClick={(e) => e.stopPropagation()}
@@ -1006,7 +1009,7 @@ export default function GrimorioPage() {
                   </div>
                 </form>
               </div>
-            </div>
+            </div>, document.body
           )}
         </div>
       </main>

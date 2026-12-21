@@ -87,7 +87,7 @@ export async function readPdfPages(doc, onProgress) {
     onProgress?.(index, doc.numPages);
   }
 
-  return { text: pages.join('\n\n'), pages: doc.numPages };
+  return { text: pages.join('\n\n'), pages: doc.numPages, pageTexts: pages };
 }
 
 /**
@@ -223,7 +223,7 @@ const firstUsableParagraph = (sections) => sections
  * Convierte un PDF de aventura y otro de estadísticas en una guía breve para el DM.
  * No inventa contenido: resume y ordena los fragmentos extraídos de ambos documentos.
  */
-export function buildAdventureDmGuide(adventureText, statsText, previous = null) {
+export function buildAdventureDmGuide(adventureText, statsText, previous = null, pageTexts = []) {
   const adventure = formatCampaignSections(adventureText);
   const stats = formatCampaignSections(statsText);
   const sceneSections = [];
@@ -246,7 +246,10 @@ export function buildAdventureDmGuide(adventureText, statsText, previous = null)
   return {
     title: adventure.title,
     opening: firstUsableParagraph(adventure.sections),
-    version: 3,
+    version: 4,
+    mapLines: pageTexts.flatMap((page, i) => page.split('\n')
+      .filter(line => /\b(?:mapas?|planos?|maps?)\b/i.test(line))
+      .map(line => ({ page: i + 1, line: cleanLine(line) }))),
     encounterNotes: creatures?.intro || '',
     scenes: sceneSections.map((section, index) => {
       const match = oldScenes.findIndex(s => s.title === section.heading);
@@ -264,6 +267,7 @@ export function buildAdventureDmGuide(adventureText, statsText, previous = null)
       notes.push(...section.privateNotes);
       return {
         id: old?.id || 'scene-' + index + '-' + section.id,
+        sectionId: section.id,
         title: section.heading, narration: passages[0] || '', passages,
         notes: notes.flatMap(readingChunks), type: section.type,
       };

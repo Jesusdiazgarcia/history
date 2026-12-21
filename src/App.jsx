@@ -7,9 +7,11 @@ import Icon from './components/Icon';
 import AdventureNav from './components/AdventureNav';
 import { useRouteMemory } from './utils/navigation';
 import PageSkeleton from './components/PageSkeleton';
+import ContextualLearning from './components/ContextualLearning';
 import { searchCampaign } from './utils/campaignSearch';
 
 const RosterPage = lazy(() => import('./pages/RosterPage'));
+const SyncConflictReview = lazy(() => import('./components/SyncConflictReview'));
 const SheetPage = lazy(() => import('./pages/SheetPage'));
 const BuilderPage = lazy(() => import('./pages/BuilderPage'));
 const GrimorioPage = lazy(() => import('./pages/GrimorioPage'));
@@ -412,6 +414,7 @@ function ToastViewport() {
 
 function OfflineBanner() {
   const location = useLocation();
+  const [reviewVersion, setReviewVersion] = useState(null);
   const {
     activeCampaign,
     isCloudSync,
@@ -419,18 +422,21 @@ function OfflineBanner() {
     syncStatus,
     syncNotice,
     retrySync,
-    keepLocalConflictVersion,
-    useRemoteConflictVersion: loadRemoteVersion,
+    characters,
+    syncReview,
+    resolveSyncConflict,
   } = useGame();
   const fixedBarBottom = getFixedBarBottom(location);
   const hasRemoteSync = isCloudSync && activeCampaign?.isRemote;
   const hasSyncError = hasRemoteSync && syncStatus === 'error';
-  const hasMergeConflict = hasSyncError && syncNotice?.startsWith('Se detectaron cambios simultáneos');
+  const hasMergeConflict = hasRemoteSync && syncReview;
   if (isOnline && !hasSyncError && !syncNotice) return null;
   const message = !isOnline
     ? hasRemoteSync
       ? 'Sin conexión. Los cambios se guardan en este dispositivo y quedan pendientes para sincronizar al reconectarte.'
       : 'Sin conexión. Los cambios se guardan en este dispositivo.'
+    : hasMergeConflict
+      ? `Hay cambios simultáneos en ${syncReview.scope === 'private' ? 'las notas privadas' : 'la campaña'}. Tu copia está guardada aquí.`
     : hasSyncError
       ? syncNotice || 'No se pudo sincronizar. Tus cambios siguen guardados en este dispositivo.'
       : syncNotice;
@@ -452,26 +458,21 @@ function OfflineBanner() {
         <span className="sync-notice__message min-w-0 break-words">{message}</span>
       </div>
       {hasMergeConflict && isOnline ? (
-        <div className="flex shrink-0 flex-wrap gap-xs">
+        <>
           <button
             type="button"
-            onClick={() => {
-              if (window.confirm('¿Descartar los cambios locales pendientes y cargar la copia remota de esta campaña?')) loadRemoteVersion();
-            }}
-            className="min-h-11 rounded bg-surface-2 px-sm text-label-sm font-semibold text-text-primary hover:bg-surface-hover"
+            onClick={() => setReviewVersion(syncReview.version)}
+            className="min-h-11 shrink-0 rounded bg-accent-gold px-sm text-label-sm font-semibold text-on-accent-gold hover:brightness-110"
           >
-            Cargar remota
+            Revisar cambios ({syncReview.differences.length})
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (window.confirm('¿Enviar la copia local? Puede reemplazar cambios recientes de otros jugadores en la campaña.')) keepLocalConflictVersion();
-            }}
-            className="min-h-11 rounded bg-accent-gold px-sm text-label-sm font-semibold text-on-accent-gold hover:brightness-110"
-          >
-            Enviar mi copia
-          </button>
-        </div>
+          {reviewVersion === syncReview.version && (
+            <Suspense fallback={<span>Abriendo…</span>}>
+              <SyncConflictReview key={syncReview.version} review={syncReview} characters={characters}
+                onDismiss={() => setReviewVersion(null)} onApply={resolveSyncConflict} />
+            </Suspense>
+          )}
+        </>
       ) : hasSyncError && isOnline && (
         <button
           type="button"
@@ -511,6 +512,7 @@ export default function App() {
   return (
     <GameProvider>
       {!isProjector && <Atmosphere />}
+      {!isProjector && <ContextualLearning />}
       <div className={`min-h-screen bg-canvas text-text-primary antialiased ${isProjector ? '' : 'travel-shell'}`} data-screen={location.pathname.split('/')[1] || 'inicio'}>
         <ToastViewport />
         <OfflineBanner />

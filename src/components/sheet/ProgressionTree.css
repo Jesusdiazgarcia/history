@@ -1,0 +1,113 @@
+.progression-tree {
+  border-top: 1px solid color-mix(in srgb, var(--outline) 30%, transparent);
+  padding-top: .55rem;
+}
+
+.progression-tree__summary {
+  display: flex;
+  min-height: 2.75rem;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.progression-tree__summary::-webkit-details-marker { display: none; }
+.progression-tree__summary::after {
+  content: 'expand_more';
+  font-family: 'Material Symbols Outlined';
+  color: var(--text-secondary);
+  transition: transform .18s ease;
+}
+.progression-tree[open] > .progression-tree__summary::after { transform: rotate(180deg); }
+
+.progression-tree__next {
+  margin-top: .35rem;
+  padding: .55rem;
+  border: 1px solid color-mix(in srgb, var(--semantic-magic) 32%, transparent);
+  border-radius: .55rem;
+  background: color-mix(in srgb, var(--semantic-magic) 8%, var(--bg-surface-2));
+}
+
+.progression-tree__next-item {
+  display: flex;
+  width: 100%;
+  min-height: 2.4rem;
+  align-items: center;
+  gap: .4rem;
+  padding: .25rem .35rem;
+  border-radius: .4rem;
+  text-align: left;
+  background: var(--bg-surface-1);
+}
+
+.progression-tree__detail {
+  margin-top: .55rem;
+  padding: .6rem;
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 45%, transparent);
+  border-radius: .55rem;
+  background: var(--bg-surface-2);
+}
+
+.progression-tree__branch { margin-top: .75rem; }
+.progression-tree__branch-title {
+  margin-bottom: .35rem;
+  color: var(--text-primary);
+  font-size: .85rem;
+  font-weight: 700;
+}
+
+.progression-tree__nodes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.4rem, 1fr));
+  gap: .3rem;
+}
+
+.progression-node {
+  display: flex;
+  min-height: 2.6rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .1rem;
+  padding: .3rem .4rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: .45rem;
+  background: var(--bg-surface-2);
+  text-align: left;
+  position: relative;
+}
+
+.progression-node > .material-symbols-outlined {
+  position: absolute;
+  top: .3rem;
+  right: .3rem;
+}
+
+.progression-node__level {
+  color: var(--text-muted);
+  font-size: .62rem;
+  line-height: 1.1;
+  text-transform: uppercase;
+  letter-spacing: .03em;
+}
+
+.progression-node__title {
+  padding-right: 1rem;
+  color: var(--text-primary);
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.progression-node--unlocked {
+  border-color: color-mix(in srgb, var(--accent-gold) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-gold) 8%, var(--bg-surface-2));
+}
+.progression-node--unlocked .progression-node__level { color: var(--accent-gold); }
+.progression-node--unlocked > .material-symbols-outlined { color: var(--semantic-hp); }
+
+.progression-node--locked { opacity: .72; border-style: dashed; }
+.progression-node--locked .progression-node__title { color: var(--text-secondary); font-weight: 500; }
+.progression-node--locked > .material-symbols-outlined { color: var(--text-muted); }
+
+.progression-node--selected { box-shadow: 0 0 0 1px var(--accent-gold); }

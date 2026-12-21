@@ -21,6 +21,14 @@ import { classAdvances } from '../data/classAdvances';
 import { advancementLine, levelHitPoints } from '../utils/progression';
 import { rewardProgress } from '../utils/encounterRewards';
 import InventoryPanel from '../components/sheet/InventoryPanel';
+import ProgressionTree from '../components/sheet/ProgressionTree';
+import DeedsHistory from '../components/DeedsHistory';
+import PersonalJournalPanel from '../components/PersonalJournalPanel';
+import PortraitStateOverlay from '../components/PortraitStateOverlay';
+import { appendDeed } from '../utils/deeds';
+import { equipmentChange } from '../utils/inventoryVisual';
+import { announceMechanic, checkMechanic } from '../utils/contextualLearning';
+import { resolvePortraitStates } from '../utils/portraitStates';
 import { useGame } from '../context/GameContext';
 import {
   ATTRS,
@@ -65,10 +73,18 @@ import {
   mergeSlotUsage,
   characterPactSlots,
   characterSpellSlots,
+  castingAbility,
+  castingModifier,
   hitDiceCounts,
   hitDiceSpentByType,
   effectiveRollMode,
   applyCharacterDamage,
+  activeCharacterConditions,
+  healCharacter,
+  undoHpChange,
+  endConcentration,
+  setCurrentHp,
+  needsDeathSave,
   resolveDeathSave,
   armorRuleEffects,
   parseAndRollFormula,
@@ -80,6 +96,8 @@ import {
   computeArmorAc,
   damagePool,
   applyRest,
+  coinTotalPc,
+  consolidateToGold,
   spendCoins,
   jumpDistances,
 } from '../utils/character';
@@ -143,6 +161,7 @@ export default function SheetPage() {
     broadcastRoll,
     beginnerMode,
     requestDiceRoll,
+    updateCampaignState,
   } = useGame();
   const char = characters.find((c) => c.id === id);
   const recentCharacterId = char?.id;
@@ -200,6 +219,7 @@ export default function SheetPage() {
   const [editingIndex, setEditingIndex] = useState(null);
   const [itemForm, setItemForm] = useState({ name: '', weight: 1, quantity: 1 });
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [equipPrompt, setEquipPrompt] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesQuery, setRulesQuery] = useState('');
   const [formulaInput, setFormulaInput] = useState('2d6+4');
@@ -347,6 +367,11 @@ export default function SheetPage() {
   const badge = hpBadge(char);
   const capacity = carryingCapacity(char);
   const weight = inventoryWeight(char);
+  const portraitStates = resolvePortraitStates(char);
+
+  const recordDeed = (heroId, deed) => updateCampaignState((current) => ({
+    deedsByCharacter: appendDeed(current.deedsByCharacter, heroId, deed),
+  }));
 
   const addLog = (entry) => {
     setLog((list) => [{ id: crypto.randomUUID(), ...entry }, ...list].slice(0, 40));
@@ -378,6 +403,7 @@ export default function SheetPage() {
     if (damage.dice.length && !roll) return;
     const res = parseAndRollFormula(formula, critical, roll?.rolls || null);
     if (!res) return;
+    announceMechanic('damage-roll');
     const tag = critical ? ' (CRÍTICO)' : '';
     const diceDetail = damage.notation;
     setExplainedRoll({
@@ -388,7 +414,7 @@ export default function SheetPage() {
     });
     if (!roll?.manual) {
       addLog({
-        kind: critical ? 'crit' : 'normal',
+        kind: 'damage',
         label: `Daño${tag}: ${name}`,
         total: res.total,
         detail: `${diceDetail} · ${res.detail}`,
@@ -427,6 +453,7 @@ export default function SheetPage() {
     }
     const isAttackCritical = checkKind === 'attack' && d20 === 20;
     const isAttackFumble = checkKind === 'attack' && d20 === 1;
+    announceMechanic(checkMechanic(checkKind));
     const modeTag = `${effectiveMode === 'adv' ? ' [Ventaja]' : effectiveMode === 'dis' ? ' [Desventaja]' : ''}${autoFail ? ' [Fallo automático]' : ''}`;
     const rollDetail = effectiveMode === 'normal' ? `${d20}` : `${r1}/${r2}→${d20}`;
     setExplainedRoll({
@@ -499,6 +526,7 @@ export default function SheetPage() {
     const success = !autoFail && total >= dc;
     const label = guidedRoll.kind === 'skill' ? skill.name : `Salvación ${guidedRoll.ability.toUpperCase()}`;
     const dice = second === null ? `${natural}` : `${first}/${second} → ${natural}`;
+    announceMechanic(checkMechanic(checkKind));
     setGuidedRollResult({ label, dice, bonus, total, dc, success, autoFail, mode });
     setExplainedRoll({
       label,
@@ -542,43 +570,44 @@ export default function SheetPage() {
   };
 
   const modifyHp = (mode, mult = 1) => {
-    const raw = Math.max(0, Number(delta) || 0);
-    const amount = Math.max(0, Math.floor(raw * mult));
-    if (!amount) return;
-    if (char.dead && mode !== 'damage') {
-      toast('Un personaje muerto no recupera PG sin un efecto de resurrección', 'danger');
+    const raw = Number(delta);
+    if (!Number.isInteger(raw) || raw < 1 || raw > 999) {
+      toast('Escribe una cantidad entera entre 1 y 999 PG.', 'danger');
       return;
     }
-    const previousHp = displayedCurrentHp;
-    const previousConcentration = char.concentration;
+    const amount = Math.floor(raw * mult);
+    if (!amount) return toast('La resistencia reduce el daño a 0 PG.', 'gold');
+    if (char.dead || char.deathSaves?.dead) {
+      toast('El personaje ha muerto. Consulta con el DM antes de modificar sus PG.', 'danger');
+      return;
+    }
     const damageResult = mode === 'damage' ? applyCharacterDamage(char, amount) : null;
-    const undoHpChange = {
+    const after = damageResult?.character ?? healCharacter(char, amount);
+    if (after === char) return toast('Ya tienes todos los PG.', 'gold');
+    if (!update(c => c === char ? after : mode === 'damage'
+      ? applyCharacterDamage(c, amount).character : healCharacter(c, amount))) return;
+    const undo = {
       label: 'Deshacer',
-      onClick: () =>
-        update((c) => ({
-          ...c,
-          hp: { ...c.hp, current: previousHp, ...(mode === 'damage' ? { temp: char.hp.temp || 0 } : {}) },
-          ...(mode === 'damage'
-            ? {
-                concentration: previousConcentration,
-                concentrationId: char.concentrationId,
-                deathSaves: char.deathSaves,
-                dead: char.dead || false,
-              }
-            : {}),
-        })),
+      onClick: () => update(c => undoHpChange(c, char, after)),
     };
     if (mode === 'damage') {
       const concSpell = char.concentration;
-      update(() => damageResult.character);
+      const lost = displayedCurrentHp - damageResult.current;
+      const summary = [
+        lost ? `−${lost} PG` : '',
+        damageResult.absorbed ? `−${damageResult.absorbed} PG temporales` : '',
+        damageResult.dead ? 'El personaje ha muerto' : displayedCurrentHp === 0
+          ? `Fallos contra muerte ${after.deathSaves.fail}/3` : '',
+      ].filter(Boolean).join(' · ');
       triggerFlash('damage');
+      if (concSpell) announceMechanic('concentration');
       if (concSpell && damageResult.current === 0) {
-        toast(`-${amount} PG · Concentración perdida en ${concSpell} (0 PG)`, 'danger', undoHpChange);
+        toast(`${summary} · Pierdes la concentración en ${concSpell}`, 'danger', undo);
       } else if (concSpell) {
         const dc = Math.max(10, Math.floor(amount / 2));
         const conSaveBonus = saveTotal(char, 'con');
-        toast(`-${amount} PG · Concentración CD ${dc}`, 'danger', [
-          undoHpChange,
+        toast(`${summary} · Concentración CD ${dc}`, 'danger', [
+          undo,
           {
             label: `Tirar CON (CD ${dc})`,
             onClick: async () => {
@@ -609,7 +638,7 @@ export default function SheetPage() {
               }
               if (!ok) {
                 update(c => c.concentration === concSpell && c.concentrationId === char.concentrationId
-                  ? { ...c, concentration: '', concentrationId: null } : c);
+                  ? endConcentration(c) : c);
                 toast(`Fallo (${total} vs CD ${dc}): Concentración perdida`, 'danger');
               } else {
                 toast(
@@ -621,20 +650,13 @@ export default function SheetPage() {
           },
         ]);
       } else {
-        toast(`-${amount} PG de daño recibido`, 'danger', undoHpChange);
+        toast(summary, 'danger', undo);
       }
     } else {
-      const maxCap = effectiveMaxHp(char);
-      const accepted = update((c) => ({
-        ...c,
-        hp: { ...c.hp, current: Math.min(maxCap, c.hp.current + amount) },
-        deathSaves: c.hp.current === 0 ? { ok: 0, fail: 0, stable: false, dead: false } : c.deathSaves,
-        dead: c.hp.current === 0 ? false : c.dead,
-      }));
-      if (!accepted) return;
-      if (char.hp.current < maxCap) playSound('heal');
+      playSound('heal');
       triggerFlash('heal');
-      toast(`+${amount} PG curados`, 'heal', undoHpChange);
+      const healed = after.hp.current - displayedCurrentHp;
+      toast(`+${healed} PG curados`, 'heal', undo);
     }
   };
 
@@ -647,14 +669,18 @@ export default function SheetPage() {
       toast('No se tira: el personaje ya está estable o muerto', 'gold');
       return;
     }
-    update(() => result.character);
+    if (!update(c => resolveDeathSave(c, natural).character)) return;
+    announceMechanic('death-save');
     if (!roll.manual) {
       addLog({
         kind: result.result === 'dead' ? 'fumble' : result.result === 'revived' ? 'crit' : 'normal',
         label: 'Salvación contra muerte',
         total: natural,
-        detail: `d20: ${natural} · ${result.result}`,
+        detail: `d20: ${natural} · Éxitos ${result.character.deathSaves.ok}/3 · Fallos ${result.character.deathSaves.fail}/3 · ${result.character.hp.current} PG`,
       });
+    }
+    if (result.result === 'revived') {
+      recordDeed(char.id, { type: 'great', label: 'Volvió en sí con un 20 natural' });
     }
     const messages = {
       revived: '20 natural: recuperas 1 PG y vuelves en ti',
@@ -669,14 +695,16 @@ export default function SheetPage() {
   };
 
   const performRest = (type) => {
+    if (char.dead || char.deathSaves?.dead) return toast('Un descanso no resucita al personaje.', 'gold');
     if (!update((c) => applyRest(c, type))) return;
     if (type === 'long' && applyRest(char, type).hp.current > char.hp.current) playSound('heal');
+    announceMechanic(type === 'short' ? 'short-rest' : 'long-rest');
     announceRest(type);
     if (type === 'short') {
-      toast('Descanso corto completado: recursos y ranuras de pacto recuperados', 'gold');
+      toast('Descanso corto completado. Para recuperar PG, pulsa «Gastar dado» en Combate.', 'gold');
     } else {
       triggerFlash('heal');
-      toast('Descanso largo completado: PG, Conjuros y Rasgos al máximo', 'heal');
+      toast('Descanso largo completado. Se restauran los recursos y termina la concentración.', 'heal');
     }
   };
 
@@ -689,21 +717,24 @@ export default function SheetPage() {
   const toggleInspiration = () =>
     update((c) => ({ ...c, inspiration: !c.inspiration }));
 
-  const toggleCondition = (condition) =>
-    update((c) => {
-      const current = Array.isArray(c.conditions) ? c.conditions : [];
+  const toggleCondition = (condition) => {
+    const accepted = update((c) => {
+      const current = activeCharacterConditions(c);
       const removing = current.includes(condition);
       const next = removing
         ? current.filter((item) => item !== condition)
         : [...current, condition];
       const losesConcentration = !removing &&
         ['Incapacitado', 'Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente'].includes(condition);
-      return {
-        ...c,
-        conditions: losesConcentration ? next.filter((item) => item !== 'Concentración') : next,
-        ...(losesConcentration ? { concentration: '', concentrationId: null } : {}),
-      };
+      const changed = { ...c, conditions: next };
+      return losesConcentration || (removing && condition === 'Concentración')
+        ? endConcentration(changed) : changed;
     });
+    if (accepted && !activeCharacterConditions(char).includes(condition)) {
+      announceMechanic(condition === 'Concentración' ? 'concentration' : 'conditions');
+    }
+    return accepted;
+  };
 
   const toggleSlot = (level, idx) =>
     update((c) => {
@@ -800,17 +831,23 @@ export default function SheetPage() {
     }
   };
 
-  const toggleEquip = (index) => {
-    const nextInv = (char.inventory || []).map((item, i) =>
-      i === index ? { ...item, equipped: !item.equipped } : item,
-    );
-    const autoAc = computeArmorAc({ ...char, inventory: nextInv });
-    update((c) => ({
+  const toggleEquip = (index, confirmed = false) => {
+    const change = equipmentChange(char.inventory || [], index);
+    if (!change) return;
+    const { next: nextInv, replaced } = change;
+    if (replaced.length && !confirmed) {
+      setEquipPrompt({ id: char.id, index, inventory: char.inventory, replaced });
+      return;
+    }
+    const oldAc = computeArmorAc(char);
+    const autoAc = computeArmorAc({ ...char, inventory: nextInv })
+      ?? (oldAc !== null && oldAc === char.ac ? 10 + mod(char.stats?.des ?? 10) : null);
+    const changed = update((c) => ({
       ...c,
       inventory: nextInv,
       ac: autoAc !== null ? autoAc : c.ac,
     }));
-    if (autoAc !== null && autoAc !== char.ac) {
+    if (changed && autoAc !== null && autoAc !== char.ac) {
       toast(`CA actualizada a ${autoAc} según equipo`, 'gold');
     }
   };
@@ -1083,6 +1120,8 @@ export default function SheetPage() {
       };
     });
     if (!accepted) return;
+    announceMechanic('level-up');
+    recordDeed(char.id, { type: 'great', label: `Alcanzó el nivel ${char.level + 1}` });
     setLevelUpOpen(false);
     setPromotion({
       before: char, className: selectedClassName, classLevel: nextClassLevel,
@@ -1120,36 +1159,43 @@ export default function SheetPage() {
   const setHpField = (field, value) =>
     update((c) => ({ ...c, hp: { ...c.hp, [field]: value } }));
 
-  const setCoin = (key, value) =>
+  const balancePc = coinTotalPc(char.coins);
+  const setCoin = (key, value) => {
+    const coins = { ...char.coins, [key]: value };
+    if (coinTotalPc(coins) === null) {
+      toast('Introduce una cantidad entera de monedas válida.', 'danger');
+      return;
+    }
     update((c) => ({ ...c, coins: { ...c.coins, [key]: value } }));
+  };
 
   const consolidateCoins = () => {
-    const accepted = update((c) => {
-      const coins = { pc: 0, pp: 0, pe: 0, po: 0, ppt: 0, ...(c.coins || {}) };
-      const extraPp = Math.floor(coins.pc / 10);
-      coins.pc %= 10;
-      coins.pp += extraPp;
-      const extraPoFromPp = Math.floor(coins.pp / 10);
-      coins.pp %= 10;
-      const extraPoFromPe = Math.floor(coins.pe / 2);
-      coins.pe %= 2;
-      coins.po += extraPoFromPp + extraPoFromPe;
-      return { ...c, coins };
-    });
-    if (!accepted) return;
-    if (char.coins?.pc >= 10 || char.coins?.pp >= 10 || char.coins?.pe >= 2) playSound('coins');
-    toast('Monedas consolidadas a piezas de oro', 'gold');
+    if (balancePc === null) return;
+    if (!update((c) => ({ ...c, coins: consolidateToGold(c.coins) ?? c.coins }))) return;
+    playSound('coins');
+    toast('Bolsa convertida a oro, con el resto en plata y cobre.', 'gold');
   };
 
   const handleSpendCoins = (e) => {
     e.preventDefault();
+    if (!Number.isSafeInteger(Number(spendForm.amount)) || Number(spendForm.amount) <= 0) {
+      toast('Introduce una cantidad entera mayor que cero.', 'danger');
+      return;
+    }
+    if (balancePc === null) {
+      toast('Revisa las cantidades de la bolsa antes de gastar.', 'danger');
+      return;
+    }
     const nextCoins = spendCoins(char.coins, spendForm.amount, spendForm.unit);
     if (!nextCoins) {
       toast('No tienes suficientes monedas para ese gasto', 'danger');
       return;
     }
-    if (!update((c) => ({ ...c, coins: nextCoins }))) return;
-    if (spendForm.amount > 0) playSound('coins');
+    if (!update((c) => {
+      const coins = c.coins === char.coins ? nextCoins : spendCoins(c.coins, spendForm.amount, spendForm.unit);
+      return coins ? { ...c, coins } : c;
+    })) return;
+    playSound('coins');
     toast(`Gastado: ${spendForm.amount} ${spendForm.unit.toUpperCase()}`, 'gold');
   };
 
@@ -1183,7 +1229,8 @@ export default function SheetPage() {
       toast(`No quedan cargas de ${result.name || 'este objeto'}.`, 'danger');
       return;
     }
-    update((c) => ({ ...c, inventory: result.nextInventory }));
+    if (!update((c) => ({ ...c, inventory: result.nextInventory }))) return;
+    announceMechanic('item-use');
     toast(`Usaste ${result.name}${result.remaining ? ` · quedan ${result.remaining}` : ''}`, 'gold', {
       label: 'Deshacer',
       onClick: () => update((c) => ({
@@ -1211,8 +1258,8 @@ export default function SheetPage() {
   const quickSkillKeys = quickSkillsState.key === quickSkillsKey
     ? quickSkillsState.value
     : QUICK_SKILL_KEYS;
-  const characterConditions = Array.isArray(char.conditions) ? char.conditions : [];
-  const activeConditions = characterConditions.filter((condition) => condition !== 'Concentración');
+  const characterConditions = activeCharacterConditions(char);
+  const activeConditions = characterConditions.filter(condition => condition !== 'Concentración' || !char.concentration);
   const quickStatusCount = activeConditions.length
     + Number(Boolean(char.concentration))
     + Number(Number(char.exhaustion) > 0)
@@ -1243,7 +1290,8 @@ export default function SheetPage() {
     ...Object.keys(spellSlots),
     ...(char.pactLevel && pactSlots.length ? ['pact'] : []),
   ];
-  const castingMod = mod(char.stats[char.casting || 'car']);
+  const magicAbility = castingAbility(char);
+  const castingMod = castingModifier(char);
   const pactLevel = char.pactLevel;
   const pactSlotKey = 'pact';
 
@@ -1298,7 +1346,7 @@ export default function SheetPage() {
         <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
           <button onClick={goBack} title="Volver" className="group flex items-center gap-sm min-w-0 text-left">
             <Icon name="arrow_back" className="text-accent-gold" />
-            <div className="relative w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold">
+            <div className={`portrait-state-host ${portraitStates.map((state) => `has-state-${state.id}`).join(' ')} relative w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold`}>
               <Icon name={char.icon || 'shield_person'} size={24} className="absolute" />
               {char.portrait && (
                 <img
@@ -1311,6 +1359,7 @@ export default function SheetPage() {
                   }}
                 />
               )}
+              <PortraitStateOverlay states={portraitStates} />
               <ClassFrame hero={char} />
             </div>
             <div className="min-w-0">
@@ -2118,8 +2167,12 @@ export default function SheetPage() {
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-md">
-                  <div className="flex items-center gap-md">
+                  <div className="flex flex-wrap items-center gap-xs">
                     <h2 className="epic-heading text-headline-lg text-accent-gold">Puntos de Golpe</h2>
+                    {beginnerMode && <BeginnerTip compact title="Daño, curación y descanso">
+                      Escribe la cantidad y pulsa «Daño» o «Curar». Los PG temporales absorben el daño primero.
+                      Usa ½ si tienes resistencia o ×2 si eres vulnerable. En un descanso corto, pulsa «Gastar dado» para recuperar PG.
+                    </BeginnerTip>}
                     <span
                       className={`px-sm py-xs rounded-full text-label-sm font-semibold tabular-data ${badge.cls}`}
                     >
@@ -2130,16 +2183,22 @@ export default function SheetPage() {
                     <div className="flex items-baseline gap-xs">
                       <input
                         type="number"
-                        aria-label="HP Actual"
-                        value={displayedCurrentHp}
+                        aria-label="PG actuales"
+                        key={`${char.id}-${displayedCurrentHp}`}
+                        defaultValue={displayedCurrentHp}
+                        disabled={Boolean(char.dead || char.deathSaves?.dead)}
                         min="0"
                         max={effectiveMax}
-                        onChange={(e) =>
-                          setHpField(
-                            'current',
-                            Math.max(0, Math.min(effectiveMax, parseInt(e.target.value, 10) || 0)),
-                          )
-                        }
+                        onKeyDown={e => {
+                          if (e.key === 'Escape') e.currentTarget.value = String(displayedCurrentHp);
+                          if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+                        }}
+                        onBlur={e => {
+                          const value = e.currentTarget.valueAsNumber;
+                          e.currentTarget.value = String(displayedCurrentHp);
+                          if (!Number.isSafeInteger(value) || value < 0 || value === displayedCurrentHp) return;
+                          update(c => setCurrentHp(c, value));
+                        }}
                         className="inline-editable w-16 text-right font-stat text-stat-xl text-text-primary tabular-data p-xs"
                       />
                       <span className="text-stat-lg text-text-secondary tabular-data">/</span>
@@ -2151,7 +2210,7 @@ export default function SheetPage() {
                       <span className="text-label-sm text-text-secondary uppercase">Temp</span>
                       <input
                         type="number"
-                        aria-label="HP Temporal"
+                        aria-label="PG temporales"
                         value={char.hp.temp || 0}
                         min="0"
                         onChange={(e) =>
@@ -2176,12 +2235,12 @@ export default function SheetPage() {
                 {char.hp.current === 0 && (
                   <p id="salvacion" className="text-label-sm text-semantic-danger bg-semantic-danger/10 border border-semantic-danger/40 rounded px-sm py-xs">
                     <strong>0 PG:</strong>{' '}
-                    {char.dead
+                    {char.dead || char.deathSaves?.dead
                       ? 'Personaje muerto.'
                       : char.deathSaves?.stable
-                        ? 'Estable e inconsciente; no tires más salvaciones.'
-                        : `Éxitos ${char.deathSaves?.ok || 0}/3 · Fallos ${char.deathSaves?.fail || 0}/3.`}
-                    {!char.dead && !char.deathSaves?.stable && (
+                        ? 'Estable e inconsciente. Ya puedes dejar de tirar salvaciones.'
+                        : `Al inicio de tu turno, tira una vez. Éxitos ${char.deathSaves?.ok || 0}/3 · Fallos ${char.deathSaves?.fail || 0}/3.`}
+                    {needsDeathSave(char) && (
                       <button
                         type="button"
                         onClick={rollDeathSave}
@@ -2284,6 +2343,10 @@ export default function SheetPage() {
                     Ataques y Trucos
                   </h2>
                   <div className="flex items-center gap-sm">
+                    {beginnerMode && <BeginnerTip compact title="Cómo atacar">
+                      Pulsa «Impacto» para tirar el d20. Compara el total con la armadura del objetivo junto al DM.
+                      La ficha también ofrece tirar el daño. Solo se aplica si aciertas. Usa «Daño» si ya resolviste el impacto.
+                    </BeginnerTip>}
                     <button
                       onClick={() => openAttackModal()}
                       className="inline-flex items-center gap-xs px-md py-xs rounded bg-surface-2 text-accent-gold border border-accent-gold/40 hover:bg-surface-hover text-label-lg transition-colors"
@@ -2377,7 +2440,7 @@ export default function SheetPage() {
                     CD Salvación: <strong className="text-text-primary">{8 + prof + castingMod}</strong>
                   </span>
                   <button
-                    onClick={() => rollCheck('Ataque de Conjuro', prof + castingMod, 'attack', null, char.casting || 'car')}
+                    onClick={() => rollCheck('Ataque de Conjuro', prof + castingMod, 'attack', null, magicAbility)}
                     className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border border-semantic-magic/50 text-text-primary font-semibold tabular-data"
                   >
                     <span>Ataque {signed(prof + castingMod)}</span>
@@ -2505,6 +2568,7 @@ export default function SheetPage() {
                   {isMaxLevel ? 'Nivel máximo' : 'Subir nivel'}
                 </button>
               </div>
+              <ProgressionTree key={char.id} hero={char} />
               <div className="pt-xs border-t border-outline/30 flex items-center justify-between gap-sm text-body-sm">
                 <span className="text-text-secondary">Agotamiento ({char.exhaustion || 0}/6)</span>
                 <div className="flex items-center gap-1">
@@ -2521,10 +2585,8 @@ export default function SheetPage() {
                             const nextMax = effectiveMaxHp(nextCharacter);
                             if (nextExhaustion >= 6) {
                               return {
-                                ...nextCharacter,
+                                ...endConcentration(nextCharacter),
                                 hp: { ...c.hp, current: 0 },
-                                concentration: null,
-                                concentrationId: null,
                                 dead: true,
                                 deathSaves: { ok: 0, fail: 3, stable: false, dead: true },
                               };
@@ -2604,14 +2666,29 @@ export default function SheetPage() {
             </section>
 
             <section className="bg-surface-1 border-subtle rounded-lg p-md">
-              <div className="flex items-center justify-between mb-sm">
-                <h2 className="epic-heading text-title-md text-accent-gold">Bolsa de Monedas</h2>
+              <div className="flex flex-wrap items-center justify-between gap-xs mb-sm">
+                <div>
+                  <div className="flex items-center gap-xs">
+                    <h2 className="epic-heading text-title-md text-accent-gold">Bolsa de Monedas</h2>
+                    {beginnerMode && <BeginnerTip compact title="Cómo pagar">
+                      Para pagar, escribe el precio abajo, elige la moneda y pulsa «Gastar». Recibes cambio si hace falta.
+                      Las casillas de arriba editan el saldo. «Consolidar en PO» convierte toda la bolsa a oro y deja el resto en plata y cobre.
+                      <p className="mt-xs">1 platino (PPT) = 10 oro (PO). 1 PO = 2 electro (PE) = 10 plata (PP) = 100 cobre (PC).</p>
+                    </BeginnerTip>}
+                  </div>
+                  <p className="text-label-sm text-text-secondary tabular-data">
+                    {balancePc === null ? 'Revisa las cantidades' :
+                      `Valor total · ${(balancePc / 100).toLocaleString('es-ES', { maximumFractionDigits: 2 })} PO`}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={consolidateCoins}
+                  disabled={balancePc === null}
+                  title="Convertir todas las monedas, incluido el platino, a oro. El resto queda en plata y cobre."
                   className="text-label-sm text-text-secondary hover:text-accent-gold transition-colors"
                 >
-                  Consolidar
+                  Consolidar en PO
                 </button>
               </div>
               <div className="grid grid-cols-5 gap-xs">
@@ -2632,10 +2709,12 @@ export default function SheetPage() {
                     </span>
                     <input
                       type="number"
+                      min="0"
+                      step="1"
                       aria-label={`Monedas ${coin.label}`}
                       value={char.coins?.[coin.key] ?? 0}
                       onChange={(e) =>
-                        setCoin(coin.key, Math.max(0, parseInt(e.target.value, 10) || 0))
+                        setCoin(coin.key, Number(e.target.value))
                       }
                       className={`inline-editable w-full text-center text-body-sm tabular-data p-0 ${
                         coin.ornate ? 'text-accent-gold font-bold' : 'text-text-primary'
@@ -2648,6 +2727,8 @@ export default function SheetPage() {
                 <input
                   type="number"
                   min="1"
+                  step="1"
+                  required
                   value={spendForm.amount}
                   onChange={(e) => setSpendForm((f) => ({ ...f, amount: e.target.value }))}
                   aria-label="Cantidad a gastar"
@@ -2693,6 +2774,9 @@ export default function SheetPage() {
               enableItemUses={enableItemUses}
               onUseItem={handleInventoryUse}
             />
+
+            <DeedsHistory deeds={campaignState.deedsByCharacter?.[char.id] || []} />
+            <PersonalJournalPanel entries={campaignState.personalJournals?.[char.id] || []} />
 
             <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
               <h2 className="epic-heading text-title-md text-accent-gold">Recursos de Clase</h2>
@@ -3176,6 +3260,15 @@ export default function SheetPage() {
         onRollHitDie={rollLevelUpHitDie}
       />
 
+      <ConfirmDialog
+        open={equipPrompt?.id === char.id && equipPrompt?.inventory === char.inventory}
+        title={`¿Equipar ${char.inventory?.[equipPrompt?.index]?.name}?`}
+        message={`Se desequipará ${equipPrompt?.replaced.join(', ')}. Seguirá en el inventario.`}
+        variant="info"
+        confirmLabel="Cambiar equipo"
+        onConfirm={() => { toggleEquip(equipPrompt.index, true); setEquipPrompt(null); }}
+        onCancel={() => setEquipPrompt(null)}
+      />
       <ConfirmDialog
         open={deleteOpen}
         title={`¿Eliminar a ${char.name}?`}

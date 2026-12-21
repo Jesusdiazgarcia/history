@@ -6,8 +6,11 @@ import { useReturn, useVisitState } from '../utils/navigation';
 import Icon from '../components/Icon';
 import ArmorShield from '../components/ArmorShield';
 import CampaignPdfPanel from '../components/CampaignPdfPanel';
+import SyncConflictReview from '../components/SyncConflictReview';
 import { getCampaignGuide } from '../utils/pdfStore';
+import { indexSceneLinks } from '../utils/sceneLinks';
 import { SceneMusic } from '../components/Atmosphere';
+import DynamicAmbienceControl from '../components/DynamicAmbienceControl';
 import ScenePaths, { PrepareCreature } from '../components/ScenePaths';
 import { groupStatBlocks } from '../utils/pdfText';
 import RulesModal from '../components/RulesModal';
@@ -16,8 +19,9 @@ import EmptyState from '../components/EmptyState';
 import CampaignModuleLoadDialog from '../components/CampaignModuleLoadDialog';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
 import CampaignSharingStatus from '../components/CampaignSharingStatus';
+import NarrativeConsequences from '../components/NarrativeConsequences';
 import { useGame } from '../context/GameContext';
-import { CAMPAIGN_MODULES } from '../data/dndData';
+import { CAMPAIGN_MODULES, SRD_MONSTERS } from '../data/dndData';
 import { BUILTIN_CAMPAIGN_MODULES, BUILTIN_PDFS } from '../data/builtinCampaigns';
 import { buildBuiltinLibraryEntry } from '../utils/campaignLibrary';
 import { countPlayerPollVotes, normalizePlayerPoll, revealPendingClue } from '../utils/sessionBoard';
@@ -27,8 +31,9 @@ import { appendCampaignActivity, assignLootOffer } from '../utils/campaignIntera
 import { clearTableCall as removeTableCall, normalizeTableCalls, tableCallLabel } from '../utils/tableCalls';
 import { buildCampaignModuleLoadPatch, buildChapterSessionPrepPatch } from '../utils/campaignModuleLoad';
 import { reconcileDmTopics, splitDmTopics } from '../utils/dmTopicState';
+import { applyNarrativeConsequence } from '../utils/narrativeConsequences';
 import { readImageFile } from '../utils/imageFile';
-import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
+import { areSyncValuesEqual, formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 import './DmPage.css';
 import {
@@ -43,6 +48,8 @@ import {
   effectiveCurrentHp,
   effectiveMaxHp,
   applyCharacterDamage,
+  endConcentration,
+  healCharacter,
   effectiveRollMode,
   saveTotal,
 } from '../utils/character';
@@ -77,6 +84,7 @@ const DEFAULT_TOPICS = {
   publishedRecaps: [],
   campaignDecisions: [],
   worldConsequences: [],
+  narrativeConsequences: [],
   playerBoard: {
     objectives: [],
     clues: [],
@@ -122,6 +130,7 @@ const normalizeTopics = (parsed) => ({
   publishedRecaps: Array.isArray(parsed?.publishedRecaps) ? parsed.publishedRecaps : [],
   campaignDecisions: Array.isArray(parsed?.campaignDecisions) ? parsed.campaignDecisions : [],
   worldConsequences: Array.isArray(parsed?.worldConsequences) ? parsed.worldConsequences : [],
+  narrativeConsequences: Array.isArray(parsed?.narrativeConsequences) ? parsed.narrativeConsequences : [],
   playerBoard: {
     ...DEFAULT_TOPICS.playerBoard,
     ...(parsed?.playerBoard || {}),
@@ -157,6 +166,9 @@ const loadDeferredTopics = (key) => {
 
 function DirectorMode({
   topics,
+  heroes,
+  loot,
+  onReviewEncounter,
   sessionPrep,
   prepClues,
   activeLiveTurn,
@@ -181,10 +193,19 @@ function DirectorMode({
   useEffect(() => {
     if (!bookId) return;
     let active = true;
+    let pdfUrl;
     getCampaignGuide(bookId).then(record => {
-      if (active) setSource(record?.guide || false);
+      if (!active) return;
+      if (!record?.guide) return setSource(false);
+      const guide = { ...record.guide, statBlocks: groupStatBlocks(record.guide.statBlocks || []) };
+      const links = indexSceneLinks(guide, record.sections, SRD_MONSTERS);
+      if (record.adventureBlob) pdfUrl = URL.createObjectURL(record.adventureBlob);
+      setSource({ ...guide, links, pdfUrl });
     }).catch(() => { if (active) setSource(false); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    };
   }, [bookId]);
   if (book && !source) return (
     <section id="director-mode-title" className="director-mode">
@@ -200,11 +221,11 @@ function DirectorMode({
   const draft = director.drafts?.[sceneId] || {};
   const sceneTitle = draft.title ?? (scene?.title || board.sceneTitle || topics.session.sceneTitle || sessionPrep.startingPlace || '');
   const sceneText = draft.text ?? (scene ? '' : board.sceneText || topics.session.openingScene || '');
-  const note = draft.note ?? (scene ? scene.notes.join('\n\n') : sessionPrep.obstacle || sessionPrep.climax || '');
+  const note = draft.note ?? (scene ? (scene.notes || []).join('\n\n') : sessionPrep.obstacle || sessionPrep.climax || '');
   const edit = patch => onSave({ drafts: { ...director.drafts, [sceneId]: { ...draft, title: sceneTitle, text: sceneText, note, ...patch } } });
   const published = board.sceneId === sceneId;
   const unchanged = published && board.sceneText === sceneText && board.sceneTitle === sceneTitle;
-  const stats = groupStatBlocks(source?.statBlocks || []);
+  const stats = source?.statBlocks || [];
   const visibleClues = prepClues;
 
   return (
@@ -245,6 +266,7 @@ function DirectorMode({
           </> : <p className="p-sm text-body-sm text-text-secondary">{sessionPrep.nextLead || 'Importa una aventura en Preparar para navegar por sus escenas.'}</p>}
           <div className="director-mode__rail-summary"><span><Icon name="groups" size={16} /> Mesa</span><b>{topics.session?.attendees?.filter((attendee) => attendee.present).length || 0} presentes</b></div>
           <div className="director-mode__rail-summary"><span><Icon name="history" size={16} /> Decisiones</span><b>{topics.campaignDecisions?.length || 0} registradas</b></div>
+          <div className="director-mode__rail-summary"><span><Icon name="alt_route" size={16} /> Consecuencias</span><b>{topics.narrativeConsequences?.length || 0} registradas</b></div>
         </aside>
 
         <section className="director-mode__stage">
@@ -290,9 +312,13 @@ function DirectorMode({
         </section>
 
         <aside className="director-mode__sidebar">
-          <article><SceneMusic /></article>
-          {scene && <ScenePaths key={sceneId} {...{ scene, scenes, book, director, draft, edit, onDirect, stats, onOpenCombat }}
-            text={[sceneTitle, sceneText, note, ...(scene.passages || [scene.narration])].join(' ')} />}
+          <article>
+            <SceneMusic />
+            <div className="mt-sm"><DynamicAmbienceControl /></div>
+          </article>
+          {scene && <ScenePaths key={sceneId} {...{ scene, scenes, book, director, draft, edit, onDirect, onOpenCombat, heroes, loot, onReviewEncounter }}
+            index={source.links} pdfUrl={source.pdfUrl} npcs={topics.npcs}
+            text={[sceneTitle, sceneText, note, ...(scene.passages || [scene.narration])].join('\n')} />}
           {!!stats.length && <article>
             <h3 className="epic-heading text-accent-gold">Estadísticas · {stats.length}</h3>
             {source.encounterNotes && <details className="text-body-sm">
@@ -498,6 +524,7 @@ export default function DmPage() {
     ...campaignState.playerInfo,
   });
   const reconciliation = reconcileDmTopics(deferredEntry, remoteTopics);
+  const [topicReview, setTopicReview] = useState(null);
   const topics = reconciliation.value;
   const hasConflict = reconciliation.conflicts.length > 0;
   const setTopics = (updater, resolve = false) => {
@@ -801,7 +828,7 @@ export default function DmPage() {
     if (amount < 0) {
       const damage = Math.abs(amount);
       const result = applyCharacterDamage(hero, damage);
-      updateCharacter(hero.id, () => result.character);
+      if (!updateCharacter(hero.id, c => applyCharacterDamage(c, damage).character)) return;
       if (hero.concentration) {
         if (result.current === 0) {
           toast(`Concentración perdida: ${hero.concentration} · 0 PG`, 'danger');
@@ -829,7 +856,7 @@ export default function DmPage() {
               const total = die + bonus;
               if (total < dc) updateCharacter(hero.id, c =>
                 c.concentration === hero.concentration && c.concentrationId === hero.concentrationId
-                  ? { ...c, concentration: '', concentrationId: null } : c);
+                  ? endConcentration(c) : c);
               toast(
                 total >= dc
                   ? `${hero.name} mantiene ${hero.concentration} (${total} vs CD ${dc})`
@@ -842,17 +869,12 @@ export default function DmPage() {
       }
       return;
     }
-    if (hero.dead) {
+    if (hero.dead || hero.deathSaves?.dead) {
       toast('Un personaje muerto no recupera PG sin un efecto de resurrección', 'danger');
       return;
     }
-    const next = Math.max(0, Math.min(effectiveMaxHp(hero), hero.hp.current + amount));
-    updateCharacter(hero.id, (c) => ({
-      ...c,
-      hp: { ...c.hp, current: next },
-      deathSaves: c.hp.current === 0 && next > 0 ? { ok: 0, fail: 0, stable: false, dead: false } : c.deathSaves,
-      dead: c.hp.current === 0 && next > 0 ? false : c.dead,
-    }));
+    if (healCharacter(hero, amount) === hero) return toast(`${hero.name} ya tiene todos los PG.`, 'gold');
+    updateCharacter(hero.id, c => healCharacter(c, amount));
   };
 
   const addQuest = (e) => {
@@ -1038,6 +1060,15 @@ export default function DmPage() {
     }));
     setWorldConsequenceDraft('');
     toast('Cambio del mundo publicado para la party', 'heal');
+  };
+
+  const addNarrativeConsequence = (input) => {
+    const result = applyNarrativeConsequence(topics, campaignState, input);
+    if (result.error) return result;
+    setTopics(result.topics);
+    if (result.campaignPatch) updateCampaignState(result.campaignPatch);
+    toast('Consecuencia narrativa registrada y aplicada', 'heal');
+    return result;
   };
 
   const archiveSession = (event) => {
@@ -1538,17 +1569,30 @@ export default function DmPage() {
 
         {hasConflict && <section role="alert" className="rounded-lg border border-semantic-warning bg-surface-1 p-md">
           <h2 className="text-semantic-warning">Cambios pendientes de la mesa</h2>
-          <p className="text-body-sm">{deferredEntry.base
-            ? 'Se editó la misma información en dos lugares. Elige qué versión conservar para los campos en conflicto.'
-            : 'Hay una copia local antigua. Elige qué versión completa de la mesa conservar.'}</p>
-          <div className="flex flex-wrap gap-sm">
-            <button disabled={syncStatus === 'syncing'} className="min-h-11 text-accent-gold" onClick={() => setTopics(topics, true)}>Conservar mi versión</button>
-            <button disabled={syncStatus === 'syncing'} className="min-h-11 text-text-secondary" onClick={() => setTopics(reconciliation.alternative, true)}>Usar versión sincronizada</button>
-          </div>
+          <p className="text-body-sm">Hay diferencias entre tu copia y la mesa. Elige qué conservar en cada campo.</p>
+          <button disabled={syncStatus === 'syncing'} className="min-h-11 text-accent-gold"
+            onClick={() => setTopicReview({ scope: 'topics', topicsKey, differences: reconciliation.differences })}>
+            Revisar cambios ({reconciliation.differences.length})
+          </button>
+          {topicReview?.topicsKey === topicsKey && (
+            <SyncConflictReview review={topicReview} onDismiss={() => setTopicReview(null)}
+              onApply={(review, choices) => {
+                setTopicReview(null);
+                const resolved = reconcileDmTopics(deferredEntry, remoteTopics, choices);
+                if (resolved.conflicts.length || !areSyncValuesEqual(review.differences, resolved.differences)) {
+                  toast('La mesa cambió durante la revisión. Vuelve a comparar los cambios.', 'gold');
+                  return;
+                }
+                setTopics(resolved.value, true);
+              }} />
+          )}
         </section>}
         {dmArea === 'director' && (
           <DirectorMode
             topics={topics}
+            heroes={sessionParticipants}
+            loot={lootOffers}
+            onReviewEncounter={sceneEncounter => navigate('/combate', { state: { sceneEncounter, campaign: activeCampaign?.id || 'baldur' } })}
             sessionPrep={sessionPrep}
             prepClues={prepClues}
             activeLiveTurn={activeLiveTurn}
@@ -2439,6 +2483,11 @@ export default function DmPage() {
                           Avance reportado: {progressNames.join(', ')}
                         </p>
                       )}
+                      {q.consequenceNotes?.length > 0 && (
+                        <p className="text-label-sm text-accent-gold">
+                          Consecuencia: {q.consequenceNotes.at(-1).text}
+                        </p>
+                      )}
                       </div>
                     );
                   })}
@@ -2573,6 +2622,7 @@ export default function DmPage() {
                           {n.role && <p className="text-label-sm text-text-secondary">{n.role}</p>}
                           {n.voice && <p className="text-label-sm text-text-secondary">Voz: {n.voice}</p>}
                           {n.motivation && <p className="text-label-sm text-text-secondary">Busca: {n.motivation}</p>}
+                          {n.relationshipNote && <p className="text-label-sm text-accent-gold">Relación: {n.relationshipNote}</p>}
                           </div>
                         </div>
                         <span
@@ -2821,9 +2871,22 @@ export default function DmPage() {
                 <section className="rounded-lg border border-accent-gold/35 bg-accent-gold/5 p-md">
                   <h3 className="text-label-lg font-semibold text-accent-gold">Tablero y escena para la party</h3>
                   <p className="mt-xs text-label-sm text-text-secondary">
-                    Solo lo que escribas aquí aparece en la mesa compartida. Mantén las notas privadas en las secciones del DM.
+                    Revisa el texto antes de publicarlo. Las pistas y la escena se registran en los diarios de los presentes.
                   </p>
-                  <div className="mt-sm grid grid-cols-1 gap-sm sm:grid-cols-2">
+                  <form key={topicsKey} className="mt-sm grid grid-cols-1 gap-sm sm:grid-cols-2" onSubmit={event => {
+                    event.preventDefault();
+                    const data = new FormData(event.currentTarget);
+                    const title = data.get('sceneTitle').trim();
+                    const lines = key => data.get(key).split('\n').map(line => line.trim()).filter(Boolean);
+                    updatePlayerBoard({
+                      objectives: lines('objectives'),
+                      clues: lines('clues'),
+                      sceneTitle: title,
+                      sceneText: data.get('sceneText').trim(),
+                      sceneId: title === topics.playerBoard.sceneTitle ? topics.playerBoard.sceneId : '',
+                    });
+                    toast('Tablero actualizado', 'heal');
+                  }}>
                     {[
                       ['objectives', 'Objetivos compartidos', 'Un objetivo por línea.'],
                       ['clues', 'Pistas que ya conocen', 'Una pista por línea.'],
@@ -2832,10 +2895,9 @@ export default function DmPage() {
                         {label}
                         <textarea
                           rows={3}
-                          value={(Array.isArray(topics.playerBoard?.[key]) ? topics.playerBoard[key] : []).join('\n')}
-                          onChange={(event) => updatePlayerBoard({
-                            [key]: event.target.value.split('\n').map((line) => line.trim()).filter(Boolean),
-                          })}
+                          name={key}
+                          key={topics.playerBoard[key].join('\n')}
+                          defaultValue={topics.playerBoard[key].join('\n')}
                           placeholder={placeholder}
                           className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
                         />
@@ -2845,8 +2907,9 @@ export default function DmPage() {
                       Título de la escena actual
                       <input
                         type="text"
-                        value={topics.playerBoard?.sceneTitle || ''}
-                        onChange={(event) => updatePlayerBoard({ sceneTitle: event.target.value })}
+                        name="sceneTitle"
+                        key={topics.playerBoard.sceneTitle}
+                        defaultValue={topics.playerBoard.sceneTitle || ''}
                         placeholder="Ej. El puente bajo la lluvia"
                         className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
                       />
@@ -2855,13 +2918,17 @@ export default function DmPage() {
                       Descripción o handout de texto
                       <textarea
                         rows={3}
-                        value={topics.playerBoard?.sceneText || ''}
-                        onChange={(event) => updatePlayerBoard({ sceneText: event.target.value })}
+                        name="sceneText"
+                        key={topics.playerBoard.sceneText}
+                        defaultValue={topics.playerBoard.sceneText || ''}
                         placeholder="Describe lo que el grupo puede ver o leer."
                         className="min-h-20 resize-y rounded bg-surface-2 px-sm py-xs text-body-sm text-text-primary"
                       />
                     </label>
-                  </div>
+                    <button type="submit" className="min-h-11 justify-self-start rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold">
+                      Publicar tablero
+                    </button>
+                  </form>
                 </section>
 
                 <section className="rounded-lg border border-semantic-magic/35 bg-surface-1 p-md">
@@ -3028,6 +3095,8 @@ export default function DmPage() {
                     </ul>
                   </div>
                 </section>
+
+                <NarrativeConsequences key={topicsKey} topics={topics} onSubmit={addNarrativeConsequence} />
 
                 <section className="border-t border-outline/30 pt-md flex flex-col gap-sm">
                   <div className="flex flex-wrap items-center justify-between gap-sm">

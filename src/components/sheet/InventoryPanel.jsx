@@ -1,5 +1,7 @@
 import Icon from '../Icon';
 import { coinsWeight } from '../../utils/character';
+import { itemVisual } from '../../utils/inventoryVisual';
+import CharacterLoadout from './CharacterLoadout';
 
 export default function InventoryPanel({
   char,
@@ -61,8 +63,11 @@ export default function InventoryPanel({
           Sobrecarga: excedes tu capacidad de {capacity} kg (−3 m velocidad).
         </p>
       )}
+      <CharacterLoadout char={char} toggleEquip={toggleEquip} />
       <ul className="divide-y divide-outline/20 text-body-sm">
-        {(char.inventory || []).map((item, index) => (
+        {(char.inventory || []).map((item, index) => {
+          const visual = itemVisual(item);
+          return (
           <li key={`${item.name}-${index}`} className="py-xs">
             <details className="group rounded bg-surface-2/50">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-sm rounded px-sm">
@@ -71,8 +76,14 @@ export default function InventoryPanel({
                   size={18}
                   className={item.equipped ? 'text-accent-gold' : 'text-text-muted'}
                 />
-                <span className={`min-w-0 flex-1 truncate ${item.equipped ? 'font-medium text-accent-gold' : 'text-text-primary'}`}>
-                  {item.name}
+                <span className="min-w-0 flex-1">
+                  <span className={`block truncate ${item.equipped ? 'font-medium text-accent-gold' : 'text-text-primary'}`}>
+                    {item.name}
+                  </span>
+                  <span className="flex items-center gap-1 text-label-sm" style={{ color: visual.rarity.color }}>
+                    <Icon name={visual.rarity.icon} size={12} />
+                    {visual.rarity.label}
+                  </span>
                 </span>
                 <span className="shrink-0 text-label-sm text-text-secondary">
                   ×{item.quantity ?? 1}{item.maxUses ? ` · ${item.uses ?? item.maxUses}/${item.maxUses}` : ''}
@@ -177,7 +188,8 @@ export default function InventoryPanel({
               </div>
             </details>
           </li>
-        ))}
+          );
+        })}
         {(char.inventory || []).length === 0 && (
           <li className="py-sm text-label-sm text-text-muted">
             Sin objetos. Añade el primero abajo.

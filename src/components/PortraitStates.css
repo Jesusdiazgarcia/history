@@ -1,0 +1,97 @@
+.portrait-state-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.portrait-state-fx {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.portrait-state-fx--poisoned {
+  background:
+    radial-gradient(circle at 28% 72%, #4ade8055 0 8%, transparent 9%),
+    radial-gradient(circle at 66% 58%, #22c55e44 0 6%, transparent 7%),
+    radial-gradient(circle at 48% 88%, #86efac33 0 5%, transparent 6%),
+    linear-gradient(180deg, transparent 35%, #15803d55);
+  box-shadow: inset 0 0 22px #22c55e88;
+}
+
+.portrait-state-fx--frozen {
+  background:
+    linear-gradient(135deg, #bae6fd55 0 18%, transparent 19% 31%, #7dd3fc33 32% 42%, transparent 43%),
+    linear-gradient(180deg, #38bdf844, transparent 55%, #0ea5e955);
+  box-shadow: inset 0 0 24px #7dd3fccc, inset 0 0 0 2px #bae6fd99;
+}
+
+.portrait-state-fx--paralyzed {
+  background:
+    repeating-linear-gradient(115deg, transparent 0 12px, #facc1538 13px 15px, transparent 16px 26px),
+    linear-gradient(180deg, #facc1522, transparent 55%, #eab30844);
+  box-shadow: inset 0 0 20px #facc1588;
+}
+
+.portrait-state-fx--unconscious {
+  background: linear-gradient(180deg, #0f172a66, #020617cc);
+  box-shadow: inset 0 0 24px #000;
+}
+
+.portrait-state-fx--concentrating {
+  background: radial-gradient(circle at 50% 45%, transparent 48%, #a855f755 78%, #c084fc99);
+  box-shadow: inset 0 0 22px #a855f7aa, inset 0 0 0 2px #c084fc88;
+}
+
+.portrait-state-layer ~ .class-frame,
+.portrait-state-layer ~ .portrait-frame {
+  z-index: 3;
+}
+
+.has-state-unconscious > img,
+.has-state-unconscious > .portrait-state-layer + img {
+  filter: grayscale(.9) brightness(.72);
+}
+
+.has-state-frozen > img { filter: saturate(.75) hue-rotate(155deg) brightness(1.04); }
+.has-state-poisoned > img { filter: saturate(.9) hue-rotate(25deg); }
+.has-state-paralyzed > img { filter: saturate(.8) contrast(1.06); }
+
+.portrait-state-badges {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  z-index: 4;
+  display: flex;
+  gap: 1px;
+}
+
+.portrait-state-badge {
+  display: grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: #090b10d9;
+  box-shadow: 0 0 0 1px currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-effects=true] .portrait-state-fx--concentrating {
+    animation: portrait-concentrate 2.4s ease-in-out infinite;
+  }
+  :root[data-effects=true] .portrait-state-fx--frozen {
+    animation: portrait-frost 3.6s ease-in-out infinite;
+  }
+}
+
+@keyframes portrait-concentrate {
+  50% { box-shadow: inset 0 0 30px #c084fcdd, inset 0 0 0 2px #e9d5ffcc; }
+}
+
+@keyframes portrait-frost {
+  50% { opacity: .72; }
+}
