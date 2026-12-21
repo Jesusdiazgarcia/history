@@ -95,7 +95,8 @@ export function normalizeCampaignBackup(value) {
 
 
 const importedPdfs = state => (state.pdfLibrary || []).filter(pdf => !isBuiltinPdfId(pdf.id));
-const fileFields = pdf => pdf.kind === 'adventure-guide' ? ['adventureBlob', 'statsBlob'] : ['blob'];
+const fileFields = pdf => pdf.kind !== 'adventure-guide' ? ['blob']
+  : pdf.adventureOnly === true ? ['adventureBlob'] : ['adventureBlob', 'statsBlob'];
 
 async function encodePdf(blob) {
   const bytes = new Uint8Array(await blob.arrayBuffer());

@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import AppSelect from './AppSelect';
 import Icon from './Icon';
 import { buildAdventureDmGuide, extractPdfText, formatCampaignSections, groupStatBlocks } from '../utils/pdfText';
 import { deletePdfFile, getCampaignGuide, getPdfFile, savePdfFile } from '../utils/pdfStore';
@@ -10,6 +11,16 @@ import {
 } from '../utils/campaignLibrary';
 
 const SECTION_PAGE = 30;
+
+function ReadingReport({ reports }) {
+  return reports?.map(({ title, pages, ocr, uncertain, empty }) => (
+    <div key={title} className="text-body-sm text-text-secondary">
+      <strong>{title} · {pages} pág.</strong>{ocr.length > 0 && ' · ' + ocr.length + ' con OCR'}
+      {empty.length > 0 && <p className="text-accent-gold">Sin texto legible en {empty.join(', ')}. Pueden ser mapas o páginas en blanco.</p>}
+      {uncertain.length > 0 && <p className="text-accent-gold">Revisa el texto y el orden en las páginas {uncertain.join(', ')}.</p>}
+    </div>
+  ));
+}
 
 const TYPE_LABEL = {
   escena: 'Escena',
@@ -50,54 +61,106 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
   const [adventureFile, setAdventureFile] = useState(null);
   const [statsFile, setStatsFile] = useState(null);
 
-  const handleFile = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
+  const [language, setLanguage] = useState('spa');
+  const [reports, setReports] = useState([]);
+  const [pending, setPending] = useState(null);
+  const controller = useRef(null);
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const saveImport = async ({ record, entry, message }) => {
+    await savePdfFile(record);
+    onChange([...pdfs, entry]);
+    if (entry.kind === 'adventure-guide') {
+      setAdventureFile(null);
+      setStatsFile(null);
+    }
+    setPending(null);
+    toast?.(message, 'gold');
+  };
+
+  const startImport = async (file, isGuide = false) => {
+    if (!file || busy || pending) return;
     if (!file.name.toLowerCase().endsWith('.pdf')) {
       setError('El archivo tiene que ser un PDF.');
       return;
     }
+    const abort = new AbortController();
+    controller.current = abort;
+    const { signal } = abort;
+    const stats = isGuide && statsFile;
+    const results = [];
+    const read = async (input, title) => {
+      setProgress('Abriendo ' + input.name + '…');
+      const result = await extractPdfText(input, (page, total, stage) => {
+        setProgress(title + ' · ' + (stage === 'ocr' ? 'Reconociendo texto (OCR)' : 'Leyendo') + ' · ' + page + ' de ' + total);
+      }, { signal, language });
+      signal.throwIfAborted();
+      const { empty, uncertain, ocr } = result.report;
+      if (empty.length === result.pages) throw new Error(input.name + ' no contiene texto legible. Revisa el archivo o prueba con otro idioma.');
+      results.push({
+        title, pages: result.pages, empty, uncertain, ocr,
+      });
+      return result;
+    };
     setBusy(true);
     setError('');
-    setProgress('Leyendo el PDF…');
+    setReports([]);
     try {
-      const { text, pages } = await extractPdfText(file, (page, total) => {
-        setProgress(`Leyendo página ${page} de ${total}…`);
-      });
-      const { sections: formatted } = formatCampaignSections(text);
-      if (!formatted.length) {
-        throw new Error('El PDF no tiene texto que se pueda leer. Puede ser un escaneo.');
-      }
-      const record = {
-        id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `pdf-${Date.now()}`,
-        campaignId,
+      const main = await read(file, isGuide ? 'Aventura' : 'Documento');
+      const extra = stats ? await read(stats, 'Estadísticas') : null;
+      const { sections } = formatCampaignSections(main.text, main.pageTexts);
+      if (!sections.length) throw new Error('No se encontraron secciones legibles. Revisa el PDF original.');
+      const guide = isGuide ? buildAdventureDmGuide(main.text, extra?.text || '', null, main.pageTexts) : null;
+      if (guide && !guide.scenes.length) throw new Error('No se identificaron escenas. Usa «Elegir PDF de consulta» para revisar el documento.');
+      if (extra && !guide.statBlocks.length) throw new Error('No se encontraron fichas. Revisa las estadísticas o importa solo la aventura.');
+      if (guide) guide.reports = results;
+      const entry = {
+        id: crypto.randomUUID?.() || 'pdf-' + Date.now(),
         name: file.name,
-        size: file.size,
-        pages,
+        size: file.size + (stats?.size || 0),
+        pages: main.pages + (extra?.pages || 0),
         importedAt: new Date().toISOString(),
-        sections: formatted,
-        blob: file,
+        sectionCount: sections.length,
+        ...(guide && {
+          kind: 'adventure-guide', adventureName: file.name,
+          ...(stats ? { statsName: stats.name } : { adventureOnly: true }),
+          sceneCount: guide.scenes.length, statCount: guide.statBlocks.length,
+        }),
       };
-      await savePdfFile(record);
-      onChange([
-        ...pdfs,
-        {
-          id: record.id,
-          name: record.name,
-          size: record.size,
-          pages: record.pages,
-          importedAt: record.importedAt,
-          sectionCount: formatted.length,
-        },
-      ]);
-      toast?.(`PDF agregado: ${formatted.length} secciones`, 'gold');
+      const record = {
+        ...entry, campaignId, sections,
+        ...(guide ? { guide, adventureBlob: file, ...(stats && { statsBlob: stats }) } : { blob: file }),
+      };
+      const message = guide ? 'Aventura preparada · ' + entry.sceneCount + ' escenas' : 'PDF agregado · ' + sections.length + ' secciones';
+      const prepared = { entry, record, message };
+      setReports(results);
+      if (results.some(r => r.empty.length || r.uncertain.length)) setPending(prepared);
+      else await saveImport(prepared);
     } catch (err) {
-      setError(err?.message || 'No se pudo leer el PDF.');
+      if (!signal.aborted) setError(err?.message || 'No se pudo importar el PDF.');
     } finally {
+      controller.current = null;
       setBusy(false);
       setProgress('');
     }
+  };
+
+  const confirmImport = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await saveImport(pending);
+    } catch {
+      setError('No se pudo guardar el PDF en este dispositivo. Comprueba el espacio disponible.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFile = event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    startImport(file);
   };
 
   const chooseAdventureFile = (event, setFile) => {
@@ -112,61 +175,7 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
     setFile(file);
   };
 
-  const importAdventurePair = async () => {
-    if (!adventureFile || !statsFile) {
-      setError('Elige el PDF de aventura y el PDF de estadísticas.');
-      return;
-    }
-    setBusy(true);
-    setError('');
-    try {
-      setProgress('Leyendo la aventura…');
-      const adventure = await extractPdfText(adventureFile, (page, total) => setProgress(`Aventura: página ${page} de ${total}…`));
-      setProgress('Leyendo estadísticas…');
-      const stats = await extractPdfText(statsFile, (page, total) => setProgress(`Estadísticas: página ${page} de ${total}…`));
-      const guide = buildAdventureDmGuide(adventure.text, stats.text, null, adventure.pageTexts);
-      if (!guide.scenes.length) throw new Error('No se encontraron escenas. Comprueba que el PDF de aventura tenga texto seleccionable.');
-      if (!guide.statBlocks.length) throw new Error('No se encontraron fichas. Comprueba que el PDF de estadísticas tenga texto seleccionable.');
-      const id = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `adventure-${Date.now()}`;
-      const record = {
-        id,
-        campaignId,
-        kind: 'adventure-guide',
-        name: guide.title || adventureFile.name,
-        adventureName: adventureFile.name,
-        statsName: statsFile.name,
-        size: adventureFile.size + statsFile.size,
-        pages: adventure.pages + stats.pages,
-        importedAt: new Date().toISOString(),
-        sections: formatCampaignSections(adventure.text).sections,
-        guide,
-        adventureBlob: adventureFile,
-        statsBlob: statsFile,
-      };
-      await savePdfFile(record);
-      onChange([...pdfs, {
-        id,
-        kind: record.kind,
-        name: record.name,
-        adventureName: record.adventureName,
-        statsName: record.statsName,
-        size: record.size,
-        pages: record.pages,
-        importedAt: record.importedAt,
-        sectionCount: record.sections.length,
-        sceneCount: guide.scenes.length,
-        statCount: guide.statBlocks.length,
-      }]);
-      setAdventureFile(null);
-      setStatsFile(null);
-      toast?.(`Aventura preparada: ${guide.scenes.length} escenas y ${guide.statBlocks.length} bloques`, 'gold');
-    } catch (err) {
-      setError(err?.message || 'No se pudo preparar la aventura.');
-    } finally {
-      setBusy(false);
-      setProgress('');
-    }
-  };
+  const locked = busy || Boolean(pending);
 
   const toggleSections = async (id) => {
     const request = ++selection.current;
@@ -247,7 +256,7 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
       <div>
         <h2 className="epic-heading text-title-md text-accent-gold">PDFs de campaña</h2>
         <p className="text-body-sm text-text-secondary">
-          Subí un PDF y la app lo ordena en secciones: títulos, escenas, PNJ y recompensas. El archivo queda guardado en este dispositivo.
+          Los PDF se leen y se guardan en este dispositivo. Solo los documentos de aventura se abren en Director.
         </p>
       </div>
 
@@ -282,7 +291,7 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                         <button
                           type="button"
                           onClick={() => addBuiltinPdf(book)}
-                          disabled={added}
+                          disabled={added || busy}
                           className="min-h-11 shrink-0 rounded border border-accent-gold/40 px-sm text-label-sm font-semibold text-accent-gold hover:bg-surface-hover disabled:border-subtle disabled:text-text-muted"
                         >
                           {added ? 'En la campaña' : 'Agregar'}
@@ -302,27 +311,33 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
           <Icon name="auto_stories" size={20} className="mt-0.5 shrink-0 text-accent-gold" />
           <div>
             <h3 className="epic-heading text-title-md text-text-primary">Preparar aventura para dirigir</h3>
-            <p className="mt-1 text-body-sm text-text-secondary">Carga el PDF narrativo y el de estadísticas. La app los une en una escaleta con escenas y referencias de combate para la mesa.</p>
+            <p className="mt-1 text-body-sm text-text-secondary">Elige la historia y, si tienes uno, un segundo PDF con las fichas de combate.</p>
           </div>
         </div>
         <div className="mt-sm grid grid-cols-1 gap-sm sm:grid-cols-2">
           {[
             ['Aventura narrativa', adventureFile, adventureRef, setAdventureFile],
-            ['Estadísticas y encuentros', statsFile, statsRef, setStatsFile],
+            ['Estadísticas (opcional)', statsFile, statsRef, setStatsFile],
           ].map(([label, file, ref, setFile]) => (
             <div key={label} className="rounded bg-surface-1 p-sm">
               <p className="text-label-sm font-semibold text-text-primary">{label}</p>
               <p className="mt-0.5 truncate text-label-sm text-text-muted">{file?.name || 'Aún no seleccionado'}</p>
-              <input ref={ref} type="file" accept="application/pdf,.pdf" aria-label={label} disabled={busy} onChange={(event) => chooseAdventureFile(event, setFile)} className="sr-only" />
-              <button type="button" onClick={() => ref.current?.click()} disabled={busy} className="mt-sm min-h-11 rounded border border-outline/50 px-sm text-label-sm font-semibold text-accent-gold hover:border-accent-gold/60 disabled:opacity-60">
+              <input ref={ref} type="file" accept="application/pdf,.pdf" aria-label={label} disabled={locked} onChange={(event) => chooseAdventureFile(event, setFile)} hidden />
+              <button type="button" onClick={() => ref.current?.click()} disabled={locked} className="mt-sm min-h-11 rounded border border-outline/50 px-sm text-label-sm font-semibold text-accent-gold hover:border-accent-gold/60 disabled:opacity-60">
                 {file ? 'Cambiar' : 'Elegir'} PDF de {ref === adventureRef ? 'aventura' : 'estadísticas'}
               </button>
+              {file && ref === statsRef && <button type="button" className="min-h-11 px-sm text-label-sm" disabled={locked} onClick={() => setFile(null)}>Quitar fichas</button>}
             </div>
           ))}
         </div>
-        <button type="button" onClick={importAdventurePair} disabled={busy || !adventureFile || !statsFile} className="mt-sm inline-flex min-h-11 items-center gap-xs rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold disabled:opacity-60">
+        <div className="mt-sm flex flex-wrap items-center gap-sm">
+          <AppSelect value={language} ariaLabel="Idioma de reconocimiento OCR" disabled={locked} onChange={setLanguage}
+            options={[{ value: 'spa', label: 'OCR en español' }, { value: 'eng', label: 'OCR en inglés' }]} />
+          <p className="min-w-0 flex-1 basis-60 text-label-sm text-text-secondary">El reconocimiento de páginas escaneadas puede tardar varios minutos. Mantén abierta la mesa.</p>
+        </div>
+        <button type="button" onClick={() => startImport(adventureFile, true)} disabled={locked || !adventureFile} className="mt-sm inline-flex min-h-11 items-center gap-xs rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold disabled:opacity-60">
           <Icon name="auto_fix_high" size={18} />
-          {busy ? 'Preparando aventura…' : 'Interpretar y preparar aventura'}
+          Interpretar y preparar aventura
         </button>
       </div>
 
@@ -334,19 +349,31 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
           onChange={handleFile}
           className="sr-only"
           aria-label="Elegir un PDF de campaña"
-          disabled={busy}
+          disabled={locked}
         />
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          disabled={busy}
+          disabled={locked}
           className="inline-flex min-h-11 items-center gap-xs rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold disabled:opacity-60"
         >
           <Icon name="upload_file" size={18} />
-          {busy ? 'Leyendo PDF…' : 'Elegir PDF'}
+          Elegir PDF de consulta
         </button>
-        {progress && <span className="text-label-sm text-text-secondary">{progress}</span>}
+        {progress && <span role="status" className="break-words text-label-sm text-text-secondary">{progress}</span>}
+        {progress && <button type="button" className="min-h-11 px-sm text-label-sm text-accent-gold" onClick={() => {
+          controller.current?.abort();
+          setProgress('Cancelando lectura…');
+        }}>Cancelar lectura</button>}
       </div>
+      {reports.length > 0 && <div className="rounded border-subtle bg-surface-2 p-sm" role="status">
+        <ReadingReport reports={reports} />
+        {pending && <>
+          <p className="my-xs text-body-sm">Puede faltar contenido. ¿Quieres guardar lo que se pudo leer?</p>
+          <button type="button" disabled={busy} className="min-h-11 rounded bg-accent-gold px-sm font-semibold text-on-accent-gold" onClick={confirmImport}>Guardar con avisos</button>
+          <button type="button" disabled={busy} className="min-h-11 px-sm text-text-secondary" onClick={() => { setPending(null); setReports([]); }}>Descartar lectura</button>
+        </>}
+      </div>}
 
       {error && (
         <p className="rounded border border-semantic-danger/40 bg-semantic-danger/10 px-sm py-xs text-label-sm text-semantic-danger">
@@ -390,12 +417,13 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                     </button>
                   )}
                   {pdf.kind === 'adventure-guide' && <>
-                    {!pdf.builtin && <button type="button" className="min-h-11 px-sm text-label-sm text-text-secondary" onClick={() => openPdf(pdf.id, true)}>Abrir estadísticas</button>}
+                    {!pdf.builtin && !pdf.adventureOnly && <button type="button" className="min-h-11 px-sm text-label-sm text-text-secondary" onClick={() => openPdf(pdf.id, true)}>Abrir estadísticas</button>}
                     <button type="button" className="min-h-11 rounded bg-accent-gold px-sm text-label-sm font-semibold text-on-accent-gold" onClick={() => onDirect(pdf.id)}>Dirigir aventura</button>
                   </>}
                   <button
                     type="button"
                     onClick={() => removePdf(pdf.id)}
+                    disabled={busy}
                     className="min-h-11 rounded border border-subtle px-sm text-label-sm font-semibold text-text-muted hover:text-semantic-danger"
                   >
                     Quitar
@@ -409,6 +437,7 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                   {!loadingSections && guide && (
                     <div className="rounded border border-accent-gold/30 bg-surface-1 p-sm">
                       <h3 className="epic-heading text-title-md text-accent-gold">Guía del DM</h3>
+                      <ReadingReport reports={guide.reports} />
                       <p className="mt-xs text-body-sm text-text-secondary">Revisa cada extracto antes de compartirlo. Puede contener secretos del DM.</p>
                       <div className="mt-sm flex flex-col gap-xs">
                         {guide.scenes.map((scene, index) => (
@@ -417,9 +446,18 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                               <span className="truncate">{index + 1}. {scene.title}</span><Icon name="expand_more" size={18} className="shrink-0 text-text-secondary" />
                             </summary>
                             <div className="pb-sm text-body-sm text-text-secondary">
-                              {(scene.passages || [scene.narration]).map((part, i) => <p key={i} className="mb-sm">{part}</p>)}
-                              {!!scene.notes.length && <strong>Notas del DM</strong>}
-                              {scene.notes.map((note, noteIndex) => <p key={noteIndex} className="mt-xs">{note}</p>)}
+                              {scene.reading?.length ? scene.reading.map((part, i) => (
+                                <div key={i} className="mb-sm">
+                                  <strong className="text-label-sm text-accent-gold">
+                                    {[part.heading, part.kind, part.page && 'pág. ' + part.page].filter(Boolean).join(' · ')}
+                                  </strong>
+                                  <p>{part.text}</p>
+                                </div>
+                              )) : <>
+                                {(scene.passages || [scene.narration]).map((part, i) => <p key={i} className="mb-sm">{part}</p>)}
+                                {!!scene.notes.length && <strong>Notas del DM</strong>}
+                                {scene.notes.map((note, noteIndex) => <p key={noteIndex} className="mt-xs">{note}</p>)}
+                              </>}
                               <button type="button" className="min-h-11 text-accent-gold" onClick={() => onDirect(pdf.id, scene.id)}>Dirigir esta escena</button>
                             </div>
                           </details>

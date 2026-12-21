@@ -71,8 +71,8 @@ export async function getCampaignGuide(id) {
   if (!record?.guide || record.guide.version >= 4) return record;
   if (!record.adventureBlob || !record.statsBlob) return record;
   try {
-    const adventure = await extractPdfText(record.adventureBlob);
-    const stats = await extractPdfText(record.statsBlob);
+    const adventure = await extractPdfText(record.adventureBlob, null, { ocr: false });
+    const stats = await extractPdfText(record.statsBlob, null, { ocr: false });
     const guide = buildAdventureDmGuide(adventure.text, stats.text, record.guide, adventure.pageTexts);
     if (!guide.scenes.length || !guide.statBlocks.length) return record;
     const ids = new Set(guide.scenes.map(scene => scene.id));

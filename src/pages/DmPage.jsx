@@ -3352,6 +3352,7 @@ export default function DmPage() {
             className={dmArea === 'preparar' ? 'rounded-lg border-ornate bg-surface-1 p-md' : 'hidden'}
           >
             <CampaignPdfPanel
+              key={activeCampaign?.id || 'baldur'}
               onDirect={direct}
               campaignId={activeCampaign?.id || 'baldur'}
               pdfs={Array.isArray(campaignState.pdfLibrary) ? campaignState.pdfLibrary : []}

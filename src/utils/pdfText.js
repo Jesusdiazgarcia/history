@@ -1,7 +1,9 @@
 
+import { layoutPdfItems } from './pdfLayout.js';
+
 const MAX_HEADING_LENGTH = 70;
 
-const cleanLine = (line) => line.replace(/\s+/g, ' ').trim();
+const cleanLine = (line) => line.replace(/[-–—_]{8,}/g, ' ').replace(/\s+/g, ' ').trim();
 
 const isPageNumber = (line) => /^\d{1,4}$/.test(line);
 
@@ -44,62 +46,85 @@ const newSection = (heading, type) => ({
  * Lee el texto de un PDF y devuelve las secciones de campaña.
  * onProgress recibe (página actual, total de páginas).
  */
-export async function extractPdfText(file, onProgress) {
+export async function extractPdfText(file, onProgress, { signal, language, ocr = true } = {}) {
   const pdfjs = await import('pdfjs-dist');
   const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
   pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-
   const data = new Uint8Array(await file.arrayBuffer());
+  signal?.throwIfAborted();
   const task = pdfjs.getDocument({ data });
+  let engine;
+  const recognize = async page => {
+    if (!engine) {
+      const { openOcr } = await import('./pdfOcr');
+      engine = await openOcr(language);
+    }
+    signal?.throwIfAborted();
+    return engine.recognize(page, signal);
+  };
   try {
-    return await readPdfPages(await task.promise, onProgress);
+    return await readPdfPages(await task.promise, onProgress, { signal, recognize: ocr && recognize });
   } finally {
+    await engine?.close();
     await task.destroy();
   }
 }
 
-export async function readPdfPages(doc, onProgress) {
+const letters = text => (text.match(/\p{L}/gu) || []).length;
+
+export async function readPdfPages(doc, onProgress, { recognize, signal } = {}) {
   const pages = [];
-
-  for (let index = 1; index <= doc.numPages; index += 1) {
+  const report = { ocr: [], uncertain: [], empty: [] };
+  for (let index = 1; index <= doc.numPages; index++) {
+    signal?.throwIfAborted();
+    onProgress?.(index, doc.numPages, 'text');
     const page = await doc.getPage(index);
-    const content = await page.getTextContent();
-    const lines = [];
-    let line = '';
-    let lastY = null;
-
-    content.items.forEach((item) => {
-      if (typeof item.str !== 'string') return;
-      const y = Array.isArray(item.transform) ? item.transform[5] : null;
-      if (line && lastY !== null && y !== null && Math.abs(y - lastY) > 2) {
-        lines.push(line);
-        line = '';
+    try {
+      const content = await page.getTextContent().catch(error => {
+        if (!recognize) throw error;
+        return { items: [] };
+      });
+      let result = layoutPdfItems(content.items, page.getViewport?.({ scale: 1 }));
+      const damaged = (result.text.match(/�/g) || []).length > 2;
+      if (recognize && (letters(result.text) < 25 || damaged)) {
+        onProgress?.(index, doc.numPages, 'ocr');
+        signal?.throwIfAborted();
+        try {
+          const scan = await recognize(page);
+          report.ocr.push(index);
+          if (letters(scan.text) > letters(result.text) || (damaged && letters(scan.text) >= 25)) result = scan;
+        } catch {
+          signal?.throwIfAborted();
+          throw new Error('No se pudo reconocer la página ' + index + '. Comprueba la conexión para cargar el lector OCR y reintenta.');
+        }
       }
-      line += item.str;
-      if (item.hasEOL) {
-        lines.push(line);
-        line = '';
-      }
-      lastY = y;
-    });
-    if (line) lines.push(line);
-    pages.push(lines.join('\n'));
-    onProgress?.(index, doc.numPages);
+      signal?.throwIfAborted();
+      const count = letters(result.text);
+      if (count < 3) report.empty.push(index);
+      else if (count < 25 || result.confidence < 70 || result.uncertain ||
+          (result.text.match(/�/g) || []).length > 2) report.uncertain.push(index);
+      pages.push(result.text);
+    } finally {
+      page.cleanup?.();
+    }
   }
-
-  return { text: pages.join('\n\n'), pages: doc.numPages, pageTexts: pages };
+  return { text: pages.join('\n\n'), pages: doc.numPages, pageTexts: pages, report };
 }
 
 /**
  * Ordena el texto en secciones: títulos, escenas, PNJ y recompensas.
  */
-export function formatCampaignSections(rawText) {
-  const text = joinHyphenated(String(rawText || '').replace(/\r\n?/g, '\n'));
-  const lines = text.split('\n').map(cleanLine);
+export function formatCampaignSections(rawText, pageTexts = []) {
+  const pages = pageTexts.length ? pageTexts : [String(rawText || '')];
+  const lines = pages.flatMap((page, i) => [
+    ...joinHyphenated(page.replace(/\r\n?/g, '\n')).split('\n').map(line => ({ text: cleanLine(line), page: i + 1 })),
+    { text: '', page: i + 1 },
+  ]);
   const sections = [];
   let current = null;
   let paragraph = [];
 
+  let pageNumber = 1;
   const ensureCurrent = () => {
     if (!current) {
       current = newSection('Contenido', 'otro');
@@ -108,21 +133,30 @@ export function formatCampaignSections(rawText) {
   };
   const flushParagraph = () => {
     if (!paragraph.length) return;
-    ensureCurrent();
-    current.paragraphs.push(paragraph.join(' '));
+    const content = paragraph.join(' ');
     paragraph = [];
+    // El OCR a veces deja una letra suelta. Descártala antes de asociar la página.
+    if (content.length < 2) return;
+    ensureCurrent();
+    current.paragraphs.push(content);
+    if (pageTexts.length) {
+      current.page ??= pageNumber;
+      (current.paragraphPages ??= []).push(pageNumber);
+    }
   };
 
-  lines.forEach((line, index) => {
+  lines.forEach(({ text: line, page }, index) => {
+    pageNumber = page;
     if (!line || isPageNumber(line)) {
       flushParagraph();
       return;
     }
-    const isolatedTitle = !lines[index - 1] && !lines[index + 1];
+    const isolatedTitle = !lines[index - 1]?.text && !lines[index + 1]?.text;
     const explicitHeading = /^(?:sala|room)\s+\d+/i.test(line) || HEADING_START.test(line) || line === line.toUpperCase() || /^(?:\d+|[IVXLC]+)[.)]\s+/.test(line);
     if (isHeading(line) && (isolatedTitle || explicitHeading)) {
       flushParagraph();
       current = newSection(line, sectionType(line));
+      if (pageTexts.length) current.page = page;
       sections.push(current);
       return;
     }
@@ -131,10 +165,6 @@ export function formatCampaignSections(rawText) {
   flushParagraph();
 
   const cleaned = sections
-    .map((section) => ({
-      ...section,
-      paragraphs: section.paragraphs.filter((paragraph) => paragraph.length > 1),
-    }))
     .filter((section) => section.paragraphs.length > 0 || section.heading !== 'Contenido')
     .map((section, index) => ({ id: `sec-${index + 1}`, ...section }));
 
@@ -179,10 +209,13 @@ function parseCreatures(text) {
     const typed = creatureType.test(lines[type]) && /,|humanoid|bestia|beast|drag[oó]n|monstruosidad|undead/i.test(lines[type]);
     const end = typed ? above(type - 1) : type;
     let start = end;
-    while (start > 0 && end - start < 2 && lines[start - 1] &&
-      /^(?:\(|polimorfizad[ao]$|reducid[ao]$|modificad[ao]$)/i.test(lines[start]) &&
-      !armor.test(lines[start - 1])) start--;
-    const title = lines.slice(start, end + 1).join(' ');
+    for (let count = 0; count < 2 && start > 0; count++) {
+      const prev = above(start - 1);
+      if (prev < 0 || armor.test(lines[prev]) ||
+        !/^(?:\(|polimorfizad[ao]$|reducid[ao]$|modificad[ao]$)/i.test(lines[start])) break;
+      start = prev;
+    }
+    const title = lines.slice(start, end + 1).filter(Boolean).join(' ');
     const named = start >= 0 && /^[A-ZÁÉÍÓÚÑÜ]/.test(title) && title.length <= 90 &&
       !/[.;:]$/.test(title) && !armor.test(title) && !statSubheading.test(title);
     const body = named ? end + 1 : typed ? type : i;
@@ -219,12 +252,47 @@ const firstUsableParagraph = (sections) => sections
   .flatMap((section) => section.paragraphs)
   .find((paragraph) => paragraph.length > 50) || '';
 
-/**
- * Convierte un PDF de aventura y otro de estadísticas en una guía breve para el DM.
- * No inventa contenido: resume y ordena los fragmentos extraídos de ambos documentos.
- */
+const readAloud = /^(?:lee(?:r)? en voz alta|texto para (?:los )?jugadores|read aloud)\s*:\s*/i;
+const chapterTitle = /^(?:cap[ií]tulos?|chapter|parte|part|acto|act|episodio|episode|prólogo|epílogo|apéndice)\b/i;
+
+// La lectura sigue el orden del documento. Los extractos para compartir y las notas
+// se calculan aparte, sin alterar este orden ni asignarles permisos públicos.
+function attachReading(scenes, sections) {
+  if (!scenes.length) return;
+  const intro = sections.slice(0, sections.findIndex(s => s.id === scenes[0].sectionId));
+  if (intro.some(s => s.page && s.paragraphs.length)) {
+    scenes.unshift({ id: 'preface', title: 'Antes de empezar', page: intro.find(s => s.paragraphs.length).page,
+      passages: [], notes: [], type: 'otro' });
+  }
+  const bySection = new Map(scenes.map(scene => [scene.sectionId, scene]));
+  let current = scenes[0];
+  let chapter = '';
+  for (const section of sections) {
+    const own = bySection.get(section.id);
+    if (chapterTitle.test(section.heading)) chapter = section.heading;
+    if (own) {
+      current = own;
+      current.chapter = chapter;
+      current.page = section.page;
+    }
+    if (!section.paragraphs.length) continue;
+    const heading = own ? '' : section.heading;
+    const reading = (current.reading ??= []);
+    section.paragraphs.forEach((paragraph, i) => {
+      const page = section.paragraphPages?.[i] || section.page;
+      const aloud = own && readAloud.test(paragraph);
+      const content = aloud ? paragraph.replace(readAloud, '') : paragraph;
+      const split = content.search(privateCue);
+      const text = split < 0 ? content : content.slice(0, split).trim();
+      if (text) reading.push({ heading, text, page, kind: aloud ? 'Voz alta' :
+        !own || i ? 'Contexto del DM' : 'Trama' });
+      if (split >= 0) reading.push({ heading, text: content.slice(split), page, kind: 'Solo DM' });
+    });
+  }
+}
+
 export function buildAdventureDmGuide(adventureText, statsText, previous = null, pageTexts = []) {
-  const adventure = formatCampaignSections(adventureText);
+  const adventure = formatCampaignSections(adventureText, pageTexts);
   const stats = formatCampaignSections(statsText);
   const sceneSections = [];
   for (const section of adventure.sections) {
@@ -243,10 +311,10 @@ export function buildAdventureDmGuide(adventureText, statsText, previous = null,
   const oldScenes = [...(previous?.scenes || [])];
   const statSections = stats.sections;
 
-  return {
+  const guide = {
     title: adventure.title,
     opening: firstUsableParagraph(adventure.sections),
-    version: 4,
+    version: 5,
     mapLines: pageTexts.flatMap((page, i) => page.split('\n')
       .filter(line => /\b(?:mapas?|planos?|maps?)\b/i.test(line))
       .map(line => ({ page: i + 1, line: cleanLine(line) }))),
@@ -257,7 +325,6 @@ export function buildAdventureDmGuide(adventureText, statsText, previous = null,
       const notes = [];
       const passages = [];
       for (const [i, paragraph] of section.paragraphs.entries()) {
-        const readAloud = /^(?:lee(?:r)? en voz alta|texto para (?:los )?jugadores|read aloud)\s*:\s*/i;
         if (i && !readAloud.test(paragraph)) { notes.push(paragraph); continue; }
         const content = paragraph.replace(readAloud, '');
         const split = content.search(privateCue);
@@ -283,4 +350,6 @@ export function buildAdventureDmGuide(adventureText, statsText, previous = null,
       statSections: stats.sections.length,
     },
   };
+  attachReading(guide.scenes, adventure.sections);
+  return guide;
 }

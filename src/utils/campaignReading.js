@@ -81,14 +81,20 @@ export function chapterStarts(scenes, sections) {
 
 export function storyPages(scene, sections, starts, index) {
   const pages = [];
-  const append = (heading, values, privateText) => {
+  const append = (heading, values, privateText, page, kind) => {
     for (const text of lines(values).flatMap(readingChunks)) {
       const last = pages.at(-1);
-      if (last && last.heading === heading && last.privateText === privateText &&
+      if (last && last.heading === heading && last.privateText === privateText && last.page === page && last.kind === kind &&
           last.text.length + text.length < 760) last.text += '\n\n' + text;
-      else pages.push({ heading, text, privateText });
+      else pages.push({ heading, text, privateText, page, kind });
     }
   };
+  if (scene.reading?.length) {
+    for (const { heading, text, page, kind } of scene.reading) {
+      append(heading, [text], kind !== 'Voz alta', page, kind);
+    }
+    if (pages.length) return pages;
+  }
   const start = starts?.[index];
   if (start >= 0) {
     const end = starts.slice(index + 1).find(i => i > start) ?? sections.length;
@@ -125,6 +131,31 @@ export function readingPosition(director, bookId, scenes) {
   const saved = director.positions?.[bookId];
   const found = Number.isInteger(saved) ? saved : scenes.findIndex(s => s.id === saved);
   return found >= 0 && found < scenes.length ? found : 0;
+}
+
+// Construye el índice solo al abrirlo. Los subtítulos llevan al pasaje exacto,
+// y los enlaces de escena recuperan el último pasaje leído en esa escena.
+export function storyIndex({ scenes, sections, starts }) {
+  const groups = [];
+  scenes.forEach((scene, index) => {
+    const chapter = scene.chapter || '';
+    if (groups.at(-1)?.chapter !== chapter) groups.push({ chapter, entries: [] });
+    const entries = groups.at(-1).entries;
+    const pages = storyPages(scene, sections, starts, index);
+    entries.push({ index, title: scene.title, page: scene.page, search: words(chapter + ' ' + scene.title) });
+    pages.forEach(({ heading, page, text }, part) => {
+      entries.push({ index, part, page, title: heading || text.slice(0, 88),
+        search: words(heading + ' ' + text), hidden: !heading || heading === pages[part - 1]?.heading });
+    });
+  });
+  return groups;
+}
+
+export function filterStoryIndex(groups, query) {
+  const term = words(query);
+  return groups.map(({ chapter, entries }) => ({
+    chapter, entries: entries.filter(entry => term ? entry.search.includes(term) : !entry.hidden),
+  })).filter(group => group.entries.length);
 }
 
 export function moveReading(director, bookId, sceneId, page) {

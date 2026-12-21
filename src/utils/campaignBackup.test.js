@@ -4,6 +4,18 @@ import {
 } from './campaignBackup';
 
 describe('campaign backup files', () => {
+  it('restaura el PDF único, su orden y el informe de lectura sin exigir estadísticas', async () => {
+    const pdf = { id: 'solo', kind: 'adventure-guide', adventureOnly: true, adventureName: 'mina.pdf' };
+    const backup = createCampaignBackup({ campaign: { id: 'a' }, campaignState: { pdfLibrary: [pdf] } });
+    const guide = { scenes: [{ id: 's1', reading: [{ text: 'La mina', page: 6 }] }], statBlocks: [], reports: ['Página 6'] };
+    const record = { campaignId: 'a', sections: [], guide, adventureBlob: new Blob(['%PDF-1.7\nMina']) };
+    const saved = await withCampaignPdfs(backup, async () => record);
+    const { records: [restored] } = preparePdfRestore(normalizeCampaignBackup(JSON.parse(JSON.stringify(saved))), 'b');
+    expect(restored.guide).toEqual(guide);
+    expect(restored.statsBlob).toBeUndefined();
+    expect(await restored.adventureBlob.text()).toBe('%PDF-1.7\nMina');
+  });
+
   it('recupera los originales, la guía y la escena en otra campaña sin compartir los bytes', async () => {
     const backup = createCampaignBackup({
       campaign: { id: 'origen' },
