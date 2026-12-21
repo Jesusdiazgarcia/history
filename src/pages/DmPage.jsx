@@ -6,6 +6,9 @@ import { useReturn, useVisitState } from '../utils/navigation';
 import Icon from '../components/Icon';
 import ArmorShield from '../components/ArmorShield';
 import CampaignPdfPanel from '../components/CampaignPdfPanel';
+import CampaignReader from '../components/CampaignReader';
+import AppSelect from '../components/AppSelect';
+import { chapterStarts, directorLibrary, moduleStory, moveReading, readingPosition } from '../utils/campaignReading';
 import SyncConflictReview from '../components/SyncConflictReview';
 import { getCampaignGuide } from '../utils/pdfStore';
 import { indexSceneLinks } from '../utils/sceneLinks';
@@ -165,6 +168,9 @@ const loadDeferredTopics = (key) => {
 };
 
 function DirectorMode({
+  readingOnly = false,
+  book,
+  campaignGuide,
   topics,
   heroes,
   loot,
@@ -186,36 +192,45 @@ function DirectorMode({
   onOpenPlayerView,
 }) {
   const director = topics.director || {};
-  const book = library.find(pdf => pdf.id === director.bookId);
   const bookId = book?.id;
-  const [source, setSource] = useState(null);
+  const [source, setSource] = useState(() => {
+    if (!book?.module) return null;
+    const guide = moduleStory(campaignGuide, bookId);
+    return { ...guide, links: indexSceneLinks(guide, [], SRD_MONSTERS) };
+  });
   const [query, setQuery] = useState('');
   useEffect(() => {
-    if (!bookId) return;
+    if (!bookId || book?.module) return;
     let active = true;
     let pdfUrl;
     getCampaignGuide(bookId).then(record => {
       if (!active) return;
-      if (!record?.guide) return setSource(false);
+      if (!record?.guide?.scenes?.length) return setSource(false);
       const guide = { ...record.guide, statBlocks: groupStatBlocks(record.guide.statBlocks || []) };
       const links = indexSceneLinks(guide, record.sections, SRD_MONSTERS);
       if (record.adventureBlob) pdfUrl = URL.createObjectURL(record.adventureBlob);
-      setSource({ ...guide, links, pdfUrl });
+      const sections = record.sections || [];
+      const starts = book?.builtin ? chapterStarts(guide.scenes, sections) : null;
+      setSource({ ...guide, links, pdfUrl, sections, starts });
     }).catch(() => { if (active) setSource(false); });
     return () => {
       active = false;
       if (pdfUrl) URL.revokeObjectURL(pdfUrl);
     };
-  }, [bookId]);
+  }, [bookId, book?.module, book?.builtin]);
   if (book && !source) return (
     <section id="director-mode-title" className="director-mode">
-      {source === null ? 'Cargando aventura…' : 'No se pudo leer la guía. Ábrela en el dispositivo donde la importaste.'}
-      <button className="director-mode__quiet-action" onClick={() => onDirect('')}>Volver al modo manual</button>
+      {source === null ? 'Cargando aventura…' : book.builtin
+        ? 'No se pudo abrir el libro. Comprueba la conexión y vuelve a abrir Director.'
+        : 'No se pudo leer la guía. Ábrela en el dispositivo donde la importaste.'}
+      {source === false && <button className="director-mode__quiet-action" onClick={() => onDirect('')}>Volver al modo manual</button>}
     </section>
   );
   const scenes = source?.scenes || [];
-  const index = Math.max(0, scenes.findIndex(item => item.id === director.positions?.[book?.id]));
+  const index = readingPosition(director, bookId, scenes);
   const scene = scenes[index];
+  const reader = scene && <CampaignReader {...{ source, book, index, director, onSave }} />;
+  if (readingOnly) return reader || null;
   const board = topics.playerBoard;
   const sceneId = scene ? book.id + '/' + scene.id : 'manual-' + (topics.session.id || 'prep');
   const draft = director.drafts?.[sceneId] || {};
@@ -233,8 +248,8 @@ function DirectorMode({
       <header className="director-mode__header">
         <div>
           <p className="director-mode__eyebrow"><Icon name="theater_comedy" size={16} /> Modo Director</p>
-          <h2 id="director-mode-title" className="epic-heading text-title-lg text-text-primary">Dirige la escena actual</h2>
-          <p className="text-body-sm text-text-secondary">Lo que narras, lo que ocultas y lo que ya decidió la mesa en un mismo lugar.</p>
+          <h2 id="director-mode-title" className="epic-heading text-title-lg text-text-primary">{book?.name || 'Dirige la escena actual'}</h2>
+          <p className="text-body-sm text-text-secondary">{scene ? 'Lee a tu ritmo. Solo el texto que publiques llegará a los jugadores.' : 'Lo que narras, lo que ocultas y lo que ya decidió la mesa en un mismo lugar.'}</p>
         </div>
         <div className="director-mode__header-actions">
           <button type="button" onClick={onOpenPlayerView} className="director-mode__quiet-action"><Icon name="visibility" size={17} /> Vista jugador</button>
@@ -245,12 +260,10 @@ function DirectorMode({
       <div className="director-mode__layout">
         <aside className="director-mode__rail" aria-label="Estado de la sesión">
           <div className="director-mode__rail-head"><span>Sesión</span><strong>{topics.session?.status === 'active' ? 'En curso' : 'Preparada'}</strong></div>
-          <label className="block p-sm text-label-sm text-text-secondary">Aventura
-            <select className="mt-xs w-full rounded bg-surface-1 p-xs" value={book?.id || ''} onChange={event => onDirect(event.target.value)}>
-              <option value="">Escena manual</option>
-              {library.map(pdf => <option key={pdf.id} value={pdf.id}>{pdf.name}</option>)}
-            </select>
-          </label>
+          <div className="p-sm text-label-sm text-text-secondary">Aventura
+            <AppSelect className="mt-xs" ariaLabel="Aventura del Director" value={bookId || ''} onChange={onDirect}
+              options={[{ value: '', label: 'Escena manual' }, ...library.map(item => ({ value: item.id, label: item.name }))]} />
+          </div>
           {scene ? <>
             <p className="px-sm text-label-sm text-accent-gold">Escena {index + 1} de {scenes.length}</p>
             <div className="max-h-64 overflow-auto">
@@ -270,22 +283,27 @@ function DirectorMode({
         </aside>
 
         <section className="director-mode__stage">
+          {reader}
+          <details key={sceneId} className="director-mode__editor" open={!scene}>
+          <summary className="cursor-pointer py-sm font-semibold text-accent-gold">
+            {scene ? 'Preparar texto para los jugadores' : 'Escribir escena manual'}
+          </summary>
           <div className="director-mode__stage-topline"><span><Icon name="record_voice_over" size={17} /> Texto para narrar</span><span>{unchanged ? 'Publicado' : 'Borrador privado'}</span></div>
           <input aria-label="Título de la escena" placeholder="Título de la escena" value={sceneTitle} onChange={e => edit({ title: e.target.value })} className="director-mode__title-input" />
-          {scene && <details key={sceneId} open className="mt-sm rounded bg-surface-1 p-sm text-body-sm">
-            <summary className="cursor-pointer text-accent-gold">PDF privado · selecciona qué narrar</summary>
+          {scene && (scene.passages?.length || scene.narration) ? <details open className="mt-sm rounded bg-surface-1 p-sm text-body-sm">
+            <summary className="cursor-pointer text-accent-gold">Extractos de la guía · selecciona qué narrar</summary>
             <div className="max-h-64 overflow-auto">
-              {(scene.passages || [scene.narration]).map((part, i) => (
+              {(scene.suggestion ? [scene.suggestion] : scene.passages?.length ? scene.passages : [scene.narration]).map((part, i) => (
                 <div key={i} className="mt-sm border-b border-outline/30">
                   <p>{part}</p>
                   <button className="min-h-11 text-accent-gold" onClick={() => edit({ text: [sceneText, part].filter(Boolean).join('\n\n') })}>Añadir al borrador</button>
                 </div>
               ))}
             </div>
-          </details>}
+          </details> : null}
           <textarea aria-label="Texto para jugadores" value={sceneText} onChange={e => edit({ text: e.target.value })} placeholder="Escribe o añade un fragmento para el grupo…" className="director-mode__narration" rows={5} />
           <div className="director-mode__narration-actions">
-            <span>{scene ? 'Revisa el extracto del PDF antes de compartirlo.' : 'Solo se comparte el título y la narración.'}</span>
+            <span>{scene ? 'Revisa el borrador antes de compartirlo.' : 'Solo se comparte el título y la narración.'}</span>
             <button type="button" disabled={unchanged || !sceneText.trim() || !sceneTitle.trim()} onClick={() => {
               if (scene && !window.confirm('¿Compartir este título y texto con el grupo? Revisa que no haya secretos.\n\n' + sceneTitle + '\n\n' + sceneText)) return;
               onPublishScene({ id: sceneId, title: sceneTitle, description: sceneText });
@@ -293,14 +311,11 @@ function DirectorMode({
               <Icon name="campaign" size={16} /> {published ? 'Actualizar escena' : 'Publicar escena'}
             </button>
           </div>
+          </details>
           {board.sceneTitle && <details className="text-body-sm text-text-secondary">
             <summary className="cursor-pointer py-sm">En la mesa · {board.sceneTitle}</summary>
             <p className="whitespace-pre-wrap">{board.sceneText}</p>
           </details>}
-          {scene && <div className="flex flex-wrap justify-between gap-xs mt-sm">
-            <button className="director-mode__quiet-action" disabled={!index} onClick={() => onDirect(book.id, scenes[index - 1].id)}>Anterior</button>
-            <button className="director-mode__quiet-action" disabled={index === scenes.length - 1} onClick={() => onDirect(book.id, scenes[index + 1].id)}>Siguiente escena</button>
-          </div>}
 
           <div className="director-mode__scene-grid">
             <article className="director-mode__private-note">
@@ -527,7 +542,7 @@ export default function DmPage() {
   const [topicReview, setTopicReview] = useState(null);
   const topics = reconciliation.value;
   const hasConflict = reconciliation.conflicts.length > 0;
-  const setTopics = (updater, resolve = false) => {
+  const setTopics = (updater, { resolve = false, privateOnly = false } = {}) => {
     const previous = topics;
     const next = normalizeTopics(typeof updater === 'function' ? updater(previous) : updater);
     setTopicsByCampaign((current) => ({ ...current, [topicsKey]: next }));
@@ -546,7 +561,7 @@ export default function DmPage() {
     } else {
       const { privateTopics: nextPrivateTopics, publicTopics } = splitDmTopics(next);
       updatePrivateCampaignState({ dmTopics: nextPrivateTopics });
-      updateCampaignState((current) => ({
+      if (!privateOnly || deferredEntry?.status === 'pending') updateCampaignState((current) => ({
         playerInfo: { ...(current.playerInfo || {}), ...publicTopics },
       }));
       setDeferredTopicsByCampaign((current) => {
@@ -564,15 +579,16 @@ export default function DmPage() {
   };
   const [tab, setTab] = useVisitState('dmTab', 'quests');
   const [dmArea, setDmArea] = useVisitState('dmArea', searchParams.get('area') === 'director' ? 'director' : 'preparar');
-  const saveDirector = patch => setTopics(current => ({ ...current, director: { ...current.director, ...patch } }));
-  const direct = (bookId, sceneId) => {
-    const route = topics.director?.routes?.[bookId] || [];
-    saveDirector(sceneId ? {
-      bookId, positions: { ...topics.director?.positions, [bookId]: sceneId },
-      routes: { ...topics.director?.routes, [bookId]: route.at(-1) === sceneId ? route : [...route, sceneId].slice(-20) },
-    } : { bookId });
+  const saveDirector = patch => setTopics(current => ({
+    ...current, director: { ...current.director, ...patch },
+  }), { privateOnly: true });
+  const openDirector = () => {
     setDmArea('director');
-    window.requestAnimationFrame(() => document.getElementById('director-mode-title')?.scrollIntoView({ block: 'center' }));
+    window.requestAnimationFrame(() => document.querySelector('.director-mode')?.scrollIntoView({ block: 'start' }));
+  };
+  const direct = (bookId, sceneId) => {
+    saveDirector(sceneId ? moveReading(topics.director || {}, bookId, sceneId) : { bookId });
+    openDirector();
   };
   const [sessionFocus, setSessionFocus] = useState(false);
   const [prepStep, setPrepStep] = useState(0);
@@ -629,6 +645,14 @@ export default function DmPage() {
           : [],
       }
     : null;
+  const { books, loaded } = directorLibrary(campaignGuide, campaignState.pdfLibrary, CAMPAIGN_OPTIONS);
+  const selectedBook = topics.director?.bookId;
+  const activeBook = selectedBook === '' ? null :
+    books.find(item => item.id === selectedBook) || loaded || (books.length === 1 ? books[0] : null);
+  const resumeBook = activeBook || loaded;
+  const directorProps = {
+    topics, campaignGuide, book: activeBook, library: books, onDirect: direct, onSave: saveDirector,
+  };
   const campaignCover = typeof campaignState.sharedCampaignCover === 'string' &&
     campaignState.sharedCampaignCover.startsWith('data:image/')
     ? campaignState.sharedCampaignCover
@@ -703,6 +727,7 @@ export default function DmPage() {
       }
     }
     setCampaignModuleToLoad(null);
+    openDirector();
     toast(
       `${mode === 'merge'
         ? `Guía cargada y listas integradas sin duplicar: ${mod.name}`
@@ -1583,13 +1608,13 @@ export default function DmPage() {
                   toast('La mesa cambió durante la revisión. Vuelve a comparar los cambios.', 'gold');
                   return;
                 }
-                setTopics(resolved.value, true);
+                setTopics(resolved.value, { resolve: true });
               }} />
           )}
         </section>}
         {dmArea === 'director' && (
           <DirectorMode
-            topics={topics}
+            {...directorProps}
             heroes={sessionParticipants}
             loot={lootOffers}
             onReviewEncounter={sceneEncounter => navigate('/combate', { state: { sceneEncounter, campaign: activeCampaign?.id || 'baldur' } })}
@@ -1599,10 +1624,7 @@ export default function DmPage() {
             liveTable={liveTable}
             decisionDraft={decisionDraft}
             setDecisionDraft={setDecisionDraft}
-            key={topicsKey + (topics.director?.bookId || '')}
-            library={(campaignState.pdfLibrary || []).filter(pdf => pdf.kind === 'adventure-guide')}
-            onSave={saveDirector}
-            onDirect={direct}
+            key={topicsKey + (activeBook?.id || '')}
             onClear={clearPublishedScene}
             onPublishScene={publishScene}
             onRevealClue={revealSessionClue}
@@ -1700,6 +1722,15 @@ export default function DmPage() {
                 {sessionFocus ? 'Mostrar herramientas' : 'Enfocar sesión'}
               </button>
             </div>
+            {activeBook && (sessionFocus ? (
+              <div className="mt-md">
+                <DirectorMode key={topicsKey + activeBook.id} {...directorProps} readingOnly />
+              </div>
+            ) : (
+              <button type="button" onClick={openDirector} className="director-mode__quiet-action mt-sm">
+                <Icon name="auto_stories" size={17} /> Leer trama · {activeBook.name}
+              </button>
+            ))}
             {sessionFocus && (
               <div className="mt-md grid grid-cols-1 gap-sm lg:grid-cols-2">
                 <article className="rounded-lg border-subtle bg-surface-2 p-sm lg:col-span-2">
@@ -1807,6 +1838,13 @@ export default function DmPage() {
               </button>
             </div>
           </div>
+          {resumeBook && (
+            <button type="button" className="director-mode__quiet-action lg:col-span-2"
+              onClick={() => direct(resumeBook.id)}>
+              <Icon name="auto_stories" size={18} />
+              {topics.director?.positions?.[resumeBook.id] ? 'Continuar trama' : 'Leer trama'} · {resumeBook.name}
+            </button>
+          )}
           <details className="lg:col-span-2 rounded-lg border-subtle bg-surface-1 p-md">
             <summary className="cursor-pointer text-accent-gold font-semibold">
               Resumen de sesión {needsAttention.length > 0 && `· Atención pendiente (${needsAttention.length})`}
@@ -1955,6 +1993,10 @@ export default function DmPage() {
               <span key={step} className={`h-1 rounded-full ${step <= prepStep ? 'bg-accent-gold' : 'bg-surface-2'}`} />
             ))}
           </div>
+          {loaded && activeBook && loaded.id !== activeBook.id &&
+            <button type="button" className="director-mode__quiet-action mb-sm" onClick={() => direct(loaded.id)}>
+              <Icon name="auto_stories" size={18} /> Leer trama · {loaded.name}
+            </button>}
           {campaignGuide && (
             <details className="mb-md rounded-lg border border-accent-gold/35 bg-surface-2 p-sm">
               <summary className="min-h-11 cursor-pointer py-xs text-label-lg font-semibold text-accent-gold">

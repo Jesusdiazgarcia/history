@@ -15,7 +15,7 @@ describe('campaign backup files', () => {
         playerInfo: { playerBoard: { sceneId: 'book/s1' } },
       },
       privateCampaignState: { dmTopics: { director: {
-        bookId: 'book', positions: { book: 2 }, drafts: { 'book/s1': 'Secreto' }, routes: { book: ['s1'] },
+        bookId: 'book', positions: { book: 2 }, drafts: { 'book/s1': 'Secreto' }, routes: { book: ['s1'] }, pages: { 'book/s1': 3 },
       } } },
     });
     const blob = new Blob(['%PDF-1.7\n', new Uint8Array(30000).fill(255), '%%EOF']);
@@ -41,7 +41,7 @@ describe('campaign backup files', () => {
     expect(JSON.stringify(state).length).toBeLessThan(1000);
     expect(state.playerInfo.playerBoard.sceneId).toBe(book.id + '/s1');
     expect(privateState.dmTopics.director).toEqual({
-      bookId: book.id, positions: { [book.id]: 2 }, drafts: { [book.id + '/s1']: 'Secreto' }, routes: { [book.id]: ['s1'] },
+      bookId: book.id, positions: { [book.id]: 2 }, drafts: { [book.id + '/s1']: 'Secreto' }, routes: { [book.id]: ['s1'] }, pages: { [book.id + '/s1']: 3 },
     });
     parsed.pdfAttachments[1].files.statsBlob.data = '';
     expect(() => preparePdfRestore(parsed, 'destino')).toThrow(/dañado/);

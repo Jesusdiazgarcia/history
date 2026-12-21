@@ -1,3 +1,5 @@
+import { moduleBookId } from './campaignReading';
+
 function createEntries(items, createId) {
   return items.map((item) => ({ ...item, id: createId() }));
 }
@@ -35,13 +37,16 @@ export function buildCampaignModuleLoadPatch(
     ? current.sessionPrep
     : {};
 
+  const bookId = moduleBookId(campaignModule);
   return {
+    director: { ...current.director, bookId },
     quests: collection('quests', 'title'),
     npcs: collection('npcs', 'name'),
     places: collection('places', 'name'),
     sessionPrep: {
       ...previousPrep,
       campaignGuide: {
+        bookId,
         name: campaignModule.name,
         levelRange: `${campaignModule.minLevel}–${campaignModule.maxLevel}`,
         hook: campaignModule.hook || '',

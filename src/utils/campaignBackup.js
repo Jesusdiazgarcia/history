@@ -185,7 +185,7 @@ export function preparePdfRestore(backup, campaignId) {
     const director = topics?.director;
     if (!director) continue;
     director.bookId = rename(director.bookId);
-    for (const field of ['positions', 'routes', 'drafts']) {
+    for (const field of ['positions', 'routes', 'drafts', 'pages']) {
       if (director[field]) director[field] = Object.fromEntries(
         Object.entries(director[field]).map(([key, value]) => [rename(key), value]));
     }

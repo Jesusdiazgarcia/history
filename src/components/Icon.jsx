@@ -6,6 +6,7 @@ import {
   MdQuestionMark, MdSchool, MdShield, MdOutlineShield, MdCasino, MdPsychology,
   MdWarning, MdAutoAwesome, MdFavorite, MdHourglassBottom, MdBedtime, MdInventory2,
   MdTrendingUp, MdVolunteerActivism, MdClose,
+  MdTheaterComedy, MdVisibility, MdPlayCircle, MdLock, MdGroups, MdHistory, MdAltRoute, MdRecordVoiceOver,
 } from 'react-icons/md';
 
 // Las acciones, los selectores y la ayuda siguen siendo legibles sin la fuente remota.
@@ -18,6 +19,8 @@ const symbols = new Map(Object.entries({
   warning:MdWarning, auto_awesome:MdAutoAwesome, favorite:MdFavorite,
   hourglass_bottom:MdHourglassBottom, bedtime:MdBedtime, inventory_2:MdInventory2,
   trending_up:MdTrendingUp, volunteer_activism:MdVolunteerActivism, close:MdClose,
+  theater_comedy:MdTheaterComedy, visibility:MdVisibility, play_circle:MdPlayCircle, lock:MdLock,
+  groups:MdGroups, history:MdHistory, alt_route:MdAltRoute, record_voice_over:MdRecordVoiceOver,
 }).map(([key, glyph]) => [key, createElement(glyph, { size:'1em', style:{ display:'block' } })]));
 
 export default function Icon({ name, size = 18, className = '', fill = false }) {

@@ -1,5 +1,5 @@
 import { buildAdventureDmGuide, extractPdfText, formatCampaignSections } from './pdfText';
-import { loadBuiltinPdfRecord } from './campaignLibrary';
+import { isBuiltinPdfId, loadBuiltinPdfRecord } from './campaignLibrary';
 
 const DB_NAME = 'dd5e-pdfs';
 const STORE_NAME = 'files';
@@ -66,11 +66,8 @@ export const getPdfFile = (id) => runRequest('readonly', (store) => store.get(id
 
 // Las guías antiguas conservan sus archivos y los identificadores usados por los borradores.
 export async function getCampaignGuide(id) {
+  if (isBuiltinPdfId(id)) return loadBuiltinPdfRecord(id);
   const record = await getPdfFile(id);
-  if (!record) {
-    // Los PDFs de la biblioteca incluida se sirven desde public/campaign-library.
-    return loadBuiltinPdfRecord(id).catch(() => null);
-  }
   if (!record?.guide || record.guide.version >= 4) return record;
   if (!record.adventureBlob || !record.statsBlob) return record;
   try {
