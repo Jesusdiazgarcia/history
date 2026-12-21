@@ -133,29 +133,126 @@ export function readingPosition(director, bookId, scenes) {
   return found >= 0 && found < scenes.length ? found : 0;
 }
 
+const normalizeWithMap = (text) => {
+  const raw = String(text ?? '');
+  let normalized = '';
+  const map = [];
+  let space = false;
+  for (let i = 0; i < raw.length; i++) {
+    const base = raw[i].normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    for (const char of base) {
+      if (/[a-z0-9]/.test(char)) {
+        if (space && normalized.length) {
+          normalized += ' ';
+          map.push(i);
+        }
+        space = false;
+        normalized += char;
+        map.push(i);
+      } else {
+        space = true;
+      }
+    }
+  }
+  return { normalized, map };
+};
+
+// Texto continuo normalizado de cada escena con correspondencia a sus pasajes.
+function sceneCorpus(pages) {
+  const rawPages = pages.map(page => page.text || '');
+  const offsets = [];
+  let joined = '';
+  rawPages.forEach((text, i) => {
+    if (i) joined += ' ';
+    offsets.push(joined.length);
+    joined += text;
+  });
+  const { normalized, map } = normalizeWithMap(joined);
+  const partFor = (absolute) => {
+    for (let i = offsets.length - 1; i >= 0; i--) {
+      if (absolute >= offsets[i]) return i;
+    }
+    return 0;
+  };
+  return {
+    joined,
+    normalized,
+    rawPages,
+    map: map.map(absolute => {
+      const part = partFor(absolute);
+      return { absolute, part, raw: absolute - offsets[part] };
+    }),
+  };
+}
+
 // Construye el índice solo al abrirlo. Los subtítulos llevan al pasaje exacto,
 // y los enlaces de escena recuperan el último pasaje leído en esa escena.
 export function storyIndex({ scenes, sections, starts }) {
   const groups = [];
   scenes.forEach((scene, index) => {
     const chapter = scene.chapter || '';
-    if (groups.at(-1)?.chapter !== chapter) groups.push({ chapter, entries: [] });
-    const entries = groups.at(-1).entries;
+    if (groups.at(-1)?.chapter !== chapter) groups.push({ chapter, entries: [], searchable: [] });
+    const group = groups.at(-1);
     const pages = storyPages(scene, sections, starts, index);
-    entries.push({ index, title: scene.title, page: scene.page, search: words(chapter + ' ' + scene.title) });
-    pages.forEach(({ heading, page, text }, part) => {
-      entries.push({ index, part, page, title: heading || text.slice(0, 88),
-        search: words(heading + ' ' + text), hidden: !heading || heading === pages[part - 1]?.heading });
+    const title = scene.privateTitle || scene.title;
+    group.entries.push({
+      id: `scene-${index}`, index, title, page: scene.page,
+      search: words(chapter + ' ' + scene.title + ' ' + (scene.privateTitle || '')), scene: true,
     });
+    pages.forEach(({ heading, page }, part) => {
+      if (!heading || heading === pages[part - 1]?.heading) return;
+      group.entries.push({
+        id: `heading-${index}-${part}`, index, part, page: page || scene.page,
+        title: heading, search: words(heading), hidden: false,
+      });
+    });
+    group.searchable.push({ index, pages, corpus: sceneCorpus(pages) });
   });
   return groups;
 }
 
 export function filterStoryIndex(groups, query) {
   const term = words(query);
-  return groups.map(({ chapter, entries }) => ({
-    chapter, entries: entries.filter(entry => term ? entry.search.includes(term) : !entry.hidden),
-  })).filter(group => group.entries.length);
+  return groups.map(({ chapter, entries, searchable = [] }) => {
+    if (!term) return { chapter, entries: entries.filter(entry => !entry.hidden) };
+    const found = [];
+    for (const entry of entries) {
+      if (entry.search?.includes(term)) found.push(entry);
+    }
+    for (const { index, pages, corpus } of searchable) {
+      const { joined, normalized, rawPages, map } = corpus;
+      if (!normalized) continue;
+      let from = 0;
+      while (from < normalized.length) {
+        const at = normalized.indexOf(term, from);
+        if (at < 0) break;
+        const end = at + term.length;
+        const before = at === 0 || normalized[at - 1] === ' ';
+        const after = end >= normalized.length || normalized[end] === ' ';
+        if (before && after) {
+          const startInfo = map[at];
+          const endInfo = map[end - 1];
+          const part = startInfo.part;
+          const rawStart = startInfo.raw;
+          const partEnd = endInfo.part === part ? endInfo.raw + 1 : rawPages[part].length;
+          const absoluteStart = startInfo.absolute;
+          const absoluteEnd = endInfo.absolute + 1;
+          const snippetStart = Math.max(0, absoluteStart - 30);
+          const snippetEnd = Math.min(joined.length, Math.max(absoluteEnd + 50, absoluteStart + 80));
+          const snippet = joined.slice(snippetStart, snippetEnd).replace(/\s+/g, ' ').trim();
+          found.push({
+            id: `match-${index}-${part}-${rawStart}-${at}`,
+            index, part, page: pages[part]?.page,
+            title: (snippetStart > 0 ? '…' : '') + snippet + (snippetEnd < joined.length ? '…' : ''),
+            match: { start: rawStart, end: Math.min(partEnd, rawPages[part].length) },
+            hidden: false,
+          });
+        }
+        from = at + Math.max(1, term.length);
+      }
+    }
+    return { chapter, entries: found };
+  }).filter(group => group.entries.length);
 }
 
 export function moveReading(director, bookId, sceneId, page) {

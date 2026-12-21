@@ -74,3 +74,67 @@ it('acepta la ficha con título separado por huecos de maquetación', () => {
   const guide = buildAdventureDmGuide('', 'Oso Negro\n\nPolimorfizado\n\nBestia mediana, neutral\n\nClase de Armadura 11');
   expect(guide.statBlocks[0].title).toBe('Oso Negro Polimorfizado');
 });
+
+it('reconoce una página mixta con cabecera nativa y una gran zona sin texto', async () => {
+  const page = {
+    getViewport: () => ({ width: 600, height: 800, convertToViewportPoint: (x, y) => [x, 800 - y] }),
+    getTextContent: async () => ({ items: [item('Capítulo 1. La mina perdida de Phandelver', 30, 740, 250, 12)] }),
+    cleanup: () => {},
+  };
+  const mixedDoc = { numPages: 1, getPage: async () => page };
+  const recognize = vi.fn().mockResolvedValue({
+    text: 'Capítulo 1. La mina perdida de Phandelver\n\nLa entrada está vigilada por dos goblins.',
+    confidence: 88,
+  });
+  const result = await readPdfPages(mixedDoc, null, {
+    recognize, pageInfo: async () => ({ images: 2, ops: 120 }),
+  });
+  expect(recognize).toHaveBeenCalledTimes(1);
+  expect(result.pageTexts[0].match(/Phandelver/g)).toHaveLength(1);
+  expect(result.pageTexts[0]).toContain('La entrada está vigilada');
+  expect(result.report.ocr).toEqual([1]);
+});
+
+it('marca una página mixta incompleta cuando el OCR no cubre el hueco', async () => {
+  const page = {
+    getViewport: () => ({ width: 600, height: 800, convertToViewportPoint: (x, y) => [x, 800 - y] }),
+    getTextContent: async () => ({ items: [item('Capítulo 1. La mina perdida de Phandelver', 30, 740, 250, 12)] }),
+    cleanup: () => {},
+  };
+  const recognize = vi.fn().mockResolvedValue({ text: '', confidence: 20 });
+  const result = await readPdfPages({ numPages: 1, getPage: async () => page }, null, {
+    recognize, pageInfo: async () => ({ images: 2, ops: 120 }),
+  });
+  expect(recognize).toHaveBeenCalledTimes(1);
+  expect(result.pageTexts[0]).toContain('Phandelver');
+  expect(result.report.incomplete).toContain(1);
+  expect(result.report.uncertain).toContain(1);
+});
+
+it('distingue un mapa ilustrado de una página en blanco y de una lectura fallida', async () => {
+  const mapPage = { getTextContent: async () => ({ items: [] }), cleanup: () => {} };
+  const blankPage = { getTextContent: async () => ({ items: [] }), cleanup: () => {} };
+  const recognize = vi.fn().mockResolvedValue({ text: '', confidence: 12 });
+  const result = await readPdfPages({ numPages: 2, getPage: async n => n === 1 ? mapPage : blankPage }, null, {
+    recognize,
+    pageInfo: async page => page === mapPage ? { images: 4, ops: 300 } : { images: 0, ops: 1 },
+  });
+  expect(result.report.empty).toEqual([1, 2]);
+  expect(result.report.illustrated).toEqual([1]);
+  expect(result.report.uncertain).toEqual([]);
+});
+
+it('libera la página al fallar el OCR y permite reintentar sin conservar restos', async () => {
+  const cleanup = vi.fn();
+  const page = { getTextContent: async () => ({ items: [] }), cleanup };
+  const failingDoc = { numPages: 1, getPage: async () => page };
+  const recognize = vi.fn()
+    .mockRejectedValueOnce(new Error('modelo'))
+    .mockResolvedValueOnce({ text: 'La mina está cerrada y nadie puede entrar hoy.', confidence: 90 });
+  await expect(readPdfPages(failingDoc, null, { recognize })).rejects.toThrow(/página 1/);
+  expect(cleanup).toHaveBeenCalledTimes(1);
+  const result = await readPdfPages(failingDoc, null, { recognize });
+  expect(result.pageTexts[0]).toContain('La mina');
+  expect(result.report.ocr).toEqual([1]);
+  expect(result.report.uncertain).toEqual([]);
+});

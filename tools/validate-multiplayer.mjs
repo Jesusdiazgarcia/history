@@ -87,6 +87,28 @@ async function validate() {
     assert.equal((await as(dm,'select * from campaign_private_state')).length,1);
     assert.equal((await as(first,'select * from campaign_private_state')).length,0);
   });
+  await test('La biblioteca de PDF heredada se migra al estado privado', async () => {
+    await db.exec('set session_replication_role = replica');
+    await db.query("update campaigns set state = state || $1::jsonb where id='test'",
+      [JSON.stringify({ pdfLibrary: [{ id: 'imp', name: 'El alcalde es el traidor.pdf' }] })]);
+    await db.exec('set session_replication_role = origin');
+    assert.equal((await read(dm)).state.pdfLibrary[0].name, 'El alcalde es el traidor.pdf');
+    await db.exec(await readFile(new URL('../supabase_schema.sql', import.meta.url), 'utf8'));
+    const dmRow = await read(dm);
+    const playerRow = await read(first);
+    assert.equal(dmRow.state.pdfLibrary, undefined);
+    assert.ok(!JSON.stringify(playerRow.state).includes('alcalde'));
+    const [priv] = await as(dm, "select state from campaign_private_state where campaign_id='test'");
+    assert.equal(priv.state.pdfLibrary[0].name, 'El alcalde es el traidor.pdf');
+    assert.equal(priv.state.dmTopics.secret, 'pista');
+    assert.equal((await as(first,'select * from campaign_private_state')).length,0);
+    const row = await read(first);
+    row.state.pdfLibrary = [{ id: 'nuevo', name: 'Secreto.pdf' }];
+    assert.equal(await update(first, row), 1);
+    const after = await read(first);
+    assert.equal(after.state.pdfLibrary, undefined);
+    assert.ok(!JSON.stringify(after.state).includes('Secreto.pdf'));
+  });
   await test('Dos jugadores eligen ficha desde la misma versión y reintentan', async () => {
     const a = await read(first);
     const base = await read(second);

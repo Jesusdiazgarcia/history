@@ -333,8 +333,9 @@
 .campaign-reader__contents input { width: 100%; padding: .6rem; background: var(--bg-surface-2); border-radius: .4rem; min-height: 44px; }
 .campaign-reader__contents h4 { color: var(--accent-gold); font-size: .85rem; padding: .8rem .45rem .25rem; }
 .campaign-reader__contents button { width: 100%; text-align: left; padding: .45rem; border-radius: .35rem; }
+.campaign-reader__contents button span { min-width: 0; overflow-wrap: anywhere; }
 .campaign-reader__contents button.is-subsection { padding-left: 1.2rem; color: var(--text-secondary); font-size: .84rem; }
-.campaign-reader .campaign-reader__contents small { white-space: nowrap; margin: 0; }
+.campaign-reader .campaign-reader__contents small { white-space: nowrap; margin: 0; flex: 0 0 auto; }
 .campaign-reader__contents button:is(:hover, [aria-current]) { background: var(--ambient-gold); color: var(--accent-gold); }
 .campaign-reader__passage {
   max-width: 64ch;
@@ -350,6 +351,12 @@
   font-size: clamp(1rem, 1.3vw, 1.125rem);
   line-height: 1.72;
   white-space: pre-line;
+}
+.campaign-reader__passage mark {
+  color: inherit;
+  background: var(--ambient-gold);
+  outline: 1px solid var(--accent-gold);
+  border-radius: .15rem;
 }
 .campaign-reader__jump summary { min-height: 44px; cursor: pointer; font-size: .9rem; }
 .campaign-reader__jump summary::-webkit-details-marker { display: none; }

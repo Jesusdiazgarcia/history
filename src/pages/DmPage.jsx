@@ -271,7 +271,7 @@ function DirectorMode({
                 <button key={item.id} type="button" aria-current={i === index ? 'step' : undefined}
                   className={'director-mode__scene-status w-full text-left' + (i === index ? ' is-current' : '')}
                   onClick={() => onDirect(book.id, item.id)}>
-                  <span>{i + 1}</span><b title={item.title}>{director.drafts?.[book.id + '/' + item.id]?.optional && '◇ '}{item.title}</b>
+                  <span>{i + 1}</span><b title={item.privateTitle || item.title}>{director.drafts?.[book.id + '/' + item.id]?.optional && '◇ '}{item.privateTitle || item.title}</b>
                   {i === index && <Icon name="play_circle" size={18} />}
                 </button>
               ))}
@@ -645,7 +645,9 @@ export default function DmPage() {
           : [],
       }
     : null;
-  const { books, loaded } = directorLibrary(campaignGuide, campaignState.pdfLibrary, CAMPAIGN_OPTIONS);
+  const { books, loaded } = directorLibrary(campaignGuide,
+    Array.isArray(privateCampaignState.pdfLibrary) ? privateCampaignState.pdfLibrary : campaignState.pdfLibrary,
+    CAMPAIGN_OPTIONS);
   const selectedBook = topics.director?.bookId;
   const activeBook = selectedBook === '' ? null :
     books.find(item => item.id === selectedBook) || loaded || (books.length === 1 ? books[0] : null);
@@ -718,7 +720,7 @@ export default function DmPage() {
       const meta = BUILTIN_PDFS.find((pdf) => pdf.id === mod.pdfId);
       if (meta) {
         const entry = buildBuiltinLibraryEntry(meta);
-        updateCampaignState((current) => {
+        updatePrivateCampaignState((current) => {
           const library = Array.isArray(current.pdfLibrary) ? current.pdfLibrary : [];
           if (library.some((pdf) => pdf.id === entry.id)) return {};
           addedPdf = true;
@@ -3355,8 +3357,8 @@ export default function DmPage() {
               key={activeCampaign?.id || 'baldur'}
               onDirect={direct}
               campaignId={activeCampaign?.id || 'baldur'}
-              pdfs={Array.isArray(campaignState.pdfLibrary) ? campaignState.pdfLibrary : []}
-              onChange={(pdfLibrary) => updateCampaignState({ pdfLibrary })}
+              pdfs={Array.isArray(privateCampaignState.pdfLibrary) ? privateCampaignState.pdfLibrary : []}
+              onChange={(pdfLibrary) => updatePrivateCampaignState({ pdfLibrary })}
               toast={toast}
             />
           </section>

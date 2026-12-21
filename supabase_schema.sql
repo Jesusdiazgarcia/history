@@ -45,10 +45,24 @@ from public.campaigns
 where state ? 'dmTopics' or state ? 'dmTools'
 on conflict (campaign_id) do nothing;
 
+-- Move the imported PDF library metadata to the owner-only state.
+insert into public.campaign_private_state (campaign_id, state)
+select
+  id,
+  jsonb_build_object('pdfLibrary', state -> 'pdfLibrary')
+from public.campaigns
+where state ? 'pdfLibrary'
+on conflict (campaign_id) do update
+set state = case
+      when campaign_private_state.state ? 'pdfLibrary' then campaign_private_state.state
+      else campaign_private_state.state || excluded.state
+    end,
+    updated_at = now();
+
 update public.campaigns
 set state = case
   when state ? 'dmTopics' then
-    (state - 'dmTopics' - 'dmTools') || jsonb_build_object(
+    (state - 'dmTopics' - 'dmTools' - 'pdfLibrary') || jsonb_build_object(
       'playerInfo',
       jsonb_strip_nulls(jsonb_build_object(
         'attendance', state -> 'dmTopics' -> 'attendance',
@@ -59,9 +73,9 @@ set state = case
         else '{}'::jsonb
       end
     )
-  else state - 'dmTopics' - 'dmTools'
+  else state - 'dmTopics' - 'dmTools' - 'pdfLibrary'
 end
-where state ? 'dmTopics' or state ? 'dmTools';
+where state ? 'dmTopics' or state ? 'dmTools' or state ? 'pdfLibrary';
 
 create or replace function public.strip_private_campaign_data()
 returns trigger
@@ -69,7 +83,7 @@ language plpgsql
 set search_path = pg_catalog, public
 as $$
 begin
-  new.state := coalesce(new.state, '{}'::jsonb) - 'dmTopics' - 'dmTools';
+  new.state := coalesce(new.state, '{}'::jsonb) - 'dmTopics' - 'dmTools' - 'pdfLibrary';
   return new;
 end;
 $$;
@@ -148,7 +162,7 @@ begin
     p_campaign_id,
     left(trim(p_campaign_name), 100),
     coalesce(p_characters, '[]'::jsonb),
-    coalesce(p_state, '{}'::jsonb) - 'dmTopics' - 'dmTools'
+    coalesce(p_state, '{}'::jsonb) - 'dmTopics' - 'dmTools' - 'pdfLibrary'
   );
 
   insert into public.campaign_members (campaign_id, user_id, role)
@@ -163,8 +177,11 @@ begin
   insert into public.campaign_private_state (campaign_id, state)
   values (
     p_campaign_id,
-    case
+    (case
       when jsonb_typeof(p_private_state) = 'object' then p_private_state
+      else '{}'::jsonb
+    end) || case
+      when p_state ? 'pdfLibrary' then jsonb_build_object('pdfLibrary', p_state -> 'pdfLibrary')
       else '{}'::jsonb
     end
   );

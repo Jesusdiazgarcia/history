@@ -68,7 +68,7 @@ export const getPdfFile = (id) => runRequest('readonly', (store) => store.get(id
 export async function getCampaignGuide(id) {
   if (isBuiltinPdfId(id)) return loadBuiltinPdfRecord(id);
   const record = await getPdfFile(id);
-  if (!record?.guide || record.guide.version >= 4) return record;
+  if (!record?.guide || record.guide.version >= 6) return record;
   if (!record.adventureBlob || !record.statsBlob) return record;
   try {
     const adventure = await extractPdfText(record.adventureBlob, null, { ocr: false });
@@ -77,7 +77,7 @@ export async function getCampaignGuide(id) {
     if (!guide.scenes.length || !guide.statBlocks.length) return record;
     const ids = new Set(guide.scenes.map(scene => scene.id));
     if (record.guide.scenes?.some(scene => !ids.has(scene.id))) return record;
-    const updated = { ...record, guide, sections: formatCampaignSections(adventure.text).sections };
+    const updated = { ...record, guide, sections: formatCampaignSections(adventure.text, adventure.pageTexts).sections };
     await savePdfFile(updated);
     return updated;
   } catch {

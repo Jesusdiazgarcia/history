@@ -1,7 +1,8 @@
 import { createWorker, PSM } from 'tesseract.js';
 import { arrangePage } from './pdfLayout';
 
-export async function openOcr(language = 'spa') {
+export async function openOcr(language = 'spa', signal) {
+  signal?.throwIfAborted();
   const base = new URL(import.meta.env.BASE_URL + 'ocr/', window.location.origin).href;
   const worker = await new Promise((resolve, reject) => {
     createWorker(language === 'eng' ? 'eng' : 'spa', 1, {
@@ -10,10 +11,18 @@ export async function openOcr(language = 'spa') {
       errorHandler: reject,
     }).then(resolve, reject);
   });
-  await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
+  try {
+    signal?.throwIfAborted();
+    await worker.setParameters({ tessedit_pageseg_mode: PSM.AUTO });
+    signal?.throwIfAborted();
+  } catch (error) {
+    await worker.terminate().catch(() => {});
+    throw error;
+  }
   return {
     close: () => worker.terminate(),
-    async recognize(page, signal) {
+    async recognize(page, scanSignal) {
+      scanSignal?.throwIfAborted();
       const baseView = page.getViewport({ scale: 1 });
       const scale = Math.min(3, 2500 / Math.max(baseView.width, baseView.height));
       const viewport = page.getViewport({ scale });
@@ -22,13 +31,20 @@ export async function openOcr(language = 'spa') {
       canvas.height = Math.ceil(viewport.height);
       try {
         await page.render({ canvas, viewport }).promise;
-        signal?.throwIfAborted();
-        const { data } = await cancellableScan(worker, canvas, signal);
-        const lines = (data.blocks || []).flatMap(block => block.paragraphs.flatMap(p => p.lines))
-          .filter(line => line.text.trim()).map(({ bbox, text }) => ({
-            x: bbox.x0, right: bbox.x1, y: bbox.y1, height: bbox.y1 - bbox.y0, text: text.trim(),
-          }));
-        return { ...(lines.length ? arrangePage(lines, canvas.height) : { text: data.text }), confidence: data.confidence };
+        scanSignal?.throwIfAborted();
+        const { data } = await cancellableScan(worker, canvas, scanSignal);
+        const rawLines = (data.blocks || []).flatMap(block => block.paragraphs.flatMap(p => p.lines))
+          .filter(line => line.text.trim());
+        const lines = rawLines.map(({ bbox, text }) => ({
+          x: bbox.x0 / canvas.width, right: bbox.x1 / canvas.width,
+          y: bbox.y1 / canvas.height, height: (bbox.y1 - bbox.y0) / canvas.height,
+          text: text.trim(),
+        }));
+        const pageLines = rawLines.map(({ bbox, text }) => ({
+          x: bbox.x0, right: bbox.x1, y: bbox.y1, height: bbox.y1 - bbox.y0, text: text.trim(),
+        }));
+        const arranged = pageLines.length ? arrangePage(pageLines, canvas.height) : { text: data.text };
+        return { ...arranged, confidence: data.confidence, lines };
       } finally {
         canvas.width = canvas.height = 0;
       }

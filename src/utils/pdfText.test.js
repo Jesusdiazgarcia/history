@@ -79,6 +79,98 @@ it('mantiene atributos y acciones con su criatura', () => {
   expect(groupStatBlocks(guide.statBlocks)).toEqual(guide.statBlocks);
 });
 
+it('mantiene privado un bloque SOLO DM aunque haya líneas en blanco o un encabezado inferido', () => {
+  const text = 'ESCENA 1\nLeer en voz alta: Luces.\n\nSOLO DM\n\nEl alcalde es el traidor\n\nAbrirá la puerta mañana.';
+  const { sections } = formatCampaignSections(text, [text]);
+  expect(sections.some(section => section.heading === 'El alcalde es el traidor')).toBe(false);
+  const guide = buildAdventureDmGuide(text, '', null, [text]);
+  expect(guide.scenes.map(scene => scene.title)).toEqual(['ESCENA 1']);
+  expect(guide.scenes[0].passages).toEqual(['Luces.']);
+  expect(guide.scenes[0].passages.join(' ')).not.toMatch(/alcalde|Abrirá/);
+  expect(guide.scenes[0].notes.join(' ')).toMatch(/El alcalde es el traidor/);
+  expect(guide.scenes[0].notes.join(' ')).toMatch(/Abrirá la puerta mañana/);
+  const secretParts = guide.scenes[0].reading.filter(part => /alcalde|Abrirá/.test(part.text));
+  expect(secretParts.length).toBeGreaterThan(0);
+  expect(secretParts.every(part => part.kind === 'Solo DM')).toBe(true);
+});
+
+it('conserva la privacidad tras un salto de página y vuelve a leer en una escena pública explícita', () => {
+  const pages = [
+    'ESCENA 1\nLeer en voz alta: Luces.\n\nSOLO DM\n\nEl alcalde es el traidor',
+    'Abrirá la puerta mañana.\n\nESCENA 2\nLa plaza amanece tranquila.',
+  ];
+  const guide = buildAdventureDmGuide(pages.join('\n\n'), '', null, pages);
+  expect(guide.scenes.map(scene => scene.title)).toEqual(['ESCENA 1', 'ESCENA 2']);
+  expect(guide.scenes[0].passages).toEqual(['Luces.']);
+  expect(guide.scenes[0].notes.join(' ')).toMatch(/traidor[\s\S]*Abrirá/);
+  expect(guide.scenes[1].passages).toEqual(['La plaza amanece tranquila.']);
+  expect(guide.scenes[1].notes.join(' ')).not.toMatch(/alcalde|Abrirá|traidor/);
+});
+
+it('usa un título neutro cuando todo el bloque inicial es privado y conserva el título privado para el DM', () => {
+  const text = 'SOLO DM\n\nEl alcalde es el traidor\n\nAbrirá la puerta mañana.';
+  const guide = buildAdventureDmGuide(text, '', null, [text]);
+  expect(guide.scenes).toHaveLength(1);
+  expect(guide.scenes[0].title).not.toMatch(/alcalde|traidor/);
+  expect(guide.scenes[0].passages).toEqual([]);
+  expect(guide.scenes[0].privateTitle).toContain('El alcalde es el traidor');
+  expect(guide.scenes[0].notes.join(' ')).toMatch(/Abrirá la puerta mañana/);
+});
+
+it('conserva encabezados y frases cortas del texto real sin perder secciones', () => {
+  const text = 'Grandes opciones\n\nSi los jugadores recuperan la varita, se vuelve inmediatamente\nobvio que está dañada.\n\nAsí no...\n\nUna party sigilosa puede robar la varita.';
+  const { sections } = formatCampaignSections(text);
+  expect(sections.map(section => section.heading)).toContain('Grandes opciones');
+  expect(sections.flatMap(section => section.paragraphs).join(' ')).toMatch(/Si los jugadores recuperan la varita/);
+  expect(sections.flatMap(section => section.paragraphs).join(' ')).toMatch(/Así no\.\.\./);
+  expect(sections.every(section => Number.isInteger(section.order))).toBe(true);
+});
+
+it('no convierte un documento cualquiera en ficha de monstruo', () => {
+  const guide = buildAdventureDmGuide('Escena 1\nUna mañana cualquiera.', 'Mis recetas de cocina\nPrepara una tarta.');
+  expect(guide.statBlocks).toEqual([]);
+  expect(guide.encounterNotes).toBe('');
+  expect(guide.unclassifiedNotes).toMatch(/Mis recetas de cocina/);
+});
+
+it('conserva apuntes de encuentro sin contarlos como monstruos', () => {
+  const guide = buildAdventureDmGuide('Escena 1\nTexto.', 'Primer encuentro\nLos lobos huyen si uno cae.');
+  expect(guide.statBlocks).toEqual([]);
+  expect(guide.encounterNotes).toMatch(/Los lobos huyen/);
+});
+
+it('reconoce señales de ficha en inglés y conserva seis criaturas con títulos partidos', () => {
+  const english = buildAdventureDmGuide('', [
+    'Goblin', 'Small humanoid (goblinoid), neutral evil', 'Armor Class 15', 'Hit Points 7',
+    'STR DEX CON INT WIS CHA', 'Actions', 'Scimitar melee weapon attack: +4 to hit.',
+  ].join('\n'));
+  expect(english.statBlocks.map(block => block.title)).toEqual(['Goblin']);
+  expect(english.statBlocks[0].details).toEqual(expect.arrayContaining(['Armor Class 15', 'Hit Points 7', 'Actions']));
+
+  const stats = [
+    'Encuentros para 3 nivel 1', 'Primer encuentro', 'Los lobos huyen.',
+    'Level 1 Guz', 'Humanoide mediano, neutral', 'Clase de Armadura 12', 'Puntos de Golpe 20',
+    'FUE DES CON INT SAB CAR', 'Acciones', 'Vieja Hacha +3 para golpear.',
+    'Lobo Polimorfizado', '(Modificado lvl 1)', 'Bestia mediana, neutral', 'Clase de Armadura 15',
+    'Puntos de Golpe 5', 'FUE DES CON INT SAB CAR', 'Acciones', 'Mordedura +3 para golpear.',
+    'Oso Negro', 'Polimorfizado', 'Bestia mediana, neutral', 'Clase de Armadura 11',
+    'Puntos de Golpe 22', 'FUE DES CON INT SAB CAR', 'Acciones', 'Mordisco +3 para golpear.',
+    'Simio Polimorfizado', 'Bestia mediana, neutral', 'Clase de Armadura 12', 'Puntos de Golpe 10',
+    'FUE DES CON INT SAB CAR', 'Acciones', 'Espada corta +4 para golpear.',
+    'Noke Nivel 1', 'Humanoide mediano, neutral', 'Clase de Armadura 12', 'Puntos de Golpe 15',
+    'FUE DES CON INT SAB CAR', 'Acciones', 'Daga +4 para golpear.',
+    'Dragón-cama', 'Reducido', 'Dragón mediano, neutral', 'Clase de Armadura 16', 'Puntos de Golpe 16',
+    'FUE DES CON INT SAB CAR', 'Actions', 'Mordisco +4 para golpear.',
+  ].join('\n');
+  const guide = buildAdventureDmGuide('', stats);
+  expect(guide.statBlocks.map(block => block.title)).toEqual([
+    'Level 1 Guz', 'Lobo Polimorfizado (Modificado lvl 1)', 'Oso Negro Polimorfizado',
+    'Simio Polimorfizado', 'Noke Nivel 1', 'Dragón-cama Reducido',
+  ]);
+  expect(guide.encounterNotes).toContain('Los lobos huyen.');
+  expect(guide.statBlocks[5].details).toContain('Mordisco +4 para golpear.');
+});
+
 it('excluye borradores y notas del tablero compartido', () => {
   const director = { drafts: { scene: { text: 'Borrador', note: 'Secreto' } } };
   const { publicTopics, privateTopics } = splitDmTopics({ director, playerBoard: { sceneText: 'Leído' } });

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { CAMPAIGN_MODULES } from '../data/dndData';
 import { BUILTIN_CAMPAIGN_MODULES } from '../data/builtinCampaigns';
 import { buildCampaignModuleLoadPatch } from './campaignModuleLoad';
-import { chapterStarts, directorLibrary, moduleStory, moveReading, readingPosition, storyPages } from './campaignReading';
+import { chapterStarts, directorLibrary, filterStoryIndex, moduleStory, moveReading, readingPosition, storyIndex, storyPages } from './campaignReading';
+import { buildAdventureDmGuide } from './pdfText';
 import { splitDmTopics } from './dmTopicState';
 
 describe('Trama de campaña', () => {
@@ -66,6 +67,49 @@ describe('Trama de campaña', () => {
       { text: 'El río.', privateText: false }, { text: 'La llave está oculta.', privateText: true },
     ]);
     expect(storyPages({ notes: ['Secreto'] })[0].privateText).toBe(true);
+  });
+
+  it('busca frases que cruzan tres pasajes y las lleva al pasaje donde empieza la coincidencia', () => {
+    const sentences = Array.from({ length: 100 }, (_, i) => `Los guardias cruzan el puente ${i}.`).join(' ');
+    const guide = buildAdventureDmGuide('Escena 1\n' + sentences, '');
+    const scene = guide.scenes[0];
+    const pages = storyPages(scene);
+    expect(pages.length).toBeGreaterThan(1);
+    let boundaryPart = -1;
+    let query = '';
+    for (let i = 0; i < pages.length - 1 && boundaryPart < 0; i++) {
+      const crossed = (pages[i].text.trim() + ' ' + pages[i + 1].text.trim()).match(/puente \d+\. Los guardias/);
+      if (crossed) {
+        boundaryPart = i;
+        query = crossed[0];
+      }
+    }
+    expect(query).not.toBe('');
+    const groups = storyIndex(guide);
+    const entries = filterStoryIndex(groups, query).flatMap(group => group.entries);
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries[0]).toMatchObject({ index: 0, part: boundaryPart, page: pages[boundaryPart].page });
+  });
+
+  it('da una sola entrada de encabezado y fragmentos diferentes para el cuerpo', () => {
+    const long = Array.from({ length: 70 }, (_, i) => `Guz observa la puerta ${i}.`).join(' ');
+    const guide = buildAdventureDmGuide('Escena 1\nLa entrada.\n\nROLEPLAY GUZ\n' + long, '');
+    const scene = guide.scenes[0];
+    const parts = storyPages(scene);
+    const firstRoleplay = parts.findIndex(part => part.heading === 'ROLEPLAY GUZ');
+    expect(firstRoleplay).toBeGreaterThanOrEqual(0);
+    const groups = storyIndex(guide);
+    const headings = filterStoryIndex(groups, 'roleplay').flatMap(group => group.entries);
+    expect(headings).toHaveLength(1);
+    expect(headings[0]).toMatchObject({
+      index: 0, part: firstRoleplay, page: parts[firstRoleplay].page, title: 'ROLEPLAY GUZ',
+    });
+    const fragments = filterStoryIndex(groups, 'puerta').flatMap(group => group.entries);
+    expect(fragments.length).toBeGreaterThan(1);
+    expect(new Set(fragments.map(entry => entry.title)).size).toBe(fragments.length);
+    expect(fragments.every(entry => !entry.hidden)).toBe(true);
+    const withAccent = filterStoryIndex(groups, 'Gùz observa la puerta 10');
+    expect(withAccent.flatMap(group => group.entries)[0]).toMatchObject({ index: 0 });
   });
 
   it('guarda el pasaje por escena sin publicar ni repetir la ruta al pasar página', () => {

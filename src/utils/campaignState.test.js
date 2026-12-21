@@ -61,4 +61,30 @@ describe('separateCampaignData', () => {
     expect(privateState.dmTools.secretCards).toEqual(['current']);
     expect(stripPrivateCampaignData({ dmTools: { hidden: true } })).not.toHaveProperty('dmTools');
   });
+
+  it('mueve la biblioteca de PDF importados al estado privado sin filtrar nombres', () => {
+    const library = [
+      { id: 'imp', name: 'El alcalde es el traidor.pdf', adventureName: 'El alcalde es el traidor.pdf', statsName: 'El alcalde es el traidor - stats.pdf' },
+      { id: 'builtin-torre', name: 'Torre', builtin: true },
+    ];
+    const { shared, privateState } = separateCampaignData({
+      pdfLibrary: library,
+      playerInfo: { playerBoard: { sceneTitle: 'Publicado' } },
+    });
+    expect(JSON.stringify(shared)).not.toMatch(/alcalde|traidor|adventureName|statsName|pdfLibrary/);
+    expect(privateState.pdfLibrary).toEqual(library);
+    expect(shared.playerInfo.playerBoard.sceneTitle).toBe('Publicado');
+  });
+
+  it('conserva la copia privada existente y adopta la biblioteca heredada si falta', () => {
+    const legacy = [{ id: 'legacy', name: 'Secreto.pdf' }];
+    const current = [{ id: 'nuevo', name: 'Otro.pdf' }];
+    const adopted = separateCampaignData({ pdfLibrary: legacy }, {});
+    expect(adopted.privateState.pdfLibrary).toEqual(legacy);
+    expect(adopted.shared).not.toHaveProperty('pdfLibrary');
+    const preserved = separateCampaignData({ pdfLibrary: legacy }, { pdfLibrary: current });
+    expect(preserved.privateState.pdfLibrary).toEqual(current);
+    expect(JSON.stringify(preserved.shared)).not.toMatch(/Secreto|Otro|pdfLibrary/);
+    expect(stripPrivateCampaignData({ pdfLibrary: legacy })).not.toHaveProperty('pdfLibrary');
+  });
 });

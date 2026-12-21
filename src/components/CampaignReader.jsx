@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterStoryIndex, moveReading, storyIndex, storyPages } from '../utils/campaignReading';
 import Icon from './Icon';
 
@@ -18,13 +18,15 @@ function StoryIndex({ source, index, go, director, bookId }) {
             {entries.map(entry => {
               const target = source.scenes[entry.index];
               const sub = entry.part !== undefined;
+              const label = sub && query && target.title && target.title !== entry.title
+                ? target.title + ' · ' + entry.title
+                : entry.title;
               return (
-                <button type="button" key={target.id + '-' + entry.part}
+                <button type="button" key={entry.id || target.id + '-' + (entry.part ?? 'scene')}
                   className={sub ? 'is-subsection' : ''}
                   aria-current={!sub && index === entry.index ? 'step' : undefined}
-                  onClick={() => go(target, entry.part)}>
-                  <span>{!sub && director.drafts?.[bookId + '/' + target.id]?.optional && '◇ '}
-                    {sub && query && target.title + ' · '}{entry.title}</span>
+                  onClick={() => go(target, entry.part, entry.match)}>
+                  <span>{!sub && director.drafts?.[bookId + '/' + target.id]?.optional && '◇ '}{label}</span>
                   {entry.page && <small>p. {entry.page}</small>}
                 </button>
               );
@@ -42,8 +44,11 @@ export default function CampaignReader({ source, book, index, director, onSave }
   const reader = useRef(null);
   const jump = useRef(null);
   const contents = useRef(null);
+  const markRef = useRef(null);
   const [open, setOpen] = useState(false);
   const [showIndex, setShowIndex] = useState(false);
+  const [location, setLocation] = useState(null);
+  const [previousView, setPreviousView] = useState(null);
   const pages = useMemo(() => storyPages(scene, sections, starts, index), [scene, sections, starts, index]);
   const saved = director.pages?.[book.id + '/' + scene.id];
   const page = Number.isInteger(saved) && saved > 0 && saved < pages.length ? saved : 0;
@@ -54,7 +59,32 @@ export default function CampaignReader({ source, book, index, director, onSave }
   const report = source.reports?.[0];
   const uncertain = report?.uncertain?.includes(current?.page);
   const lastPage = page + 1 >= pages.length;
-  const go = (target, part) => {
+  const title = scene.privateTitle || scene.title;
+  const highlight = location && location.sceneId === scene.id && location.part === page ? location : null;
+  const text = current?.text || 'La guía no contiene texto para esta escena.';
+  const renderPassage = () => {
+    if (!highlight || !text) return text;
+    const start = Math.max(0, Math.min(text.length, highlight.start));
+    const end = Math.max(start, Math.min(text.length, highlight.end));
+    if (end <= start) return text;
+    return (
+      <>
+        {text.slice(0, start)}
+        <mark ref={markRef}>{text.slice(start, end)}</mark>
+        {text.slice(end)}
+      </>
+    );
+  };
+  useEffect(() => {
+    if (!location || location.sceneId !== scene.id || location.part !== page) return undefined;
+    const frame = window.requestAnimationFrame(() => markRef.current?.scrollIntoView({ block: 'center' }));
+    return () => window.cancelAnimationFrame(frame);
+  }, [location, page, scene.id]);
+  const go = (target, part, match) => {
+    if (target.id !== scene.id || (part !== undefined && part !== page)) {
+      setPreviousView({ sceneId: scene.id, page });
+    }
+    setLocation(match ? { sceneId: target.id, part: part ?? 0, start: match.start, end: match.end } : null);
     for (const menu of [jump.current, contents.current]) {
       if (!menu?.open) continue;
       menu.open = false;
@@ -95,7 +125,7 @@ export default function CampaignReader({ source, book, index, director, onSave }
       </details>
       <div className="campaign-reader__passage" aria-live="polite" aria-atomic="true">
         {scene.chapter && scene.chapter !== scene.title && <strong className="text-label-sm text-accent-gold">{scene.chapter}</strong>}
-        <h3 className="epic-heading">{scene.title}</h3>
+        <h3 className="epic-heading">{title}</h3>
         {current?.heading && <h4>{current.heading}</h4>}
         {current?.kind && <div className="campaign-reader__source">
           <span>{current.kind}{uncertain && ' · Revisar lectura'}</span>
@@ -103,7 +133,7 @@ export default function CampaignReader({ source, book, index, director, onSave }
             Ver PDF · pág. {current.page}
           </a>}
         </div>}
-        <p>{current?.text || 'La guía no contiene texto para esta escena.'}</p>
+        <p>{renderPassage()}</p>
       </div>
       {pages.length > 1 && <details className="campaign-reader__jump" ref={jump}
         onToggle={e => setShowIndex(e.currentTarget.open)}
@@ -131,10 +161,17 @@ export default function CampaignReader({ source, book, index, director, onSave }
             {lastPage ? 'Siguiente escena' : 'Continuar'}
           </button>}
       </div>
+      {previousView && (previousView.sceneId !== scene.id || previousView.page !== page) && (
+        <button type="button" className="campaign-reader__return"
+          onClick={() => {
+            const prior = scenes.find(item => item.id === previousView.sceneId);
+            if (prior) go(prior, previousView.page);
+          }}>Volver al pasaje anterior</button>
+      )}
       {lastScene && lastScene.id !== scene.id && <button type="button" className="campaign-reader__return"
         onClick={() => go(lastScene)}>Volver a {lastScene.title}</button>}
       <small>{current?.privateText ? 'Puede incluir secretos del DM. ' : ''}Avanzar guarda tu punto de lectura sin publicar en la mesa.</small>
-      {source.pdfUrl && source.version < 5 && <small>Esta guía usa el orden anterior. Para corregirlo, importa el PDF de nuevo en Preparar. La copia actual se conservará.</small>}
+      {source.pdfUrl && source.version < 6 && <small>Esta guía usa el orden anterior. Para corregirlo, importa el PDF de nuevo en Preparar. La copia actual se conservará.</small>}
       {!!report?.empty?.length && <small>Páginas sin texto legible · {report.empty.join(', ')}. Consulta el original para ver mapas o ilustraciones.</small>}
     </article>
   );

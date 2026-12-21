@@ -216,6 +216,8 @@ export function GameProvider({ children }) {
   const campaignState = campaignStates[activeCampaignId] || EMPTY_CAMPAIGN_STATE;
   const privateCampaignState =
     privateCampaignStates[activeCampaignId] || EMPTY_PRIVATE_CAMPAIGN_STATE;
+  const privateCampaignStateRef = useRef(privateCampaignState);
+  privateCampaignStateRef.current = privateCampaignState;
   const setCampaignState = useCallback((updater) => {
     setCampaignStates((current) => {
       const previous = current[activeCampaignId] || EMPTY_CAMPAIGN_STATE;
@@ -621,11 +623,16 @@ export function GameProvider({ children }) {
           return;
         }
 
+        const storedPrivate = activeCampaign?.role === 'owner' ? privateCampaignStateRef.current : {};
+        const separatedRemote = separateCampaignData(remote.state || {}, storedPrivate);
+        const claimedLegacyLibrary = activeCampaign?.role === 'owner' &&
+          Array.isArray(remote.state?.pdfLibrary) && !Array.isArray(storedPrivate.pdfLibrary);
+        if (claimedLegacyLibrary) setPrivateCampaignState(separatedRemote.privateState);
         const remoteSnapshot = {
           characters: Array.isArray(remote.characters)
             ? remote.characters.map(toMetricCharacter)
             : [],
-          state: stripPrivateCampaignData(remote.state || {}),
+          state: separatedRemote.shared,
         };
         const merged = comparePending('campaign', pendingToSync, remoteSnapshot);
         if (merged.conflicts.length) {
@@ -714,11 +721,13 @@ export function GameProvider({ children }) {
     campaignState,
     activeCampaignId,
     activeCampaign?.isRemote,
+    activeCampaign?.role,
     authReady,
     reportCloudError,
     reportSyncConflict,
     clearReview,
     setCampaignState,
+    setPrivateCampaignState,
     remoteLoadedCampaignId,
     syncRetryCount,
   ]);
@@ -1035,7 +1044,16 @@ export function GameProvider({ children }) {
       const remoteCharacters = Array.isArray(data.characters)
         ? data.characters.map(toMetricCharacter)
         : [];
-      const remoteState = stripPrivateCampaignData(data.state);
+      const storedPrivate = activeCampaign.role === 'owner'
+        ? pendingPrivate?.state || privateData?.state || loadPrivateCampaignState(activeCampaignId)
+        : {};
+      const separatedRemote = separateCampaignData(data.state || {}, storedPrivate);
+      const remoteState = separatedRemote.shared;
+      const ownerPrivate = activeCampaign.role === 'owner' ? separatedRemote.privateState : {};
+      const claimedLegacyPrivate = activeCampaign.role === 'owner' && (
+        (Array.isArray(data.state?.pdfLibrary) && !Array.isArray(storedPrivate.pdfLibrary)) ||
+        (!storedPrivate.dmTopics && (data.state?.dmTopics || data.state?.dmTools))
+      );
       const campaignConflict = pendingCampaign &&
         hasRemoteVersionConflict(pendingCampaign, data.updated_at) &&
         !areSyncValuesEqual(
@@ -1071,15 +1089,11 @@ export function GameProvider({ children }) {
         skipRemotePush.current = !pendingCampaign && !hasLegacyMeasurements(data.characters);
         setCharacters(nextCharacters);
       }
-      skipRemotePrivatePush.current = !pendingPrivate;
+      skipRemotePrivatePush.current = !pendingPrivate && !claimedLegacyPrivate;
       setCampaignState(pendingCampaign
         ? stripPrivateCampaignData(pendingCampaign.state)
         : { ...loadCampaignState(activeCampaignId), ...remoteState });
-      setPrivateCampaignState(
-        activeCampaign.role === 'owner'
-          ? pendingPrivate?.state || privateData?.state || loadPrivateCampaignState(activeCampaignId)
-          : {},
-      );
+      setPrivateCampaignState(activeCampaign.role === 'owner' ? ownerPrivate : {});
       setRemoteLoadedCampaignId(activeCampaignId);
       lastCloudError.current = '';
       setIsOnline(true);
@@ -1104,7 +1118,11 @@ export function GameProvider({ children }) {
           const remoteCharacters = Array.isArray(nextChars)
             ? nextChars.map(toMetricCharacter)
             : [];
-          const remoteCampaignState = stripPrivateCampaignData(nextState || {});
+          const storedPrivate = activeCampaign.role === 'owner' ? privateCampaignStateRef.current : {};
+          const separatedRealtime = separateCampaignData(nextState || {}, storedPrivate);
+          const remoteCampaignState = separatedRealtime.shared;
+          const claimedLegacyPrivate = activeCampaign.role === 'owner' &&
+            Array.isArray(nextState?.pdfLibrary) && !Array.isArray(storedPrivate.pdfLibrary);
           const pending = readPendingState(pendingCampaignStateKeyFor(activeCampaignId));
           const hasConflict = pending &&
             hasRemoteVersionConflict(pending, payload.new?.updated_at) &&
@@ -1133,6 +1151,10 @@ export function GameProvider({ children }) {
           }
           if (nextState && typeof nextState === 'object') {
             if (!Array.isArray(nextChars)) skipRemotePush.current = true;
+            if (claimedLegacyPrivate) {
+              skipRemotePrivatePush.current = false;
+              setPrivateCampaignState(separatedRealtime.privateState);
+            }
             setRemoteLoadedCampaignId(activeCampaignId);
             setCampaignState((current) => ({
               ...current,
@@ -1303,11 +1325,12 @@ export function GameProvider({ children }) {
       inviteCode,
     };
     setCampaigns((list) => [...list, next]);
+    const separatedCreated = separateCampaignData(created.campaign_state || {}, {});
     setCampaignStates((current) => ({
       ...current,
-      [next.id]: stripPrivateCampaignData(created.campaign_state),
+      [next.id]: separatedCreated.shared,
     }));
-    setPrivateCampaignStates((current) => ({ ...current, [next.id]: {} }));
+    setPrivateCampaignStates((current) => ({ ...current, [next.id]: separatedCreated.privateState }));
     skipRemotePush.current = true;
     skipRemotePrivatePush.current = true;
     setRemoteLoadedCampaignId(next.id);
@@ -1372,13 +1395,17 @@ export function GameProvider({ children }) {
         ? list.map((campaign) => campaign.id === next.id ? next : campaign)
         : [...list, next],
     );
+    const separatedJoined = separateCampaignData(joined.campaign_state || {}, {});
     setCampaignStates((current) => ({
       ...current,
-      [next.id]: stripPrivateCampaignData(joined.campaign_state),
+      [next.id]: separatedJoined.shared,
     }));
-    setPrivateCampaignStates((current) => ({ ...current, [next.id]: {} }));
+    setPrivateCampaignStates((current) => ({
+      ...current,
+      [next.id]: next.role === 'owner' ? separatedJoined.privateState : {},
+    }));
     skipRemotePush.current = true;
-    skipRemotePrivatePush.current = true;
+    skipRemotePrivatePush.current = !(next.role === 'owner' && Array.isArray(separatedJoined.privateState.pdfLibrary));
     setRemoteLoadedCampaignId(null);
     setSyncStatus('syncing');
     setSyncNotice('');

@@ -1,4 +1,5 @@
 import { isBuiltinPdfId } from './campaignLibrary';
+import { separateCampaignData } from './campaignState';
 
 const asObject = (value) =>
   value && typeof value === 'object' && !Array.isArray(value) ? value : {};
@@ -10,17 +11,18 @@ export function createCampaignBackup({
   privateCampaignState,
   exportedAt = new Date().toISOString(),
 }) {
+  const separated = separateCampaignData(campaignState, privateCampaignState);
   return {
     format: 'obsidiana-campaign-backup',
-    version: 2,
+    version: 4,
     exportedAt,
     campaign: {
       id: campaign?.id || 'baldur',
       name: campaign?.name || 'Campaña',
     },
     characters: Array.isArray(characters) ? characters : [],
-    campaignState: asObject(campaignState),
-    privateCampaignState: asObject(privateCampaignState),
+    campaignState: separated.shared,
+    privateCampaignState: separated.privateState,
   };
 }
 
@@ -43,7 +45,7 @@ export function normalizeCampaignBackup(value) {
     'liveTable',
   ].some((key) => Object.prototype.hasOwnProperty.call(value, key));
   if (!isCurrentFormat && !hasLegacyBackupData) return null;
-  if (isCurrentFormat && ![1, 2, 3].includes(value.version)) return null;
+  if (isCurrentFormat && ![1, 2, 3, 4].includes(value.version)) return null;
   if (
     isCurrentFormat &&
     value.version >= 2 &&
@@ -59,7 +61,7 @@ export function normalizeCampaignBackup(value) {
     playerPoll: value.playerPoll,
     liveTable: value.liveTable,
   };
-  const campaignState = value.campaignState
+  const rawCampaignState = value.campaignState
     ? asObject(value.campaignState)
     : Object.fromEntries(
       Object.entries(legacyCampaignState).filter(([, entry]) => entry !== undefined),
@@ -68,15 +70,25 @@ export function normalizeCampaignBackup(value) {
     dmTopics: value.dmTopics,
     dmTools: value.dmTools,
   };
+  const rawPrivateState = {
+    ...legacyPrivateState,
+    ...asObject(value.privateState),
+    ...asObject(value.privateCampaignState),
+  };
+  const separated = separateCampaignData(rawCampaignState, rawPrivateState);
+  const campaignState = separated.shared;
+  const privateState = separated.privateState;
 
-  const attachments = isCurrentFormat && value.version === 3 ? value.pdfAttachments : [];
-  const library = campaignState.pdfLibrary ?? [];
+  const attachments = isCurrentFormat && value.version >= 3 && Array.isArray(value.pdfAttachments)
+    ? value.pdfAttachments : [];
+  const library = privateState.pdfLibrary ?? [];
   if (!Array.isArray(attachments) || !Array.isArray(library) ||
       library.some(pdf => typeof pdf?.id !== 'string' || !pdf.id)) return null;
-  if (isCurrentFormat && value.version === 3) {
-    if (!Array.isArray(value.missingPdfs)) return null;
+  if (isCurrentFormat && value.version >= 3 &&
+      (value.pdfAttachments !== undefined || value.missingPdfs !== undefined)) {
+    if (!Array.isArray(value.pdfAttachments) || !Array.isArray(value.missingPdfs)) return null;
     const declared = new Set([...attachments.map(item => item?.id), ...value.missingPdfs]);
-    const expected = importedPdfs(campaignState);
+    const expected = importedPdfs(privateState);
     if (declared.size !== attachments.length + value.missingPdfs.length || declared.size !== expected.length ||
         expected.some(item => !declared.has(item.id))) return null;
   }
@@ -85,16 +97,12 @@ export function normalizeCampaignBackup(value) {
     campaign: asObject(value.campaign),
     characters: value.characters,
     campaignState,
-    privateCampaignState: {
-      ...legacyPrivateState,
-      ...asObject(value.privateState),
-      ...asObject(value.privateCampaignState),
-    },
+    privateCampaignState: privateState,
   };
 }
 
-
-const importedPdfs = state => (state.pdfLibrary || []).filter(pdf => !isBuiltinPdfId(pdf.id));
+const importedPdfs = state => (Array.isArray(state?.pdfLibrary) ? state.pdfLibrary : [])
+  .filter(pdf => !isBuiltinPdfId(pdf.id));
 const fileFields = pdf => pdf.kind !== 'adventure-guide' ? ['blob']
   : pdf.adventureOnly === true ? ['adventureBlob'] : ['adventureBlob', 'statsBlob'];
 
@@ -127,7 +135,7 @@ function decodePdf(file, name) {
 export async function withCampaignPdfs(backup, readPdf) {
   const pdfAttachments = [];
   const missingPdfs = [];
-  for (const pdf of importedPdfs(backup.campaignState)) {
+  for (const pdf of importedPdfs(backup.privateCampaignState ?? backup.campaignState)) {
     const record = await readPdf(pdf.id);
     if (!record || record.campaignId !== backup.campaign.id || fileFields(pdf).some(field => !record[field]?.size)) {
       missingPdfs.push(pdf.id);
@@ -137,16 +145,17 @@ export async function withCampaignPdfs(backup, readPdf) {
     for (const field of fileFields(pdf)) files[field] = await encodePdf(record[field]);
     pdfAttachments.push({ id: pdf.id, sections: record.sections, guide: record.guide, files });
   }
-  return { ...backup, version: 3, pdfAttachments, missingPdfs };
+  return { ...backup, version: 4, pdfAttachments, missingPdfs };
 }
 
 export function missingPdfNames(backup) {
   const ids = new Set(backup.pdfAttachments.map(item => item.id));
-  return importedPdfs(backup.campaignState).filter(pdf => !ids.has(pdf.id)).map(pdf => pdf.name || pdf.id);
+  return importedPdfs(backup.privateCampaignState ?? backup.campaignState)
+    .filter(pdf => !ids.has(pdf.id)).map(pdf => pdf.name || pdf.id);
 }
 
 export function preparePdfRestore(backup, campaignId) {
-  const library = importedPdfs(backup.campaignState);
+  const library = importedPdfs(backup.privateCampaignState ?? backup.campaignState);
   const byId = new Map(library.map(pdf => [pdf.id, pdf]));
   const ids = new Map();
   const records = backup.pdfAttachments.map(item => {
@@ -177,10 +186,13 @@ export function preparePdfRestore(backup, campaignId) {
   });
 
   const state = structuredClone(backup.campaignState);
-  const privateState = structuredClone(backup.privateCampaignState);
+  const privateState = structuredClone(backup.privateCampaignState ?? {});
   const rename = key => typeof key === 'string'
     ? key.replace(/^[^/]+/, prefix => ids.get(prefix) ?? prefix) : key;
-  for (const pdf of state.pdfLibrary || []) pdf.id = ids.get(pdf.id) ?? pdf.id;
+  if (!Array.isArray(privateState.pdfLibrary)) privateState.pdfLibrary = [];
+  for (const pdf of privateState.pdfLibrary) {
+    if (!isBuiltinPdfId(pdf.id)) pdf.id = ids.get(pdf.id) ?? pdf.id;
+  }
   for (const topics of [state.dmTopics, privateState.dmTopics, state.playerInfo]) {
     if (topics?.playerBoard?.sceneId) topics.playerBoard.sceneId = rename(topics.playerBoard.sceneId);
     const director = topics?.director;

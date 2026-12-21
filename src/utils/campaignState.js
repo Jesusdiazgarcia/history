@@ -27,6 +27,8 @@ export const separateCampaignData = (campaignState, storedPrivateState = {}) => 
   delete shared.dmTopics;
   delete shared.dmTools;
   delete shared.privateState;
+  // La biblioteca de PDF importados es del DM. No viaja en el estado compartido.
+  delete shared.pdfLibrary;
   if (Object.keys(playerInfo).length > 0) shared.playerInfo = playerInfo;
   else delete shared.playerInfo;
 
@@ -40,6 +42,12 @@ export const separateCampaignData = (campaignState, storedPrivateState = {}) => 
   }
   if (!Object.prototype.hasOwnProperty.call(storedPrivate, 'dmTools') && source.dmTools) {
     privateState.dmTools = source.dmTools;
+  }
+  if (Object.prototype.hasOwnProperty.call(storedPrivate, 'pdfLibrary')) {
+    privateState.pdfLibrary = storedPrivate.pdfLibrary;
+  } else if (Array.isArray(source.pdfLibrary)) {
+    // Conserva la biblioteca heredada del propietario antes de retirarla de lo compartido.
+    privateState.pdfLibrary = source.pdfLibrary;
   }
 
   return { shared, privateState };

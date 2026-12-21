@@ -13,10 +13,12 @@ import {
 const SECTION_PAGE = 30;
 
 function ReadingReport({ reports }) {
-  return reports?.map(({ title, pages, ocr, uncertain, empty }) => (
+  return reports?.map(({ title, pages, ocr, uncertain, empty, incomplete, illustrated }) => (
     <div key={title} className="text-body-sm text-text-secondary">
       <strong>{title} · {pages} pág.</strong>{ocr.length > 0 && ' · ' + ocr.length + ' con OCR'}
       {empty.length > 0 && <p className="text-accent-gold">Sin texto legible en {empty.join(', ')}. Pueden ser mapas o páginas en blanco.</p>}
+      {illustrated?.length > 0 && <p className="text-accent-gold">Páginas ilustradas o mapas: {illustrated.join(', ')}.</p>}
+      {incomplete?.length > 0 && <p className="text-accent-gold">Lectura incompleta en las páginas {incomplete.join(', ')}. Revisa el original o reintenta.</p>}
       {uncertain.length > 0 && <p className="text-accent-gold">Revisa el texto y el orden en las páginas {uncertain.join(', ')}.</p>}
     </div>
   ));
@@ -95,16 +97,17 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
         setProgress(title + ' · ' + (stage === 'ocr' ? 'Reconociendo texto (OCR)' : 'Leyendo') + ' · ' + page + ' de ' + total);
       }, { signal, language });
       signal.throwIfAborted();
-      const { empty, uncertain, ocr } = result.report;
+      const { empty, uncertain, ocr, incomplete = [], illustrated = [] } = result.report;
       if (empty.length === result.pages) throw new Error(input.name + ' no contiene texto legible. Revisa el archivo o prueba con otro idioma.');
       results.push({
-        title, pages: result.pages, empty, uncertain, ocr,
+        title, pages: result.pages, empty, uncertain, ocr, incomplete, illustrated,
       });
       return result;
     };
     setBusy(true);
     setError('');
     setReports([]);
+    setPending(null);
     try {
       const main = await read(file, isGuide ? 'Aventura' : 'Documento');
       const extra = stats ? await read(stats, 'Estadísticas') : null;
@@ -112,7 +115,12 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
       if (!sections.length) throw new Error('No se encontraron secciones legibles. Revisa el PDF original.');
       const guide = isGuide ? buildAdventureDmGuide(main.text, extra?.text || '', null, main.pageTexts) : null;
       if (guide && !guide.scenes.length) throw new Error('No se identificaron escenas. Usa «Elegir PDF de consulta» para revisar el documento.');
-      if (extra && !guide.statBlocks.length) throw new Error('No se encontraron fichas. Revisa las estadísticas o importa solo la aventura.');
+      if (extra && !guide.statBlocks.length) {
+        if (!guide.encounterNotes.trim()) {
+          throw new Error('No se encontraron fichas en «' + stats.name + '». Cambia el archivo de estadísticas o quita las fichas para continuar solo con la aventura.');
+        }
+        guide.statsNote = 'No se encontraron fichas en «' + stats.name + '». Se conservaron los apuntes de encuentro.';
+      }
       if (guide) guide.reports = results;
       const entry = {
         id: crypto.randomUUID?.() || 'pdf-' + Date.now(),
@@ -131,13 +139,20 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
         ...entry, campaignId, sections,
         ...(guide ? { guide, adventureBlob: file, ...(stats && { statsBlob: stats }) } : { blob: file }),
       };
-      const message = guide ? 'Aventura preparada · ' + entry.sceneCount + ' escenas' : 'PDF agregado · ' + sections.length + ' secciones';
+      const message = guide
+        ? 'Aventura preparada · ' + entry.sceneCount + ' escenas' + (extra && !guide.statBlocks.length ? ' · apuntes de encuentro sin fichas' : '')
+        : 'PDF agregado · ' + sections.length + ' secciones';
       const prepared = { entry, record, message };
       setReports(results);
-      if (results.some(r => r.empty.length || r.uncertain.length)) setPending(prepared);
+      if (results.some(r => r.empty.length || r.uncertain.length || r.incomplete?.length)) setPending(prepared);
       else await saveImport(prepared);
     } catch (err) {
-      if (!signal.aborted) setError(err?.message || 'No se pudo importar el PDF.');
+      if (signal.aborted) {
+        setReports([]);
+        setPending(null);
+      } else {
+        setError(err?.message || 'No se pudo importar el PDF.');
+      }
     } finally {
       controller.current = null;
       setBusy(false);
@@ -438,12 +453,14 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                     <div className="rounded border border-accent-gold/30 bg-surface-1 p-sm">
                       <h3 className="epic-heading text-title-md text-accent-gold">Guía del DM</h3>
                       <ReadingReport reports={guide.reports} />
+                      {guide.version < 6 && <p className="mt-xs text-label-sm text-accent-gold">Esta guía usa una versión anterior. Importa el PDF de nuevo en Preparar para aplicar las correcciones; la copia actual se conserva.</p>}
+                      {guide.statsNote && <p className="mt-xs text-label-sm text-accent-gold">{guide.statsNote}</p>}
                       <p className="mt-xs text-body-sm text-text-secondary">Revisa cada extracto antes de compartirlo. Puede contener secretos del DM.</p>
                       <div className="mt-sm flex flex-col gap-xs">
                         {guide.scenes.map((scene, index) => (
                           <details key={scene.id} className="rounded bg-surface-2 px-sm">
                             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm text-label-sm font-semibold text-text-primary">
-                              <span className="truncate">{index + 1}. {scene.title}</span><Icon name="expand_more" size={18} className="shrink-0 text-text-secondary" />
+                              <span className="truncate">{index + 1}. {scene.privateTitle || scene.title}</span><Icon name="expand_more" size={18} className="shrink-0 text-text-secondary" />
                             </summary>
                             <div className="pb-sm text-body-sm text-text-secondary">
                               {scene.reading?.length ? scene.reading.map((part, i) => (
