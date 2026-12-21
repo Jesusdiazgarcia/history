@@ -8,6 +8,7 @@ import AdventureNav from './components/AdventureNav';
 import { useRouteMemory } from './utils/navigation';
 import PageSkeleton from './components/PageSkeleton';
 import ContextualLearning from './components/ContextualLearning';
+import MechanicHelp from './components/MechanicHelp';
 import { searchCampaign } from './utils/campaignSearch';
 
 const RosterPage = lazy(() => import('./pages/RosterPage'));
@@ -184,6 +185,9 @@ function AccessibilityControls() {
             Más contraste
           </label>
           <BeginnerModeToggle showLabel className="my-sm"/>
+          <div className="flex items-center justify-between gap-sm text-body-sm">
+            Consultar minitutoriales <MechanicHelp />
+          </div>
           <SoundControls />
           <CampaignThemeControls key={themeKey} themeKey={themeKey} />
       </section>

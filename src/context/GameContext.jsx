@@ -282,6 +282,7 @@ export function GameProvider({ children }) {
   const campaignPushQueueRef = useRef(Promise.resolve());
   const privatePushQueueRef = useRef(Promise.resolve());
   const [onlineCount, setOnlineCount] = useState(1);
+  const [presence, setPresence] = useState(null);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' || navigator.onLine,
   );
@@ -1170,8 +1171,13 @@ export function GameProvider({ children }) {
         },
       )
       .on('presence', { event: 'sync' }, () => {
+        if (cancelled) return;
         const state = channel.presenceState();
         setOnlineCount(Math.max(1, Object.keys(state).length));
+        const users = Object.values(state).flat().map(p => p.userId);
+        // Una conexión propia confirmada evita interpretar una caída del DM como bajas de jugadores.
+        setPresence(users.includes(combatUserId) && users.every(Boolean)
+          ? { campaignId: activeCampaignId, users } : null);
       })
       .on('broadcast', { event: 'dice_roll' }, ({ payload }) => {
         if (payload?.campaignId && payload.campaignId !== activeCampaignId) return;
@@ -1185,7 +1191,9 @@ export function GameProvider({ children }) {
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
-          channel.track({ online_at: new Date().toISOString() });
+          channel.track({ online_at: new Date().toISOString(), userId: combatUserId });
+        } else if (!cancelled) {
+          setPresence(null);
         }
       });
 
@@ -1202,6 +1210,7 @@ export function GameProvider({ children }) {
     activeCampaign?.role,
     applyPartyCheckEvent,
     authReady,
+    combatUserId,
     recordRoll,
     reportCloudError,
     setCampaignState,
@@ -1611,6 +1620,7 @@ export function GameProvider({ children }) {
     updatePrivateCampaignState,
     replacePrivateCampaignState,
     onlineCount,
+    onlineUsers: isOnline && presence?.campaignId === activeCampaignId ? presence?.users : null,
     isOnline,
     syncStatus: syncReview && isOnline ? 'error' : syncStatus,
     syncNotice,

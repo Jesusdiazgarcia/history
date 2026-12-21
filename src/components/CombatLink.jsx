@@ -16,15 +16,22 @@ import { turnSpells, spellCosts } from '../utils/combatSession';
 import { attackDamage, canAct, remainingMovement, sneakDice, spellSave, turnActions } from '../utils/turnOptions';
 import { announceMechanic } from '../utils/contextualLearning';
 import Whispers from './Whispers';
+import MechanicHelp from './MechanicHelp';
+import { actionGroups, actionProblem, turnPrompt } from '../utils/combatGuidance';
 
 export function Chronicle({ session }) {
   return session.log.length > 0 && <details>
     <summary className="cursor-pointer py-sm text-label-sm text-text-secondary">Crónica · {session.log[0].text}</summary>
-    <ol className="max-h-52 overflow-auto">{session.log.map(event =>
-      <li className="flex items-center gap-xs border-t border-outline/30 py-xs" key={event.id}>
-        <Icon name={event.icon || 'history'} size={16} className="text-accent-gold" />
-        R{event.round} · {event.text}
-      </li>)}</ol>
+    <ol className="battle-log max-h-72 overflow-auto">{session.log.map(event => {
+      const reversed = session.log.some(item => item.reverses === event.id);
+      return <li className="flex items-start gap-sm border-t border-outline/30 py-sm" key={event.id}>
+        <span className="shrink-0 text-accent-gold">R{event.round}</span>
+        <div><span className={reversed ? 'line-through text-text-muted' : ''}>{event.text}</span>
+          {reversed ? <small className="block text-accent-gold">Acción deshecha</small>
+            : !!event.costs?.length && <small className="block text-text-secondary">Utilizado · {event.costs.join(' · ')}</small>}
+        </div>
+      </li>;
+    })}</ol>
   </details>;
 }
 
@@ -55,6 +62,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const [sneak, setSneak] = useState(false);
   const [note, setNote] = useState('');
   const [selection, select] = useState('');
+  const more = useRef(null);
   const [allyId, setAlly] = useState('');
   const [consume, setConsume] = useState(false);
   const [reactionSpell, setReactionSpell] = useState('');
@@ -125,10 +133,11 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const field = actionField(choice, selected);
   const unavailable = !canAct(hero,entry);
   const badAmount = selected?.money && (!Number.isSafeInteger(gold) || gold < 1 || gold > hero.coins.po);
-  const reason = unavailable ? 'Tus condiciones impiden actuar. Consulta al DM.' :
-    !choice ? 'No quedan acciones disponibles.' :
+  const reason = unavailable ? actionProblem(hero,entry) :
+    !choice ? 'Has agotado tus acciones. Puedes finalizar el turno.' :
     save && !targetIds.length ? 'Marca quién debe tirar la salvación.' :
-    badAmount ? 'Comprueba las monedas disponibles.' : field && entry[field] ? 'Ese recurso ya se usó en este turno.' :
+    badAmount ? 'Escribe una cantidad entera de 1 a ' + hero.coins.po + ' PO.' : field && entry[field] ? 'Ese recurso ya se usó. Elige otra acción.' :
+    choice === 'item' && (selected?.quantity ?? 1) < 1 ? 'No quedan unidades. Elige otro objeto.' :
     choice === 'attack' && table.combatants.find(t => t.id === target?.id)?.protectedTarget ? 'Este personaje no es enemigo.' :
     choice === 'attack' && !enemies.some(t=>t.id===target?.id) ? 'Elige primero un objetivo.' : needAlly && !ally ? 'Hace falta otro personaje presente.' :
     ['other','bonus'].includes(choice) && !note.trim() ? 'Describe tu acción para proponerla.' : '';
@@ -136,6 +145,23 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
     (choice === 'attack' && (!target || !selected)) || (['other','bonus'].includes(choice) && !note.trim()) ||
     (choice === 'spell' && !selected) || (['item','trade'].includes(choice) && !selected);
 
+  const groupDue = group?.characterIds.includes(id) && !partyCheck.results.some(r => r.characterId === id);
+  const reactionDue = requests.some(req => req.kind === 'reaction') && !responding;
+  const planned = step && actionKinds.includes(step.kind) ? step : null;
+  const involved = s.teamPlan?.status === 'aprobada' && !s.teamPlan.done[id] &&
+    [s.teamPlan.leaderId,s.teamPlan.allyId].includes(id);
+  const prompt = turnPrompt({ reaction:reactionDue, request:requests.some(req => req.kind !== 'reaction'),
+    group:groupDue, own, active, step:planned, problem:reason, choice, target:target?.name, actor:table.activeName });
+  const actions = actionGroups(actionKinds, choice, planned?.kind);
+  const selectAction = kind => {
+    choose(kind); setAffected([]); select(''); setSlot(''); setSneak(false); setConsume(false);
+    if (more.current?.open) {
+      more.current.open = false;
+      more.current.querySelector('summary')?.focus();
+    }
+  };
+  const card = kind => <button type="button" className="action-card" key={kind} aria-pressed={choice === kind}
+    onClick={() => selectAction(kind)}><CardArt action={kind}/><span>{labels[kind]}</span></button>;
   async function run(task) {
     if (busy) return;
     setBusy(true);
@@ -198,7 +224,8 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const signal = message => send(current => ({ ...current, signals: { ...current.signals, [id]: message } }));
   return <section className="battle-link">
     <header><strong className="epic-heading text-accent-gold">{hero.name} · {active ? 'Tu turno' : 'En espera'}</strong>
-      <button disabled={!!own || !!responding} onClick={() => claim('')}>Liberar ficha</button></header>
+      <MechanicHelp ids={['attack-roll','damage-roll','saving-throw','reaction','help','concentration','conditions','death-save']} title="Tu turno" /></header>
+    <p role="status" className="turn-prompt">{prompt}</p>
     <div className="flex flex-wrap items-center gap-sm">
       <span className="text-semantic-hp">PG {effectiveCurrentHp(hero)} / {effectiveMaxHp(hero)}</span>
       <span className="inline-flex items-center gap-xs"><Icon name="shield" size={16}/> CA {hero.ac}</span>
@@ -211,7 +238,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
     <Whispers hero={hero} device={device}/>
     {hero.inspiration && <button onClick={() => updateCharacter(hero.id, h => ({ ...h, inspiration: false }))}>Usar inspiración heroica</button>}
     {entry.effects?.map(effect => <p key={effect.id}>{effect.name} · {effect.remainingTurns} turnos</p>)}
-    {group?.characterIds.includes(id) && !partyCheck.results.some(r => r.characterId === id) &&
+    {groupDue &&
       <button className="primary" disabled={busy} onClick={() => run(async () => {
         const result = await rollCheck({ ...group, skill: group.skillKey }, hero, requestDiceRoll);
         if (result) submitPartyCheckResult(group.id, { ...result, characterId:id, characterName:hero.name,
@@ -222,6 +249,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       {req.kind === 'reaction' ? <>
         {req.trigger !== 'opportunity' && <AppSelect ariaLabel="Reacción" value={reactionSpell} options={[{ value: '', label: 'Reacción libre' }, ...reactions.filter(r=>!req.trigger || r.sp.id===8)]} onChange={setReactionSpell}/>}
         <input placeholder="Describe la reacción" aria-label="Describe la reacción" value={reactionNote} maxLength={140} onChange={e => setReactionNote(e.target.value)}/>
+        {(entry.reactionUsed || unavailable) && <small>{entry.reactionUsed ? 'Ya usaste tu reacción. Se recupera al comenzar tu próximo turno.' : actionProblem(hero,entry)}</small>}
         {responding ? <p role="status">Respuesta pendiente del DM</p> :
           <div><button disabled={busy || entry.reactionUsed || unavailable} onClick={() => submit('reaction', req)}>Reaccionar</button>
           <button disabled={busy} onClick={() => submit('pass', req)}>Dejar pasar</button></div>}
@@ -232,18 +260,21 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
     </article>)}
     {own && <p role="status">Pendiente · {labels[own.kind]} {own.kind === 'attack' && ' · d20 ' + own.natural}</p>}
     {active && !own && <>
-      {step && <div className="text-accent-gold">
-        <p>{step.text}</p>
-        {actionKinds.includes(step.kind) && <button onClick={() => {
-          choose(step.kind);
+      {planned && <div className="text-accent-gold">
+        {prompt !== step.text && <p>{step.text}</p>}
+        <button onClick={() => {
+          selectAction(step.kind);
           if (step.allyId) setAlly(step.allyId);
           if (step.targetId && step.targetId !== target?.id) changeTarget(step.targetId);
-        }}>Preparar acción del plan</button>}
+        }}>Preparar acción del plan</button>
       </div>}
       <div className="flex flex-wrap gap-sm">{Object.entries({actionUsed:'Acción',bonusActionUsed:'Adicional',movementUsed:'Movimiento',reactionUsed:'Reacción'}).map(([key,label]) =>
         <span key={key} className={entry[key] ? 'line-through text-text-muted' : 'text-semantic-hp'}>{label}</span>)}</div>
-      <div className="grid grid-cols-2 gap-xs sm:grid-cols-4">{actionKinds.map(k =>
-        <button className="action-card" key={k} aria-pressed={choice === k} onClick={() => { choose(k); setAffected([]); select(''); setSlot(''); setSneak(false); setConsume(false); }}><CardArt action={k} /><span>{labels[k]}</span></button>)}</div>
+      {!!actions.main.length && <div role="group" aria-label="Acciones del turno" className="action-grid">{actions.main.map(card)}</div>}
+      {!!actions.other.length && <details ref={more} className="extra-actions">
+        <summary>Más acciones ({actions.other.length})</summary>
+        <div className="action-grid">{actions.other.map(card)}</div>
+      </details>}
       {options && (options.length ? <AppSelect ariaLabel={labels[choice]} value={index} options={options.map((o,i) => ({value:i,label:o.name + (choice === 'attack' ? ' · ' + signed(getAttackBonus(hero,o)) : '')}))} onChange={v=>{choose(choice); select(v); setSlot(''); setAffected([]);setSneak(false);}}/> : <p>Sin opciones disponibles.</p>)}
       {extra && <div>
         {sneakDice(hero,entry,selected) && <label><input type="checkbox" checked={sneak} onChange={e=>setSneak(e.target.checked)}/> Furtivo · con ventaja o un aliado junto al objetivo, sin desventaja</label>}
@@ -261,7 +292,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
         <small>{save ? 'Al aprobar se solicitará '+save.toUpperCase()+' contra CD '+spellStats(hero).dc+' a los objetivos marcados. El DM aplica el efecto.' : 'El DM resuelve el efecto.'}</small>
       </details></>}
       {selected?.money && <label>Oro disponible · {hero.coins.po} PO<input type="number" min="1" max={hero.coins.po} value={gold} onChange={e => setGold(Number(e.target.value))}/></label>}
-      {reason && <p role="status">{reason}</p>}
+      {reason && prompt !== reason && <p role="status">{reason}</p>}
       {choice==='move' && table.map && <p>Describe el destino. El DM mueve la miniatura y el mapa descuenta el recorrido.</p>}
       {choice === 'item' && <label><input type="checkbox" checked={consume} onChange={e => setConsume(e.target.checked)}/> Consumir una unidad</label>}
       {needAlly && (ally ? <AppSelect ariaLabel="Aliado" value={ally.id} options={allies.map(a => ({value:a.id,label:a.name}))} onChange={setAlly}/> : <p>No hay aliados presentes.</p>)}
@@ -271,7 +302,10 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       <input placeholder="Describe tu acción" aria-label="Descripción de la acción" value={note} maxLength={140} onChange={e => setNote(e.target.value)}/>
       <div className="flex flex-wrap gap-xs">
         {choice && <button className="primary grow" disabled={!!blocked} onClick={() => submit(choice)}>{entry[field] ? 'Ya utilizada' : choice === 'attack' ? 'Tirar y proponer' : 'Proponer acción'}</button>}
-        <button disabled={busy || reactionOpen(s, table)} onClick={() => { if (entry.actionUsed || window.confirm('Todavía tienes tu acción principal. ¿Finalizar el turno?')) submit('end'); }}>Finalizar turno</button>
+        <button disabled={busy || reactionOpen(s, table)} onClick={() => {
+          const warning = step?.advantage ? 'La ventaja por ayuda caducará.' : !entry.actionUsed && !unavailable ? 'Todavía tienes tu acción principal.' : '';
+          if (!warning || window.confirm(warning + ' ¿Finalizar el turno?')) submit('end');
+        }}>Finalizar turno</button>
         {reactionOpen(s, table) && <span>Esperando el cierre de las reacciones.</span>}
       </div>
     </>}
@@ -300,6 +334,12 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
     <details><summary className="cursor-pointer py-sm">Coordinar con aliados</summary>
       <div className="flex gap-xs flex-wrap">{['Necesito curación','Necesito protección','Listo',target && 'Prioridad · ' + target.name,''].filter(m => m != null).map(m =>
         <button key={m} onClick={() => signal(m)}>{m || 'Quitar aviso'}</button>)}</div>
+    </details>
+    <details><summary>Gestionar ficha</summary>
+      <p className="text-label-sm text-text-secondary">{own || responding ? 'Espera la respuesta del DM antes de liberar la ficha.' : 'Libérala si vas a continuar en otro dispositivo.'}</p>
+      <button disabled={busy || !!own || !!responding} onClick={() => {
+        if (!involved || window.confirm('Liberar tu ficha cancelará el plan en curso. ¿Continuar?')) claim('');
+      }}>Liberar ficha</button>
     </details>
     {heroes.filter(h => s.signals[h.id]).map(h => <p key={h.id}>{h.name} · {s.signals[h.id]}</p>)}
     <Chronicle session={s}/>

@@ -274,7 +274,8 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
 
   it('builds spell slots for full, half, and pact casters across levels 1-20', () => {
     expect(buildClassSlots('full', 20).slots[9]).toHaveLength(1);
-    expect(buildClassSlots('half', 1).slots).toEqual({});
+    // Paladín y explorador tienen lanzamiento de conjuros desde nivel 1 en 2024.
+    expect(buildClassSlots('half', 1).slots[1]).toHaveLength(2);
     expect(buildClassSlots('half', 2).slots[1]).toHaveLength(2);
     expect(buildClassSlots('half', 5).slots[2]).toHaveLength(2);
     expect(buildClassSlots('half', 3).slots[1]).toHaveLength(3);
@@ -284,6 +285,13 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
   });
 
   it('recalculates class-level ASIs and multiclass caster slots', () => {
+    const defs = [{ name: 'Paladín', caster: 'half' }, { name: 'Mago', caster: 'full' }];
+    const paladin = { name: 'Paladín', level: 3 };
+    expect(classSpellSlots([paladin, { name: 'Guerrero', level: 1 }], defs).slots[1]).toHaveLength(3);
+    expect(classSpellSlots([paladin, { name: 'Mago', level: 1 }], defs).slots[2]).toHaveLength(2);
+    const knight = { name: 'Guerrero', subclass: 'Caballero Arcano', level: 4 };
+    expect(classSpellSlots([knight, { name: 'Bárbaro', level: 1 }], defs).slots[1]).toHaveLength(3);
+    expect(buildClassSlots('third', 20).slots[4]).toHaveLength(1);
     const classNames = ['Bárbaro', 'Bardo', 'Brujo', 'Guerrero', 'Paladín', 'Pícaro'];
     const parsed = parseClassLevels('Humano · Bardo (Lore) 3 / Brujo 2', classNames);
     expect(parsed).toEqual([

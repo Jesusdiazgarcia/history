@@ -1,5 +1,8 @@
 .battle-link {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0,1fr);
+  container-type: inline-size;
   gap: .65rem;
   padding: 1rem;
   margin-bottom: .75rem;
@@ -21,12 +24,38 @@
 }
 .battle-link :where(input[type=number]) {width: 5rem}
 .battle-link :where(button:enabled:hover, button[aria-pressed=true]) {border-color: var(--accent-gold); color: var(--accent-gold)}
-.battle-link button.primary {background:var(--accent-gold);color:var(--text-on-accent-gold);font-weight:700}
+.battle-link button.primary {background:var(--accent-gold);color:var(--bg-canvas);font-weight:700}
+.battle-link button.tip-trigger {padding:0;color:var(--accent-gold);border-radius:50%;border-color:var(--border-ornate)}
+.turn-prompt {
+  padding:.55rem .75rem;
+  background:var(--ambient-gold);
+  border-inline-start:2px solid var(--accent-gold);
+  color:var(--text-primary);
+  font-weight:600;
+  line-height:1.5;
+}
+.battle-link .action-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+@container (min-width: 29rem) {
+  .battle-link .action-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.battle-link summary, .guide-entry summary {min-height:44px;padding-block:.7rem;cursor:pointer}
+.battle-link .extra-actions {border-bottom:1px solid var(--border-subtle);color:var(--accent-gold)}
+.battle-link .extra-actions[open] {padding-bottom:.75rem}
+.battle-link :where(input,button,select) {max-width:100%}
+.battle-link :is(button,summary,input):focus-visible {outline:2px solid var(--accent-gold);outline-offset:2px}
+.guide-entry {border-top:1px solid var(--border-subtle)}
+.guide-entry[open] {padding-bottom:.75rem}
+.guide-entry[open] summary {color:var(--accent-gold)}
 .battle-link button:disabled {opacity:.5;cursor:not-allowed}
 .battle-link .call {display:grid;gap:.55rem;padding:.75rem;border-left:3px solid var(--accent-gold);background:var(--bg-surface-2);border-radius:.4rem}
 .battle-link .call > strong {color:var(--accent-gold)}
 .battle-link button, .battle-link summary, .battle-link .call {scroll-margin-top: 10rem}
 @media(max-width:640px){
+  .battle-link {padding:.7rem;gap:.5rem}
+  .battle-link input {font-size:1rem}
+  .battle-link button.action-card {min-height:4.4rem}
+  .battle-link header > strong {flex:1}
+  .battle-link form > input {flex:1 1 9rem}
   .battle-link button, .battle-link summary, .battle-link .call {scroll-margin-top: 15rem}
   .battle-link header > details {width:100%}
 }

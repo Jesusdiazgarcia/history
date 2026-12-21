@@ -38,7 +38,7 @@ export default function ExperienceBar({ hero, award = 0 }) {
   }, [exp, award]);
 
   const displayedPercent = shown === exp ? percent : rewardProgress(hero, shown - exp).percent;
-  const status = max ? 'Nivel máximo' : ready ? 'Nivel ' + (hero.level + 1) + ' disponible'
+  const status = max ? 'Nivel máximo' : ready ? 'Nivel ' + (Number(hero.level) + 1) + ' disponible'
     : goal - exp === 1 ? 'Falta 1 PX' : 'Faltan ' + format(goal - exp) + ' PX';
   return (
     <div className="xp-meter" data-ready={ready || max}>

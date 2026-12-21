@@ -54,10 +54,15 @@ export const CONTEXTUAL_TIPS = {
     icon: 'trending_up',
     text: 'Al subir de nivel aumentan tus PG máximos y desbloqueas los rasgos de tu clase en ese nivel. Revisa el árbol de progresión de tu ficha.',
   },
+  cooperation: {
+    title: 'Planes cooperativos',
+    icon: 'handshake',
+    text: 'Elige un compañero y, para el ataque combinado, un enemigo. Ambos debéis marcar «Listo». El DM aprueba el plan y cada uno actúa en su turno. En modo manual lo resolvéis en la mesa.',
+  },
   help: {
     title: 'Ayudar a un aliado',
     icon: 'volunteer_activism',
-    text: 'En un plan de asistencia, el DM confirma tu ayuda y gastas tu acción. Tu aliado obtiene ventaja en su siguiente ataque. La ventaja se consume aunque falle.',
+    text: 'Cuando el DM confirma tu ayuda, gastas tu acción. Tu aliado obtiene ventaja en su próximo ataque hasta que termine su siguiente turno. Se consume aunque falle.',
   },
   reaction: {
     title: 'Reacción',

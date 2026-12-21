@@ -2,6 +2,7 @@ import Icon from '../Icon';
 import { coinsWeight } from '../../utils/character';
 import { itemVisual } from '../../utils/inventoryVisual';
 import CharacterLoadout from './CharacterLoadout';
+import MechanicHelp from '../MechanicHelp';
 
 export default function InventoryPanel({
   char,
@@ -26,9 +27,12 @@ export default function InventoryPanel({
 
   return (
     <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
-      <div className="flex items-center justify-between">
-        <h2 className="epic-heading text-title-md text-accent-gold">Inventario</h2>
-        <div className="flex items-center gap-sm text-label-sm tabular-data">
+      <div className="flex flex-wrap items-center justify-between gap-xs">
+        <div className="flex items-center gap-xs">
+          <h2 className="epic-heading text-title-md text-accent-gold">Inventario</h2>
+          <MechanicHelp ids={['item-use']}/>
+        </div>
+        <div className="flex flex-wrap items-center gap-sm text-label-sm tabular-data">
           <span className="text-semantic-magic font-semibold">Sintonizados: {attunedCount}/3</span>
           <span
             className={`font-semibold ${

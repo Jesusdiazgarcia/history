@@ -31,17 +31,8 @@ export const classSpellSlots = (classLevels, classDefinitions) => {
       ? 'third'
       : classDefinitions.find((definition) => definition.name === name)?.caster || 'none';
 
-  if (classLevels.length === 1) {
-    const [{ level, ...classEntry }] = classLevels;
-    const caster = casterFor(classEntry);
-    const progression = buildClassSlots(caster, level);
-    return {
-      slots: progression.slots || {},
-      pactSlots: progression.pactSlots || [],
-      pactLevel: progression.pactLevel || 0,
-    };
-  }
-
+  // La magia de pacto y las clases sin magia no activan la tabla combinada.
+  const spellcasters = classLevels.filter(entry => ['full', 'half', 'third'].includes(casterFor(entry)));
   for (const classEntry of classLevels) {
     const { level } = classEntry;
     const caster = casterFor(classEntry);
@@ -52,7 +43,9 @@ export const classSpellSlots = (classLevels, classDefinitions) => {
   }
   const pact = pactLevel ? buildClassSlots('pact', pactLevel) : { pactSlots: [], pactLevel: 0 };
   return {
-    slots: multiclassCasterSlots({ full, half, third }),
+    slots: spellcasters.length === 1
+      ? buildClassSlots(casterFor(spellcasters[0]), spellcasters[0].level).slots
+      : multiclassCasterSlots({ full, half, third }),
     pactSlots: pact.pactSlots,
     pactLevel: pact.pactLevel,
   };
@@ -170,7 +163,7 @@ export const buildClassSlots = (casterType, lvl) => {
   if (casterType === 'third') {
     const effectiveLvl = [
       0, 0, 0, 1, 2, 2, 2, 3, 3, 3, 4,
-      4, 4, 5, 5, 5, 6, 6, 7, 8, 8,
+      4, 4, 5, 5, 5, 6, 6, 6, 7, 7,
     ][level];
     const target = FULL_CASTER_SLOTS[effectiveLvl] || {};
     return {
@@ -179,7 +172,6 @@ export const buildClassSlots = (casterType, lvl) => {
       ),
     };
   }
-  if (casterType === 'half' && level < 2) return { slots: {} };
   const effectiveLvl = casterType === 'half' ? Math.ceil(level / 2) : level;
   if (effectiveLvl === 0) return { slots: {} };
   const target = FULL_CASTER_SLOTS[effectiveLvl] || {};
@@ -314,7 +306,7 @@ export const incrementClassLevel = (classLine, className, classNames = []) => {
   });
   if (!updated) {
     if (!classNames.includes(className)) return source;
-    next.push(` ${className} 1`);
+    return source.trimEnd() + ' / ' + className + ' 1';
   }
   return next.join('/');
 };
@@ -330,7 +322,7 @@ export const mergeSlotUsage = (nextSlots, previousSlots = {}) =>
 export const multiclassCasterSlots = ({ full = 0, half = 0, third = 0 } = {}) => {
   const effective = Math.min(
     20,
-    Math.floor(full) + Math.floor(half / 2) + Math.floor(third / 3),
+    Math.floor(full) + Math.ceil(half / 2) + Math.floor(third / 3),
   );
   if (effective <= 0) return {};
   const target = FULL_CASTER_SLOTS[effective] || {};

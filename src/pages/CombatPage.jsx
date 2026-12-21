@@ -14,6 +14,8 @@ import Icon from '../components/Icon';
 import { EncounterResults, Victory } from './combat/EncounterResults';
 import { bossTitle, combatPhase, isEncounterEnemy } from '../utils/combatNavigation';
 import { recordHpDeeds, removeOperationDeeds } from '../utils/deeds';
+import { teamOutcome, finishTeam } from '../utils/cooperativeActions';
+import { turnWarning } from '../utils/combatGuidance';
 import { LifeFill } from '../components/GameArt';
 import { announceCritical } from '../utils/gameArt';
 import { applyReward, closeEncounter, emptyLoot, pendingXp, splitRewards, combineRewards, trackParticipation } from '../utils/encounterRewards';
@@ -86,39 +88,6 @@ import {
 } from './combat/combatData';
 import './CombatPage.css';
 
-function CombatDropdown({ value, options, onChange, ariaLabel }) {
-  const selected = options.find((option) => String(option.value) === String(value)) || options[0];
-  return (
-    <details className="group relative">
-      <summary
-        aria-label={ariaLabel}
-        className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm rounded border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary hover:border-accent-gold/50 [&::-webkit-details-marker]:hidden"
-      >
-        <span className="truncate">{selected?.label}</span>
-        <Icon name="expand_more" size={18} className="shrink-0 text-accent-gold transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="absolute z-40 mt-xs max-h-72 w-full overflow-y-auto rounded-lg border border-outline/60 bg-surface-1 p-xxs shadow-xl">
-        {options.map((option) => {
-          const isSelected = String(option.value) === String(value);
-          return (
-            <button
-              key={option.value}
-              type="button"
-              onClick={(event) => {
-                onChange(option.value);
-                event.currentTarget.closest('details')?.removeAttribute('open');
-              }}
-              className={`flex min-h-10 w-full items-center justify-between gap-sm rounded px-sm text-left text-body-sm transition-colors ${isSelected ? 'bg-accent-gold/15 text-accent-gold' : 'text-text-primary hover:bg-surface-2'}`}
-            >
-              <span>{option.label}</span>
-              {isSelected && <Icon name="check" size={16} className="shrink-0" />}
-            </button>
-          );
-        })}
-      </div>
-    </details>
-  );
-}
 
 const SIDES = { enemy: 'Enemigo', ally: 'Aliado', neutral: 'Neutral', summon: 'Invocación', scenery: 'Escenario' };
 
@@ -192,6 +161,7 @@ export default function CombatPage() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesQuery, setRulesQuery] = useState('');
   const undoStackRef = useRef([]);
+  const reversedTurn = useRef(null);
   const latestCombat = useRef(null);
   const [undoCount, setUndoCount] = useState(0);
   const [turnChecklistByKey, setTurnChecklistByKey] = useState({});
@@ -482,18 +452,28 @@ export default function CombatPage() {
     const unchanged = currentSnapshot && liveTableSnapshot
       ? areSyncValuesEqual({ ...currentSnapshot, updatedAt: '' }, { ...liveTableSnapshot, updatedAt: '' })
       : !currentSnapshot && !liveTableSnapshot;
-    if (campaignState.combatSession && unchanged) return;
     const session = campaignState.combatSession || newSession();
+    const previous = reversedTurn.current === liveTableSnapshot?.turnId ? null : currentSnapshot;
+    const outcome = teamOutcome(session, sorted, previous, liveTableSnapshot);
+    if (campaignState.combatSession && unchanged && !outcome) return;
+    const last = undoStackRef.current.at(-1);
+    const cause = last?.after?.encounter.entries === encounter.entries && last?.turnAfter === encounter.turnId
+      && last?.teamId === session.teamPlan?.id ? last?.id : null;
     const newTurn = liveTableSnapshot?.activeName && (liveTableSnapshot.turnId !== currentSnapshot?.turnId ||
       liveTableSnapshot.turns[0]?.id !== currentSnapshot?.turns?.[0]?.id);
     const turnEvent = newTurn && { id: crypto.randomUUID(), round: liveTableSnapshot.round,
       text: 'Turno de ' + liveTableSnapshot.activeName, icon: 'flag' };
-    updateCampaignState(current => ({
-      liveTable: liveTableSnapshot,
-      combatSession: turnEvent ? logEvent(current.combatSession || session, turnEvent) : current.combatSession || session,
-      ...(!liveTableSnapshot ? { combatTargets: {} } : {}),
-    }));
-  }, [campaignState.combatSession, campaignState.liveTable, liveTableSnapshot, sharingForActiveCampaign, isCampaignLoading, updateCampaignState]);
+    updateCampaignState(current => {
+      const latest = current.combatSession || session;
+      const revised = latest.teamPlan?.id === session.teamPlan?.id
+        ? finishTeam(latest, teamOutcome(latest, sorted, previous, liveTableSnapshot), cause, encounter.round) : latest;
+      return {
+        liveTable: liveTableSnapshot,
+        combatSession: turnEvent ? logEvent(revised, turnEvent) : revised,
+        ...(!liveTableSnapshot ? { combatTargets: {} } : {}),
+      };
+    });
+  }, [campaignState.combatSession, campaignState.liveTable, liveTableSnapshot, sorted, encounter.entries, encounter.turnId, encounter.round, sharingForActiveCampaign, isCampaignLoading, updateCampaignState]);
 
   const activeHero = activeEntry?.kind === 'hero' ? heroById[activeEntry.charId] : null;
   const creditKey = JSON.stringify([campaignId, encounter.turnId, activeHero?.id, selectedTargets]);
@@ -568,7 +548,8 @@ export default function CombatPage() {
     const current = latestCombat.current;
     if (current.campaignId !== campaignId) return;
     const before = combatSnapshot(current.encounter, current.characters);
-    const operation = { id, before, label, turnBefore: current.encounter.turnId, rewardContext };
+    const operation = { id, before, label, turnBefore: current.encounter.turnId, rewardContext,
+      teamId: campaignState.combatSession?.teamPlan?.id };
     undoStackRef.current = [...undoStackRef.current.slice(-19), operation];
     setUndoCount(undoStackRef.current.length);
     return id;
@@ -612,10 +593,11 @@ export default function CombatPage() {
       restoreSharing(closing.shared);
     }
     const turnId = closing ? operation.turnBefore : result.turnChanged ? crypto.randomUUID() : encounter.turnId;
+    if (result.turnChanged) reversedTurn.current = turnId;
     setEncounter({ ...result.encounter, turnId });
     for (const hero of result.updates) updateCharacter(hero.id, () => hero);
     if (sharingForActiveCampaign && campaignState.combatSession) {
-      const event = { id: crypto.randomUUID(), reverses: operation.id, text: 'El DM deshizo una acción', round: result.encounter.round };
+      const event = { id: crypto.randomUUID(), reverses: operation.id, text: 'El DM deshizo la última acción', round: result.encounter.round };
       updateCampaignState(current => current.combatSession?.id === campaignState.combatSession.id
         ? { combatSession: logEvent(undoCombatRequests(current.combatSession, operation.id), event) }
         : {});
@@ -679,10 +661,15 @@ export default function CombatPage() {
     return true;
   };
 
+  const confirmTurnChange = (ending = false) => {
+    const message = turnWarning(sharingForActiveCampaign ? campaignState.combatSession : null,
+      campaignState.liveTable, ending ? activeEntry : null);
+    return !message || window.confirm(message);
+  };
   const stepTurn = (direction, operationId) => {
     if (blockedByReaction()) return;
     if (!turnOrder.length) return;
-    recordUndo(direction > 0 ? 'cambio de turno' : 'turno anterior', operationId);
+    if (!operationId && !confirmTurnChange(direction > 0)) return;
     let next;
     let wrapped = false;
     if (activeIndex >= 0) {
@@ -704,6 +691,7 @@ export default function CombatPage() {
       }
     }
     if (next === undefined) return;
+    recordUndo(direction > 0 ? 'cambio de turno' : 'turno anterior', operationId);
     const nextId = turnOrder[next].id;
     const turnId = crypto.randomUUID();
     const endingActorId = direction > 0 ? activeEntry?.id : null;
@@ -740,6 +728,7 @@ export default function CombatPage() {
     if (blockedByReaction()) return;
     if (!turnOrder.some((entry) => entry.id === id)) return;
     if (id === encounter.activeId) return;
+    if (!confirmTurnChange()) return;
     playSound('turn');
     recordUndo('cambiar combatiente activo');
     const turnId = crypto.randomUUID();
@@ -3672,7 +3661,7 @@ export default function CombatPage() {
                 <form onSubmit={rollQuickCheck} className="grid grid-cols-2 gap-xs">
                   <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
                     Personaje
-                    <CombatDropdown
+                    <AppSelect
                       value={quickActorId}
                       ariaLabel="Personaje que realiza la tirada"
                       options={presentCharacters.map((hero) => ({ value: hero.id, label: hero.name }))}
@@ -3681,7 +3670,7 @@ export default function CombatPage() {
                   </label>
                   <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                     Tirada
-                    <CombatDropdown
+                    <AppSelect
                       value={quickCheckForm.kind}
                       ariaLabel="Tipo de tirada"
                       options={[{ value: 'skill', label: 'Habilidad' }, { value: 'save', label: 'Salvación' }, { value: 'attack', label: 'Ataque' }]}
@@ -3691,7 +3680,7 @@ export default function CombatPage() {
                   {quickCheckForm.kind === 'skill' ? (
                     <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                       Habilidad
-                      <CombatDropdown
+                      <AppSelect
                         value={quickCheckForm.skill}
                         ariaLabel="Habilidad para la tirada"
                         options={SKILLS.map((skill) => ({ value: skill.key, label: skill.name }))}
@@ -3701,7 +3690,7 @@ export default function CombatPage() {
                   ) : (
                     <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                       Atributo
-                      <CombatDropdown
+                      <AppSelect
                         value={quickCheckForm.ability}
                         ariaLabel="Atributo de la salvación"
                         options={ATTRS.map((attr) => ({ value: attr.key, label: attr.name }))}

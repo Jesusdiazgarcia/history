@@ -279,6 +279,43 @@ async function validate() {
     }
     await denied(first,(_,row) => {row.state.combatSession = stale.state.combatSession;});
   });
+  await test('Un DM y tres jugadores completan once rondas con reconexión y 33 turnos', async () => {
+    const third = crypto.randomUUID();
+    await db.query('insert into auth.users values($1)', [third]);
+    await as(third, 'select * from join_campaign_by_invite($1)',[invite]);
+    const actors = {ada:first,bea:second,cris:third};
+    const combatants = Object.keys(actors).map(id=>({kind:'hero',id:'hero-'+id,characterId:id}));
+    await edit(dm,(_,row)=>{
+      row.characters.push({id:'cris',hp:{current:10},coins:{po:0}});
+      row.state.liveTable={...board,combatants};
+      row.state.combatSession={...session,id:'long',claims:{},proposals:{}};
+    });
+    for (const [hero,actor] of Object.entries(actors)) await edit(actor,s=>{s.claims[hero]=actor;});
+    let stale;
+    for (let round=1;round<=11;round++) {
+      for (const [hero,actor] of Object.entries(actors)) {
+        const id=hero+'-'+round;
+        await edit(dm,(_,row)=>{
+          Object.assign(row.state.liveTable,{round,activeCharacterId:hero,turnId:id,
+            turns:[combatants.find(e=>e.characterId===hero)]});
+        });
+        if (round===4 && hero==='cris') stale=await read(third);
+        if (round===5 && hero==='cris') {
+          assert.equal(await update(third,stale),0);
+          assert.equal((await read(third)).state.liveTable.round,5);
+        }
+        await edit(actor,s=>{s.proposals[id]={id,device:actor,hero,kind:'dodge',turn:[id,round,'hero-'+hero].join('/')};});
+        await edit(dm,s=>{s.proposals[id].status='aprobada';});
+      }
+    }
+    for (const actor of Object.values(actors)) {
+      const actions=Object.values((await read(actor)).state.combatSession.proposals);
+      assert.equal(actions.length,33);
+      assert.ok(actions.every(p=>p.status==='aprobada'));
+    }
+    await edit(dm,(_,row)=>{row.state.liveTable=null;row.state.combatSession=null;});
+    assert.equal((await read(third)).state.combatSession,null);
+  });
   console.log(passed, 'correctas,',failed,'fallidas');
   if (failed) process.exitCode = 1;
 }

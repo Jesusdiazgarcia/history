@@ -46,7 +46,7 @@ export default function BeginnerTip({ title = 'Consejo', children, action, compa
       popoverTarget={id}
       aria-label={`Ver ayuda: ${title}`}
       title={`Ayuda: ${title}`}
-      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-accent-gold/45 bg-accent-gold/10 text-accent-gold hover:bg-accent-gold/20"
+      className="tip-trigger inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-accent-gold/45 bg-accent-gold/10 text-accent-gold hover:bg-accent-gold/20"
     >
       <Icon name="question_mark" size={16} />
     </button>

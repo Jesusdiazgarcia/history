@@ -11,7 +11,7 @@ export const COOPERATIVE_KINDS = {
   assist: {
     label: 'Asistir a un compañero',
     icon: 'volunteer_activism',
-    description: 'Usa Ayudar en tu turno. Tras aprobarlo el DM, tu aliado tendrá ventaja en su próximo ataque.',
+    description: 'Usa Ayudar en tu turno. Tras aprobarlo el DM, tu aliado tendrá ventaja en un ataque hasta el final de su próximo turno.',
   },
   strategy: {
     label: 'Coordinar estrategia',
@@ -105,6 +105,7 @@ export function teamProblem(plan, session, entries, heroes) {
   if (plan.kind === 'strategy') return '';
   if (!['combined', 'assist'].includes(plan.kind) || plan.leaderId === plan.allyId) return 'Revisa la pareja';
   for (const id of participants(plan)) {
+    if (plan.done?.[id]) continue;
     const actor = entries.find(entry => entry.charId === id);
     if (!actor || !heroes[id] || !session.claims[id]) return 'Ambos jugadores deben vincular sus fichas';
     if (!canAct(heroes[id], actor)) return heroes[id].name + ' no puede actuar';
@@ -119,7 +120,7 @@ export function teamStep(session, heroId) {
   if (!plan || closed(plan) || !participants(plan).includes(heroId) || plan.done[heroId]) return null;
   if (plan.kind === 'combined') return { kind: 'attack', targetId: plan.targetId, text: 'Ataque combinado · ' + plan.targetName };
   if (heroId === plan.leaderId) return { kind: 'help', allyId: plan.allyId, text: 'Ayudar a ' + plan.allyName };
-  if (plan.done[plan.leaderId]) return { kind: 'attack', advantage: plan.id, text: 'Ayuda de ' + plan.leaderName + ' · ventaja en este ataque' };
+  if (plan.done[plan.leaderId]) return { kind: 'attack', advantage: plan.id, text: 'Ayuda de ' + plan.leaderName + ' · ventaja en el próximo ataque hasta terminar tu turno' };
   return null;
 }
 
@@ -134,11 +135,76 @@ export function advanceTeam(session, proposal, defeated = false) {
   return { ...session, teamPlan: { ...plan, done, status: complete ? 'resuelta' : 'aprobada' } };
 }
 
-export function undoTeam(session, operation) {
+export function missingParticipant(session, online = null) {
   const plan = session.teamPlan;
-  if (!plan || plan.status === 'cancelada' || !Object.values(plan.done).includes(operation)) return session;
+  if (plan?.status !== 'aprobada') return null;
+  return participants(plan).find(id => !plan.done[id] &&
+    (!session.claims[id] || (online && !online.includes(session.claims[id])))) || null;
+}
+
+export function disconnectGrace(sessionId, planId, hero, device, update) {
+  if (!device || !planId) return;
+  const timer = setTimeout(() => {
+    update(state => {
+      const session = state.combatSession;
+      if (session?.id !== sessionId || session.teamPlan?.id !== planId ||
+          session.teamPlan.status !== 'aprobada' || session.claims[hero] !== device ||
+          session.teamPlan.done[hero]) return {};
+      return { combatSession: finishTeam(session,
+        {status:'cancelada',reason:'Participante sin conexión durante 30 s'}, null, state.liveTable?.round) };
+    });
+  }, 30000);
+  return () => clearTimeout(timer);
+}
+
+export function teamOutcome(session, entries, previous, next) {
+  const plan = session.teamPlan;
+  if (plan?.status !== 'aprobada') return null;
+  if (plan.kind === 'combined') {
+    const target = entries.find(e => e.id === plan.targetId);
+    if (target && target.hp <= 0) return { status:'resuelta', reason:'El objetivo ha caído' };
+    if (!target || !isEncounterEnemy(target)) return { status:'cancelada', reason:'Objetivo fuera del encuentro' };
+  }
+  if (missingParticipant(session) || participants(plan).some(id =>
+    !plan.done[id] && !entries.some(e => e.charId === id))) {
+    return { status:'cancelada', reason:'Participante sin ficha en la mesa' };
+  }
+  if (plan.kind === 'assist' && plan.done[plan.leaderId] && previous && next &&
+      (previous.turnId !== next.turnId || previous.activeCharacterId !== next.activeCharacterId) &&
+      previous.activeCharacterId === plan.allyId) {
+    return { status:'cancelada', reason:'Terminó el plazo de la ayuda' };
+  }
+  return null;
+}
+
+export function finishTeam(session, outcome, operation, round) {
+  const plan = session.teamPlan;
+  if (!outcome || plan?.status !== 'aprobada') return session;
+  const event = { id: 'plan-' + plan.id + '-' + (operation || outcome.status), round,
+    text: plan.title + ' · ' + outcome.reason, icon:'handshake' };
+  return { ...session, teamPlan:{ ...plan, ...outcome, closedBy: operation || null },
+    log:[event,...session.log].slice(0,40) };
+}
+
+export function undoTeam(session, operation) {
+  if (!operation || session.mode === 'manual') return session;
+  const affected = p => p && (p.closedBy === operation ||
+    (p.status !== 'cancelada' && Object.values(p.done || {}).includes(operation)));
+  const active = session.teamPlan;
+  const archive = session.teamArchive || [];
+  const plan = affected(active) ? active : archive.find(affected);
+  if (!plan) return session;
   const done = Object.fromEntries(Object.entries(plan.done).filter(([, id]) => id !== operation));
-  return { ...session, teamPlan: { ...plan, done, status: 'aprobada' } };
+  const restored = { ...plan, done, status: 'aprobada' };
+  delete restored.closedBy;
+  delete restored.reason;
+  if (active === plan) return { ...session, teamPlan: restored };
+  // Una aprobación posterior sin acciones vuelve a la cola de revisión.
+  if (active?.status === 'aprobada' && Object.keys(active.done).length) return session;
+  const teamReviewed = { ...session.teamReviewed };
+  delete teamReviewed[plan.id];
+  if (active && closed(active)) teamReviewed[active.id] = active.status;
+  return { ...session, teamPlan: restored, teamReviewed, teamArchive:archive.filter(p => p.id !== plan.id) };
 }
 
 export function reviewTeam(session, plan, approve, entries, heroes) {
@@ -158,5 +224,6 @@ export function reviewTeam(session, plan, approve, entries, heroes) {
     if (active.id === plan.id) return session;
     teamReviewed[active.id] = active.status;
   }
-  return { ...session, teamReviewed, teamPlan: { ...plan, status: 'aprobada', done: {} } };
+  const teamArchive = active ? [active, ...(session.teamArchive || [])].slice(0,20) : session.teamArchive || [];
+  return { ...session, teamReviewed, teamArchive, teamPlan: { ...plan, status: 'aprobada', done: {} } };
 }

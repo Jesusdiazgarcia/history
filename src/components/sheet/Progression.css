@@ -40,7 +40,59 @@
 }
 .promotion-ready:hover { background: color-mix(in srgb,var(--semantic-hp) 14%,transparent); }
 
-body:has(.level-celebration[open]) { overflow: hidden; }
+body:has(.level-celebration[open], .level-picker[open]) { overflow: hidden; }
+.level-picker {
+  width: min(95vw, 33rem);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 48%, transparent);
+  border-radius: 1rem;
+  background: var(--bg-surface-1);
+  color: var(--text-primary);
+  font-size: .93rem;
+  overflow-wrap: anywhere;
+  box-shadow: 0 1rem 4rem #0009;
+}
+.level-picker::backdrop { background: #05070cd9; backdrop-filter: blur(5px); }
+.level-picker form {
+  display: flex;
+  flex-direction: column;
+  max-height: 94dvh;
+}
+.level-picker header, .level-picker footer { flex: none; }
+.level-picker-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem clamp(.8rem, 4vw, 1.5rem);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.level-picker .level-picker-body details > div { position: relative; }
+.level-picker summary > span:first-child { white-space: normal; }
+.level-option {
+  min-height: 44px;
+  padding: .5rem .3rem;
+  border: 1px solid var(--outline);
+  border-radius: .6rem;
+  background: var(--bg-surface-2);
+}
+.level-option:disabled { opacity: .5; }
+.level-option:hover:enabled, .level-option[aria-pressed=true] {
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
+  background: color-mix(in srgb, var(--accent-gold) 10%, var(--bg-surface-1));
+}
+.level-unlocks {
+  border-block: 1px solid color-mix(in srgb, var(--accent-gold) 24%, transparent);
+  padding-block: .8rem;
+}
+.level-unlocks .promotion-row { padding-bottom: 0; }
+@media (max-height: 500px) {
+  .level-picker form { display: block; overflow: auto; }
+}
 .level-celebration[open] {
   display: flex;
   flex-direction: column;

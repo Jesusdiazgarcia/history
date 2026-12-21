@@ -50,9 +50,10 @@ export function buildProgressionTree(hero) {
   const used = Math.max(Number(hero?.level) || 0, classes.reduce((sum, c) => sum + c.level, 0));
   const remaining = Math.max(0, MAX_LEVEL - used);
   const branches = classes.map(({ name, level, subclass }, branchIndex) => {
-    const priorClasses = classes.slice(0, branchIndex);
     const nodes = [];
     for (let lvl = 1; lvl <= Math.min(MAX_LEVEL, level + remaining); lvl += 1) {
+      // Para los niveles futuros cuentan también las clases añadidas después.
+      const priorClasses = lvl > level ? classes.filter(c => c.name !== name) : classes.slice(0, branchIndex);
       nodes.push(...benefitsForLevel(name, lvl, subclass, level, priorClasses));
     }
     return {

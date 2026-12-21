@@ -29,8 +29,10 @@ describe('Progresión de personaje', () => {
 
   it('distingue las habilidades de clase del nivel total y evita duplicar ataque extra', () => {
     const classes = [{ name: 'Guerrero', level: 5 }, { name: 'Paladín', level: 4 }];
-    expect(classAdvances('Paladín', 5, classes).map(([title]) => title)).toEqual(['Corcel fiel']);
-    expect(classAdvances('Paladín', 5)).toHaveLength(2);
+    expect(classAdvances('Paladín', 5, classes).map(([title]) => title))
+      .toEqual(['Corcel fiel', 'Conjuros de nivel 2']);
+    expect(classAdvances('Paladín', 5).map(([title]) => title))
+      .toEqual(['Ataque extra', 'Corcel fiel', 'Conjuros de nivel 2']);
     expect(classAdvances('Brujo', 15)[0][1]).toContain('nivel 8');
     expect(classAdvances('Mago', 4)).toEqual([]);
   });

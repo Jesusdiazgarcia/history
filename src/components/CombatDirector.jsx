@@ -7,7 +7,9 @@ import { useGame } from '../context/GameContext';
 import { ATTRS, SKILLS, SPELLS } from '../data/dndData';
 import { resolveDeathSave } from '../utils/character';
 import { appendDeed } from '../utils/deeds';
-import { advanceTeam, normalizeCooperativeActions, reviewTeam, teamProblem } from '../utils/cooperativeActions';
+import { advanceTeam, normalizeCooperativeActions, reviewTeam, teamProblem, disconnectGrace, missingParticipant } from '../utils/cooperativeActions';
+import { modeWarning, proposalCosts } from '../utils/combatGuidance';
+import MechanicHelp from './MechanicHelp';
 import { matchesConcentration, pendingConcentration, resolveConcentration } from '../utils/combatRules';
 import { checks, modes, labels, answer, rollCheck, turnId, evaluateProposal, spend, logEvent, resolveDamage, isReaction, closeRequest, releaseHero } from '../utils/combatSession';
 import { Chronicle } from './CombatLink';
@@ -23,7 +25,7 @@ const approvalKey = (session, op) => 'dd5e-approval-' + session.id + '-' + op.to
 
 export default function CombatDirector({ heroes, entries, setEncounter, recordUndo, changeHp, stepTurn, initiative, near, receiptIds, dcById }) {
   const { session:s, send, table, requestDiceRoll, toast } = useLink();
-  const { updateCharacter, updateCampaignState, syncStatus, isCampaignLoading, activeCampaign, campaignState } = useGame();
+  const { updateCharacter, updateCampaignState, syncStatus, isCampaignLoading, activeCampaign, campaignState, onlineUsers } = useGame();
   const [kind, setKind] = useState('initiative');
   const [recipient, setRecipient] = useState('');
   const [dc, setDc] = useState(12);
@@ -201,6 +203,7 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       if (p.note) text += ' · ' + p.note;
     }
     const line = event(text, accept ? 'check_circle' : 'cancel', p.id);
+    if (accept) line.costs = proposalCosts(p, result, hit);
     const cue = accept && proposalSound(p, result);
     if (cue) {
       line.cue = cue;
@@ -263,6 +266,12 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
   });
   const manual = s.mode === 'manual';
   const team = s.teamPlan?.status === 'aprobada' ? s.teamPlan : null;
+  const offline = activeCampaign?.isRemote && onlineUsers && !isCampaignLoading && syncStatus !== 'error'
+    ? missingParticipant(s, onlineUsers) : null;
+  const deviceMissing = offline && s.claims[offline];
+  const planId = team?.id;
+  useEffect(() => disconnectGrace(s.id, planId, offline, deviceMissing, updateCampaignState),
+    [deviceMissing, offline, planId, s.id, updateCampaignState]);
   const plans = normalizeCooperativeActions(campaignState.cooperativeActions)
     .filter(a => a.sessionId === s.id && a.status === 'lista' && a.id !== s.teamPlan?.id && !s.teamReviewed?.[a.id]);
   const decideTeam = (plan, accept) => updateCampaignState(state => {
@@ -286,9 +295,11 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
   return <section className="battle-link">
     <header>
       <strong className="epic-heading text-accent-gold">Mesa compartida · {heroList.filter(h => s.claims[h.id]).length}/{heroList.length} fichas</strong>
-      <AppSelect ariaLabel="Modo de combate" options={options(modes)} value={s.mode} onChange={mode => {
-        if (mode === 'auto' && !window.confirm('¿Resolver automáticamente las acciones compatibles de esta mesa de confianza, incluidas las pendientes?')) return;
-        if (mode === 'manual' && (waiting.length || proposals.length) && !window.confirm('Pasar a manual cancelará las solicitudes y propuestas pendientes. ¿Continuar?')) return;
+      <MechanicHelp ids={['help','reaction','saving-throw','concentration']} title="Dirigir el combate" />
+      <AppSelect ariaLabel="Modo de combate" disabled={busy || !synced} options={options(modes)} value={s.mode} onChange={mode => {
+        if (mode === s.mode) return;
+        const warning = modeWarning(mode, { proposals:proposals.length, requests:waiting.length, team });
+        if (warning && !window.confirm(warning)) return;
         send(current => {
           if (mode !== 'manual') return { ...current, mode };
           const proposals = Object.fromEntries(Object.entries(current.proposals).map(([id, p]) =>
@@ -300,15 +311,17 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
         });
       }}/>
     </header>
+    {!synced && <p role="status">Espera a que la mesa se sincronice para cambiar de modo o aprobar acciones.</p>}
     {!manual && <>
       {team && <article className="call">
         <strong>{team.title} · {Object.keys(team.done).length}/2 acciones</strong>
         <p>{team.leaderName} + {team.allyName} {team.targetName && '→ ' + team.targetName}</p>
-        <p>{teamProblem(team, s, entries, heroes) || 'Las acciones se resuelven en los turnos de los participantes.'}</p>
+        <p role="status">{deviceMissing ? (heroes[offline]?.name || 'Jugador') + ' sin conexión. El plan se cancelará si no vuelve en 30 s.'
+          : teamProblem(team, s, entries, heroes) || 'Cada participante usa su acción durante su turno.'}</p>
         <button disabled={busy || !synced} onClick={() => decideTeam(team, false)}>Cancelar plan</button>
       </article>}
       {plans.map(plan => {
-        const problem = teamProblem(plan, s, entries, heroes);
+          const problem = teamProblem(plan, s, entries, heroes) || (team ? 'Termina o cancela el plan en curso para aprobar otro.' : '');
         return <article className="call" key={plan.id}>
           <strong>{plan.title} · {plan.leaderName} {plan.allyName && '+ ' + plan.allyName}</strong>
           <p>{plan.targetName} {plan.detail}</p>
@@ -411,7 +424,11 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       </details>
       <details><summary className="cursor-pointer py-sm">Dispositivos y fichas</summary>
         {heroList.map(h => <header key={h.id}>{h.name}
-          {s.claims[h.id] ? <button onClick={() => send(current => releaseHero(current, h.id))}>Liberar ficha</button> : 'Disponible'}
+          {s.claims[h.id] ? <button onClick={() => {
+            if ((proposals.some(p=>p.hero===h.id) || (team && [team.leaderId,team.allyId].includes(h.id) && !team.done[h.id]))
+              && !window.confirm('Liberar esta ficha cancelará su participación pendiente. ¿Continuar?')) return;
+            send(current => releaseHero(current, h.id));
+          }}>Liberar ficha</button> : 'Disponible'}
         </header>)}
       </details>
     </>}

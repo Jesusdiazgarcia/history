@@ -1,6 +1,33 @@
 @import "tailwindcss";
 @config "../tailwind.config.js";
 
+@supports (appearance: base-select) {
+  select:not([multiple]):not([size]), select:not([multiple]):not([size])::picker(select) {
+    appearance: base-select;
+  }
+  select:not([multiple]):not([size])::picker(select) {
+    background:var(--bg-surface-1);
+    border:1px solid var(--border-ornate);
+    border-radius:.65rem;
+    padding:.25rem;
+    max-width:calc(100vw - 1rem);
+    max-height:min(22rem,50dvh);
+    box-shadow:0 .6rem 1.75rem #0006;
+    color:var(--text-primary);
+  }
+  select:not([multiple]):not([size]) option {
+    min-height:44px;
+    padding:.45rem .7rem;
+    border-radius:.4rem;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+  select:not([multiple]):not([size]) option:is(:checked,:hover,:focus-visible) {
+    color:var(--accent-gold);
+    background:var(--accent-gold-glow);
+  }
+}
+
 :root {
   --bg-canvas: #090b10;
   --bg-surface-1: #11151f;

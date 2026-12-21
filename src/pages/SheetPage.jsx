@@ -11,14 +11,14 @@ import { useReturn, useVisitState } from '../utils/navigation';
 import ConfirmDialog from '../components/ConfirmDialog';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
+import MechanicHelp from '../components/MechanicHelp';
 import RuleHint from '../components/RuleHint';
 import RulesModal from '../components/RulesModal';
 import DiceTray from '../components/sheet/DiceTray';
 import LevelUpModal from '../components/sheet/LevelUpModal';
 import LevelCelebration from '../components/sheet/LevelCelebration';
 import ExperienceBar from '../components/sheet/ExperienceBar';
-import { classAdvances } from '../data/classAdvances';
-import { advancementLine, levelHitPoints } from '../utils/progression';
+import { canAdvance, levelForm, previewLevel } from '../utils/levelUp';
 import { rewardProgress } from '../utils/encounterRewards';
 import InventoryPanel from '../components/sheet/InventoryPanel';
 import ProgressionTree from '../components/sheet/ProgressionTree';
@@ -33,10 +33,7 @@ import { useGame } from '../context/GameContext';
 import {
   ATTRS,
   CLASS_RESOURCE_PRESETS,
-  CLASSES,
-  FEATS,
   SKILLS,
-  SUBCLASSES,
 } from '../data/dndData';
 import {
   CHARACTER_CONDITIONS,
@@ -63,14 +60,6 @@ import {
   inventoryWeight,
   carryingCapacity,
   getCharExp,
-  nextSlotsForLevel,
-  classSpellSlots,
-  isThirdCasterSubclass,
-  parseClassLevels,
-  asiLevelsForClass,
-  incrementClassLevel,
-  setClassSubclass,
-  mergeSlotUsage,
   characterPactSlots,
   characterSpellSlots,
   castingAbility,
@@ -225,19 +214,8 @@ export default function SheetPage() {
   const [formulaInput, setFormulaInput] = useState('2d6+4');
   const [spendForm, setSpendForm] = useState({ amount: 10, unit: 'po' });
   const [resourcePreset, setResourcePreset] = useState(CLASS_RESOURCE_PRESETS[0].name);
-  const [levelUpOpen, setLevelUpOpen] = useState(false);
+  const [levelUpForm, setLevelUpForm] = useState(null);
   const [promotion, setPromotion] = useState(null);
-  const [levelUpForm, setLevelUpForm] = useState({
-    hpMode: 'avg',
-    rolledDie: null,
-    asiMode: 'none',
-    attr1: 'fue',
-    attr2: 'con',
-    featId: FEATS[0].id,
-    multiclass: false,
-    multiClassName: 'Guerrero',
-    subclass: '',
-  });
   const [delta, setDelta] = useState(8);
   const [rollMode, setRollMode] = useState('normal');
   const [guidedRoll, setGuidedRoll] = useState({
@@ -971,20 +949,11 @@ export default function SheetPage() {
     toast(`Dado de golpe: +${heal} PG (d${sides}: ${value})`, 'heal');
   };
 
-  const { exp: currentExp, max: isMaxLevel, goal: nextLevelXp, ready } = rewardProgress(char, 0);
+  const { exp: currentExp, max: isMaxLevel, goal: nextLevelXp } = rewardProgress(char, 0);
   const milestones = campaignState.progression === 'milestones';
-  const canLevelUp = !isMaxLevel && (milestones ? char.milestones > 0 : ready);
-
-  const nextLvl = char.level + 1;
-  const classNames = CLASSES.map((definition) => definition.name);
-  const currentClassLevels = parseClassLevels(advancementLine(char.classLine), classNames);
-  const primary = currentClassLevels[0];
-  const primaryName = primary?.name || classNames.find((name) => char.classLine?.includes(name)) || classNames[0];
-  const selectedClassName = levelUpForm.multiclass ? levelUpForm.multiClassName : primaryName;
-  const selectedClassLevel = currentClassLevels.find((entry) => entry.name === selectedClassName)?.level || 0;
-  const nextClassLevel = selectedClassLevel + 1;
-  const isAsiLevel = asiLevelsForClass(selectedClassName).includes(nextClassLevel);
-  const abilities = levelUpOpen ? classAdvances(selectedClassName, nextClassLevel, currentClassLevels) : [];
+  const canLevelUp = canAdvance(char, milestones);
+  const nextLvl = Number(char.level) + 1;
+  const preview = levelUpForm && previewLevel(char, levelUpForm, milestones);
 
   const levelUp = () => {
     if (isMaxLevel) {
@@ -998,18 +967,7 @@ export default function SheetPage() {
       );
       return;
     }
-    setLevelUpForm({
-      hpMode: 'avg',
-      rolledDie: null,
-      asiMode: asiLevelsForClass(primaryName).includes((primary?.level || 0) + 1) ? '+2' : 'none',
-      attr1: 'fue',
-      attr2: 'con',
-      featId: FEATS[0].id,
-      multiclass: false,
-      multiClassName: 'Guerrero',
-      subclass: primary?.subclass || '',
-    });
-    setLevelUpOpen(true);
+    setLevelUpForm(levelForm(char));
   };
 
   const rollLevelUpHitDie = async (sides) => {
@@ -1020,113 +978,13 @@ export default function SheetPage() {
 
   const confirmLevelUp = (e) => {
     e.preventDefault();
-    if (!canLevelUp) return;
-    const activeDieSides = levelUpForm.multiclass
-      ? CLASSES.find((definition) => definition.name === levelUpForm.multiClassName)?.die || 8
-      : hitDieSides;
-    if (levelUpForm.hpMode === 'roll' && !levelUpForm.rolledDie) {
-      toast('Tira el dado de golpe antes de confirmar el nivel', 'danger');
-      return;
-    }
-    const dieResult =
-      levelUpForm.hpMode === 'roll'
-        ? levelUpForm.rolledDie
-        : Math.floor(activeDieSides / 2) + 1;
-    const chosenFeat =
-      isAsiLevel && levelUpForm.asiMode === 'feat'
-        ? FEATS.find((ft) => ft.id === (levelUpForm.featId || FEATS[0].id)) || FEATS[0]
-        : null;
-    const gain = levelHitPoints(char, dieResult, chosenFeat?.id);
-
-    const newSubclass = nextClassLevel === 3 && (levelUpForm.subclass || SUBCLASSES[selectedClassName]?.[0]);
-    const accepted = update((c) => {
-      let dice = c.hitDice || '';
-      const diePattern = new RegExp(`(\\d+)d${activeDieSides}\\b`);
-      if (diePattern.test(dice)) {
-        dice = dice.replace(diePattern, (m0, count) => `${Number(count) + 1}d${activeDieSides}`);
-      } else {
-        dice = dice ? `${dice} + 1d${activeDieSides}` : `1d${activeDieSides}`;
-      }
-      const updatedStats = { ...c.stats };
-      if (isAsiLevel && levelUpForm.asiMode === '+2') {
-        updatedStats[levelUpForm.attr1] = Math.min(20, updatedStats[levelUpForm.attr1] + 2);
-      } else if (isAsiLevel && levelUpForm.asiMode === '+1+1') {
-        updatedStats[levelUpForm.attr1] = Math.min(20, updatedStats[levelUpForm.attr1] + 1);
-        updatedStats[levelUpForm.attr2] = Math.min(20, updatedStats[levelUpForm.attr2] + 1);
-      }
-      const targetLevel = c.level + 1;
-      let updatedClassLine = incrementClassLevel(advancementLine(c.classLine), selectedClassName, classNames);
-      if (newSubclass) updatedClassLine = setClassSubclass(updatedClassLine, selectedClassName, newSubclass);
-      const updatedClassLevels = parseClassLevels(updatedClassLine, classNames);
-      const displayedLine = advancementLine(updatedClassLine, c.classLine);
-      const slotProgression = classSpellSlots(updatedClassLevels, CLASSES);
-      const nextTraits = chosenFeat
-        ? [
-            ...(c.traits || []),
-            {
-              name: `Dote: ${chosenFeat.name}`,
-              desc: chosenFeat.desc,
-              ...(chosenFeat.maxUses
-                ? { maxUses: chosenFeat.maxUses, uses: chosenFeat.maxUses, resetOn: chosenFeat.resetOn }
-                : {}),
-            },
-          ]
-        : c.traits;
-      return {
-        ...c,
-        level: targetLevel,
-        stats: updatedStats,
-        hp: {
-          ...c.hp,
-          max: c.hp.max + gain,
-          current: Math.min(
-            effectiveMaxHp({ ...c, hp: { ...c.hp, max: c.hp.max + gain } }),
-            c.hp.current + gain,
-          ),
-        },
-        hitDice: dice,
-        hitDiceSpentByType: {
-          ...hitDiceSpentByType(c),
-          [activeDieSides]: hitDiceSpentByType(c)[activeDieSides] || 0,
-        },
-        classLine: displayedLine,
-        shortClass: displayedLine.replace(/ \([^)]*\)(?= \d+)/g, ''),
-        casting: isThirdCasterSubclass(selectedClassName, newSubclass) ? 'int' : c.casting,
-        traits: nextTraits,
-        initBonus: chosenFeat?.id === 'alerta' ? (c.initBonus || 0) + 5 : c.initBonus,
-        slots: updatedClassLevels.length && Object.keys(slotProgression.slots).length
-          ? mergeSlotUsage(slotProgression.slots, characterSpellSlots(c))
-          : updatedClassLevels.length && !slotProgression.pactLevel
-            ? characterSpellSlots(c)
-            : updatedClassLevels.length
-              ? {}
-          : nextSlotsForLevel(c, targetLevel),
-        pactSlots: slotProgression.pactSlots.length
-          ? mergeSlotUsage({ pact: slotProgression.pactSlots }, { pact: characterPactSlots(c) }).pact
-          : [],
-        pactLevel: slotProgression.pactLevel || 0,
-        exp: getCharExp(c),
-        ...(milestones ? { milestones: Math.max(0, (c.milestones || 0) - 1) } : {}),
-        levelHistory: [
-          ...(c.levelHistory || []),
-          `Nv. ${targetLevel}: +${gain} PG${
-            chosenFeat
-              ? ` · Dote ${chosenFeat.name}`
-              : isAsiLevel && levelUpForm.asiMode !== 'none'
-                ? ` · Mejora ${levelUpForm.asiMode}`
-                : ''
-          }` + [newSubclass, ...abilities.map(([title]) => title)].filter(Boolean).map(title => ' · ' + title).join(''),
-        ],
-      };
-    });
+    if (!preview?.next) return;
+    const accepted = update(c => c === char ? preview.next : previewLevel(c, levelUpForm, milestones).next || c);
     if (!accepted) return;
     announceMechanic('level-up');
-    recordDeed(char.id, { type: 'great', label: `Alcanzó el nivel ${char.level + 1}` });
-    setLevelUpOpen(false);
-    setPromotion({
-      before: char, className: selectedClassName, classLevel: nextClassLevel,
-      die: activeDieSides, subclass: newSubclass, abilities,
-    });
+    recordDeed(char.id, { type: 'great', label: `Alcanzó el nivel ${nextLvl}` });
+    setLevelUpForm(null);
+    setPromotion(preview.promotion);
     playSound('celebrate');
   };
 
@@ -2568,7 +2426,10 @@ export default function SheetPage() {
                   {isMaxLevel ? 'Nivel máximo' : 'Subir nivel'}
                 </button>
               </div>
-              <ProgressionTree key={char.id} hero={char} />
+              <div className="flex items-start gap-xs">
+                <div className="min-w-0 flex-1"><ProgressionTree key={char.id} hero={char} /></div>
+                <MechanicHelp ids={['level-up']} />
+              </div>
               <div className="pt-xs border-t border-outline/30 flex items-center justify-between gap-sm text-body-sm">
                 <span className="text-text-secondary">Agotamiento ({char.exhaustion || 0}/6)</span>
                 <div className="flex items-center gap-1">
@@ -3241,24 +3102,18 @@ export default function SheetPage() {
         </div>
       )}
 
-      {promotion?.before.id === char.id && char.level === promotion.before.level + 1 && (
+      {promotion?.before.id === char.id && char.level === Number(promotion.before.level) + 1 && (
         <LevelCelebration promotion={promotion} hero={char} onClose={() => setPromotion(null)} />
       )}
-      <LevelUpModal
-        abilities={abilities}
-        open={levelUpOpen}
-        onClose={() => setLevelUpOpen(false)}
+      {preview && <LevelUpModal
+        preview={preview}
+        onClose={() => setLevelUpForm(null)}
         onConfirm={confirmLevelUp}
         char={char}
-        nextLvl={nextLvl}
-        nextClassLevel={nextClassLevel}
-        className={selectedClassName}
-        isAsiLevel={isAsiLevel}
-        hitDieSides={hitDieSides}
         form={levelUpForm}
         setForm={setLevelUpForm}
         onRollHitDie={rollLevelUpHitDie}
-      />
+      />}
 
       <ConfirmDialog
         open={equipPrompt?.id === char.id && equipPrompt?.inventory === char.inventory}

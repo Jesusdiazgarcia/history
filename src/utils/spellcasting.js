@@ -1,4 +1,5 @@
 import { CLASSES } from '../data/dndData';
+import { advancementLine } from './progression';
 import {
   armorRuleEffects, characterPactSlots, characterSpellSlots, classSpellSlots, effectiveRollMode, isThirdCasterSubclass, parseClassLevels,
 } from './character';
@@ -17,7 +18,7 @@ export const getSpellAccess = (character) => {
   const capacity = maxSlotLevel(character);
   const classLimits = new Map();
   // Una ranura multiclase superior permite potenciar un conjuro, no aprenderlo.
-  for (const entry of parseClassLevels(character?.classLine, classNames)) {
+  for (const entry of parseClassLevels(advancementLine(character?.classLine), classNames)) {
     const limit = Math.min(capacity, maxSlotLevel(classSpellSlots([entry], CLASSES)));
     classLimits.set(entry.name, Math.max(classLimits.get(entry.name) || 0, limit));
     if (isThirdCasterSubclass(entry.name, entry.subclass)) {

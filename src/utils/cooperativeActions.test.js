@@ -1,8 +1,10 @@
-import { it, expect } from 'vitest';
+import { it, expect, vi } from 'vitest';
 import { createCooperativeAction, toggleCooperativeReady, reviewTeam, advanceTeam, teamStep, setCooperativeStatus, normalizeCooperativeActions } from './cooperativeActions';
 import { mergeSyncValues } from './syncStatus';
 import { newSession, evaluateProposal, turnId, undoCombatRequests } from './combatSession';
 import { effectiveRollMode } from './character';
+import { teamOutcome, finishTeam, missingParticipant, disconnectGrace } from './cooperativeActions';
+import { modeWarning, turnWarning } from './combatGuidance';
 
 const heroes = Object.fromEntries(['a','b'].map(id => [id, {
   id, name:id, hp:{current:10}, attacks:[{name:'Golpe',bonus:3,dmg:'1d6+2'}],
@@ -14,6 +16,59 @@ const planFor = kind => {
   return toggleCooperativeReady(toggleCooperativeReady([draft],'test','a'),'test','b')[0];
 };
 const approve = (plan, actors = entries) => reviewTeam(session,plan,true,actors,heroes);
+it('una desconexión breve conserva el plan, a los 30 segundos se cancela sin perder la ficha', () => {
+  vi.useFakeTimers();
+  try {
+    let state = {combatSession:approve(planFor('combined')),liveTable:{round:2}};
+    const start = () => disconnectGrace(session.id,'test','a','A',patch => {state={...state,...patch(state)};});
+    const reconnect=start();
+    vi.advanceTimersByTime(29000);
+    reconnect();
+    vi.advanceTimersByTime(3000);
+    expect(state.combatSession.teamPlan.status).toBe('aprobada');
+    start();
+    vi.advanceTimersByTime(30000);
+    expect(state.combatSession.teamPlan.status).toBe('cancelada');
+    expect(state.combatSession.claims.a).toBe('A');
+  } finally { vi.useRealTimers(); }
+});
+it('cierra el plan si un tercero elimina al objetivo y vuelve a abrirlo al deshacer', () => {
+  const s = approve(planFor('combined'));
+  const outcome = teamOutcome(s, entries.map(e=>e.id==='orc'?{...e,hp:0}:e));
+  const finished = finishTeam(s,outcome,'tercero',1);
+  expect(finished.teamPlan.status).toBe('resuelta');
+  expect(undoCombatRequests(finished,'tercero').teamPlan).toEqual(s.teamPlan);
+  expect(teamOutcome(s,entries.slice(0,2)).status).toBe('cancelada');
+});
+it('la ayuda dura hasta terminar el turno del aliado y se puede recuperar al deshacer', () => {
+  const s = advanceTeam(approve(planFor('assist')),proposal('a','help').p);
+  const a={turnId:'1',activeCharacterId:'a'}, b={turnId:'2',activeCharacterId:'b'};
+  expect(teamOutcome(s,entries,a,b)).toBeNull();
+  expect(teamOutcome(s,entries,b,b)).toBeNull();
+  expect(turnWarning(s,b)).toContain('ventaja');
+  const expired=finishTeam(s,teamOutcome(s,entries,b,a),'fin',2);
+  expect(teamStep(expired,'b')).toBeNull();
+  expect(undoCombatRequests(expired,'fin').teamPlan).toEqual(s.teamPlan);
+});
+it('recupera un plan anterior y devuelve a revisión la aprobación posterior sin acciones', () => {
+  const s=approve(planFor('combined'));
+  const first=advanceTeam(s,proposal('a').p);
+  const finished=advanceTeam(first,proposal('b').p);
+  const next=reviewTeam(finished,{...planFor('assist'),id:'segundo'},true,entries,heroes);
+  const restored=undoCombatRequests(next,'roll-b');
+  expect(restored.teamPlan).toEqual(first.teamPlan);
+  expect(restored.teamReviewed.test).toBeUndefined();
+  expect(restored.teamReviewed.segundo).toBeUndefined();
+});
+it('no bloquea por quien ya actuó, distingue presencia desconocida y advierte del cambio manual', () => {
+  const s=approve(planFor('combined'));
+  expect(missingParticipant(s,null)).toBeNull();
+  expect(missingParticipant(s,['B'])).toBe('a');
+  expect(missingParticipant(advanceTeam(s,proposal('a').p),['B'])).toBeNull();
+  expect(teamOutcome({...s,claims:{a:'A'}},entries).status).toBe('cancelada');
+  expect(modeWarning('manual',{team:s.teamPlan})).toContain('plan cooperativo');
+  expect(modeWarning('manual',{})).toBe('');
+});
 it('combina las confirmaciones simultáneas de dos dispositivos sin perder ninguna', () => {
   const plan = planFor('combined');
   const snapshot = readyBy => ({state:{cooperativeActions:[{...plan,status:'preparada',readyBy}]}});

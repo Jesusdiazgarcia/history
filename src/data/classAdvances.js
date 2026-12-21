@@ -1,5 +1,7 @@
 // Guía de mesa, sin automatizar acciones ni consumir recursos.
 // https://www.dndbeyond.com/sources/dnd/br-2024/character-classes
+import { CLASSES } from './dndData';
+import { buildClassSlots, isThirdCasterSubclass } from '../utils/character';
 const extraAttack = ['Ataque extra', 'Al usar la acción de Atacar en tu turno puedes atacar dos veces.'];
 const expertise = ['Pericia', 'Elige dos habilidades en las que seas competente para duplicar tu bonificador en ellas.'];
 const evasion = ['Evasión', 'Ante efectos que permiten salvar con Destreza para sufrir la mitad del daño, puedes evitarlo por completo.'];
@@ -141,19 +143,99 @@ const subclassLevels = {
 };
 const martial = ['Bárbaro', 'Explorador', 'Guerrero', 'Monje', 'Paladín'];
 
-export function classAdvances(name, level, previousClasses = []) {
+const training = {
+  Bárbaro: 'Armas marciales y escudos.',
+  Bardo: 'Una habilidad, un instrumento musical y armadura ligera.',
+  Brujo: 'Armadura ligera.',
+  Clérigo: 'Armaduras ligeras y medias y escudos.',
+  Druida: 'Armadura ligera y escudos.',
+  Explorador: 'Una habilidad de explorador, armas marciales, armaduras ligeras y medias y escudos.',
+  Guerrero: 'Armas marciales, armaduras ligeras y medias y escudos.',
+  Paladín: 'Armas marciales, armaduras ligeras y medias y escudos.',
+  Pícaro: 'Una habilidad de pícaro, herramientas de ladrón y armadura ligera.',
+};
+
+const subclassIntro = {
+  Campeón: 'Tus ataques con armas o sin armas pueden hacer crítico con un 19 o un 20 natural.',
+  'Maestro de Batalla': 'Elige maniobras y usa dados de superioridad para controlar el combate.',
+  'Caballero Arcano': 'Vincula un arma y aprende magia de mago con Inteligencia.',
+  'Juramento de Devoción': 'Consagra tu arma para mejorar tus ataques con Carisma.',
+  'Juramento de Venganza': 'Pronuncia tu voto de enemistad para ganar ventaja al atacar al rival elegido.',
+  'Juramento de los Antiguos': 'Invoca la ira de la naturaleza para inmovilizar enemigos.',
+  'Escuela de Evocación': 'Tus trucos ofensivos pueden infligir daño incluso cuando el objetivo evita el impacto.',
+  'Escuela de Abjuración': 'Crea una protección arcana que absorbe daño.',
+  'Escuela de Adivinación': 'Guarda resultados de d20 al descansar para sustituir tiradas con Portento.',
+  Ladrón: 'Usa Manos rápidas para manipular objetos con tu acción adicional.',
+  Asesino: 'Mejora tu iniciativa y tus ataques durante la primera ronda.',
+  'Bribón Arcano': 'Aprende magia de mago con Inteligencia y usa Mano de mago con más precisión.',
+  'Dominio de la Vida': 'Refuerza las curaciones y canaliza divinidad para restaurar PG.',
+  'Dominio de la Luz': 'Usa tu reacción para deslumbrar a un atacante.',
+  'Dominio de la Tempestad': 'Responde a golpes cercanos con daño de trueno o relámpago.',
+  'El Infernal': 'La bendición de tu patrón te permite ganar PG temporales al derrotar enemigos.',
+  'El Archifey': 'Tu patrón feérico te permite desplazarte con Paso brumoso.',
+  'El Filo Maldito': 'Maldice a un enemigo para mejorar tus ataques contra él.',
+  'Senda del Berserker': 'Frenesí añade daño a tus ataques temerarios durante la furia.',
+  'Senda del Guerrero Totémico': 'Elige un espíritu animal que potencie tu furia.',
+  'Colegio del Conocimiento': 'Aprende habilidades y usa Palabras cortantes para entorpecer a tus enemigos.',
+  'Colegio del Valor': 'Tus aliados pueden usar Inspiración de combate para defenderse o causar más daño.',
+  'Círculo de la Tierra': 'Accede a conjuros vinculados al terreno que elijas.',
+  'Círculo de la Luna': 'Tu Forma salvaje permite adoptar bestias más poderosas.',
+  Cazador: 'Elige una técnica de presa del cazador para especializar tus ataques.',
+  'Señor de las Bestias': 'Un compañero primigenio combate a tu lado.',
+  'Linaje Dracónido': 'Tu herencia dracónica refuerza tus defensas y tus puntos de golpe.',
+  'Magia Salvaje': 'Las mareas del caos te dan ventaja y pueden provocar oleadas de magia.',
+  'Camino de la Mano Abierta': 'Añade empujones, derribos u otros efectos a tu Ráfaga de golpes.',
+  'Camino de la Sombra': 'Usa tus artes sombrías para crear oscuridad y ocultarte.',
+};
+
+export function classAdvances(name, level, previousClasses = [], chosenSubclass) {
   const benefits = [];
+  const subclass = chosenSubclass || previousClasses.find(entry => entry.name === name)?.subclass;
   if (level === 5 && martial.includes(name) &&
       !previousClasses.some(entry => martial.includes(entry.name) && entry.level >= 5)) {
     benefits.push(extraAttack);
   }
   if (advances[name]?.[level]) benefits.push(advances[name][level]);
+  if (level === 1) {
+    if (previousClasses.some(c => c.name !== name && c.level > 0) && training[name]) {
+      benefits.push(['Formación multiclase', training[name]]);
+    }
+    if (['Bárbaro', 'Explorador', 'Guerrero', 'Paladín', 'Pícaro'].includes(name)) {
+      benefits.push(['Maestría con armas', 'Elige armas para usar sus propiedades de maestría.']);
+    }
+    if (name === 'Guerrero') benefits.push(['Estilo de combate', 'Elige una dote de estilo de combate.']);
+    if (name === 'Pícaro') benefits.push(expertise, ['Jerga de ladrones', 'Aprendes la jerga y otro idioma.']);
+    if (name === 'Druida') benefits.push(['Druídico', 'Usa el idioma secreto de los druidas.']);
+    if (['Bárbaro', 'Monje'].includes(name)) benefits.push(['Defensa sin armadura', 'Puedes calcular tu CA sin armadura. Elige una sola fórmula de CA.']);
+  }
+  if (level === 3 && subclassLevels[name]) {
+    benefits.push(['Subclase de ' + name, subclassIntro[subclass] || (subclass
+      ? 'Revisa los rasgos iniciales de ' + subclass + ' con tu DM.'
+      : 'Elige tu especialización y obtén sus primeros rasgos.')]);
+  }
+  if (name === 'Pícaro' && level > 1 && level % 2 === 1) {
+    benefits.push(['Daño furtivo ' + Math.ceil(level / 2) + 'd6', 'Suma un dado más cuando se cumplan las condiciones de Ataque furtivo.']);
+  }
+  if (name === 'Pícaro' && level === 7) benefits.push(['Talento fiable', 'En pruebas con competencia en una habilidad o herramienta, un resultado de 9 o menos en el d20 cuenta como 10.']);
+  const caster = isThirdCasterSubclass(name, subclass) ? 'third' : CLASSES.find(c => c.name === name)?.caster;
+  if (caster && caster !== 'pact') {
+    const tier = Object.keys(buildClassSlots(caster, level).slots).length;
+    const before = level > 1 ? Object.keys(buildClassSlots(caster, level - 1).slots).length : 0;
+    if (tier > before) benefits.push(['Conjuros de nivel ' + tier, 'Ya puedes elegir conjuros de ese nivel para ' + name + '. Revisa tu grimorio.']);
+  }
+  if (name === 'Brujo' && level === 1) benefits.push(['Magia de pacto', 'Recuperas los espacios de pacto al terminar un descanso corto o largo.']);
   if (subclassLevels[name]?.includes(level)) {
-    const subclass = previousClasses.find(entry => entry.name === name)?.subclass;
     benefits.push([subclass || 'Rasgo de subclase', 'Consulta el rasgo de tu subclase para el nivel ' + level + ' de ' + name + '.']);
   }
   if (name === 'Brujo' && [11, 13, 15, 17].includes(level)) {
     benefits.push(['Arcano místico', 'Elige un conjuro de brujo de nivel ' + (level + 1) / 2 + ' para lanzar mediante este rasgo.']);
+  }
+  if (name === 'Brujo') {
+    const invocations = { 2: 3, 5: 5, 7: 6, 9: 7, 12: 8, 15: 9, 18: 10 }[level];
+    if (invocations) benefits.push(['Invocaciones sobrenaturales', 'Ahora puedes tener ' + invocations + ' invocaciones en total.']);
+  }
+  if (name === 'Bardo' && [5, 10, 15].includes(level)) {
+    benefits.push(['Inspiración bárdica', 'Tu dado de inspiración aumenta a d' + (6 + level / 5 * 2) + '.']);
   }
   if (level === 19) benefits.push(['Don épico', 'Consulta con el DM qué dote épica encaja con tu personaje.']);
   return benefits;

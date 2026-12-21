@@ -10,17 +10,27 @@ export default function AppSelect({ value, options, onChange, ariaLabel, classNa
   const selected = normalized.find((option) => option.value === String(value)) || normalized[0];
 
   return (
-    <details className={`group relative ${className}`}>
+    <details name="app-select" className={`group relative min-w-0 ${className}`}
+      onBlur={event => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || !event.currentTarget.open) return;
+        event.stopPropagation();
+        event.currentTarget.open = false;
+        event.currentTarget.querySelector('summary').focus();
+      }}>
       <summary
         aria-label={ariaLabel}
         aria-disabled={disabled}
+        onClick={event => { if (disabled) event.preventDefault(); }}
         className={`flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm rounded border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary transition-colors hover:border-accent-gold/50 [&::-webkit-details-marker]:hidden ${disabled ? 'pointer-events-none opacity-50' : ''}`}
       >
         <span className="truncate">{selected?.label || 'Seleccionar'}</span>
         <Icon name="expand_more" size={18} className="shrink-0 text-accent-gold transition-transform group-open:rotate-180" />
       </summary>
       {!disabled && (
-        <div className="absolute z-50 mt-xs max-h-72 w-full overflow-y-auto rounded-lg border border-outline/60 bg-surface-1 p-xxs shadow-xl">
+        <div className="relative z-40 mt-xs max-h-[min(18rem,42dvh)] w-full overflow-y-auto overscroll-contain rounded-lg border border-outline/60 bg-surface-1 p-xxs shadow-xl sm:absolute">
           {normalized.map((option) => {
             const isSelected = option.value === String(value);
             return (
@@ -28,10 +38,12 @@ export default function AppSelect({ value, options, onChange, ariaLabel, classNa
                 key={option.value}
                 type="button"
                 onClick={(event) => {
+                  const menu = event.currentTarget.closest('details');
+                  menu.open = false;
+                  menu.querySelector('summary').focus();
                   onChange(option.value);
-                  event.currentTarget.closest('details')?.removeAttribute('open');
                 }}
-                className={`flex min-h-10 w-full items-center justify-between gap-sm rounded px-sm text-left text-body-sm transition-colors ${isSelected ? 'bg-accent-gold/15 text-accent-gold' : 'text-text-primary hover:bg-surface-2'}`}
+                className={`flex min-h-11 w-full items-center justify-between gap-sm rounded px-sm text-left text-body-sm [overflow-wrap:anywhere] transition-colors ${isSelected ? 'bg-accent-gold/15 text-accent-gold' : 'text-text-primary hover:bg-surface-2'}`}
               >
                 <span>{option.label}</span>
                 {isSelected && <Icon name="check" size={16} className="shrink-0" />}

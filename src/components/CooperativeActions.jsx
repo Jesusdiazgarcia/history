@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import Icon from './Icon';
+import AppSelect from './AppSelect';
+import MechanicHelp from './MechanicHelp';
 import { useGame } from '../context/GameContext';
 import {
   COOPERATIVE_KINDS,
@@ -53,12 +55,16 @@ export default function CooperativeActions({
   const selectedAlly = allies.find((hero) => hero.id === form.allyId) || allies[0] || null;
   const kindMeta = COOPERATIVE_KINDS[form.kind] || COOPERATIVE_KINDS.combined;
 
+  const problem = form.kind !== 'strategy' && !selectedAlly ? 'Añade a otro personaje presente para formar pareja.'
+    : form.kind === 'combined' && (linked || enemies.length) && !enemy ? (enemies.length ? 'Elige el objetivo del plan.' : 'El DM debe añadir un enemigo al encuentro.')
+    : form.kind === 'combined' && !enemy && !form.targetName.trim() ? 'Escribe el nombre del objetivo.'
+    : form.kind === 'strategy' && !form.title.trim() && !form.detail.trim() ? 'Describe la estrategia o dale un nombre.' : '';
   const changeKind = (kind) => setForm((current) => ({ ...current, kind }));
   const updateField = (key, value) => setForm((current) => ({ ...current, [key]: value }));
 
   const addAction = (event) => {
     event.preventDefault();
-    if (!canWrite) return;
+    if (!canWrite || problem) return;
     if (active.length >= 24) return toast('Resuelve o cancela un plan antes de crear otro.', 'danger');
     const action = createCooperativeAction({
       kind: form.kind,
@@ -126,20 +132,14 @@ export default function CooperativeActions({
   };
 
   return (
-    <section className="rounded-lg border border-semantic-magic/30 bg-surface-1 p-md">
+    <section className="min-w-0 [overflow-wrap:anywhere] rounded-lg border border-semantic-magic/30 bg-surface-1 p-sm sm:p-md">
       <div className="flex flex-wrap items-start justify-between gap-xs">
-        <div>
-          <h2 className="epic-heading flex items-center gap-xs text-title-md text-semantic-magic">
-            <Icon name="handshake" size={19} /> Acciones cooperativas
-          </h2>
-          <p className="mt-xs text-body-sm text-text-secondary">
-            Preparad ataques combinados, asistid a un compañero y coordinad la estrategia del grupo.
-          </p>
-        </div>
-        <span className="rounded-full bg-surface-2 px-sm py-xs text-label-sm text-text-muted">
-          {active.length} activas
-        </span>
+        <h2 className="epic-heading flex items-center gap-xs text-title-md text-semantic-magic">
+          <Icon name="handshake" size={19} /> Acciones cooperativas {active.length > 0 && '(' + active.length + ')'}
+        </h2>
+        <MechanicHelp ids={['cooperation','help']} title="Coordinar acciones" />
       </div>
+      {!readOnly && !canWrite && <p className="text-label-sm text-text-secondary">Selecciona y vincula tu ficha para preparar un plan.</p>}
 
       {canWrite && <details>
         <summary className="cursor-pointer py-sm text-label-sm text-accent-gold">Preparar una acción</summary>
@@ -165,43 +165,29 @@ export default function CooperativeActions({
           <p className="text-label-sm text-text-muted">{linked ? kindMeta.description : 'Plan manual para coordinarse. Las tiradas y los efectos se resuelven en la mesa.'}</p>
           <div className="grid grid-cols-1 gap-xs sm:grid-cols-2">
             {form.kind !== 'strategy' && (
-              <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+              <div className="flex flex-col gap-xs text-label-sm text-text-secondary">
                 Compañero
-                <select
-                  value={selectedAlly?.id || ''}
-                  onChange={(event) => updateField('allyId', event.target.value)}
-                  className="min-h-11 rounded bg-surface-1 px-sm text-body-sm text-text-primary"
-                >
-                  {allies.length === 0 && <option value="">Sin aliados presentes</option>}
-                  {allies.map((hero) => (
-                    <option key={hero.id} value={hero.id}>{hero.name}</option>
-                  ))}
-                </select>
-              </label>
+                <AppSelect ariaLabel="Compañero" value={selectedAlly?.id || ''} disabled={!allies.length}
+                  options={allies.map(h => ({value:h.id,label:h.name}))} onChange={id => updateField('allyId',id)}/>
+              </div>
             )}
             {form.kind === 'combined' && (
-              <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
+              <div className="flex flex-col gap-xs text-label-sm text-text-secondary">
                 Objetivo
                 {linked || enemies.length > 0 ? (
-                  <select
-                    value={form.targetId || ''}
-                    onChange={(event) => updateField('targetId', event.target.value)}
-                    className="min-h-11 rounded bg-surface-1 px-sm text-body-sm text-text-primary"
-                  >
-                    <option value="">Elige un enemigo</option>
-                    {enemies.map((enemy) => (
-                      <option key={enemy.id} value={enemy.id}>{enemy.name}</option>
-                    ))}
-                  </select>
+                  <AppSelect ariaLabel="Objetivo" value={form.targetId} disabled={!enemies.length}
+                    options={[{value:'',label:'Elige un enemigo'},...enemies.map(e=>({value:e.id,label:e.name}))]}
+                    onChange={id => updateField('targetId',id)}/>
                 ) : (
                   <input
+                    aria-label="Objetivo"
                     value={form.targetName}
                     onChange={(event) => updateField('targetName', event.target.value)}
                     placeholder="Ej. Ogro de la puerta"
                     className="min-h-11 rounded bg-surface-1 px-sm text-body-sm text-text-primary"
                   />
                 )}
-              </label>
+              </div>
             )}
           </div>
           <div className="grid grid-cols-1 gap-xs sm:grid-cols-2">
@@ -226,9 +212,10 @@ export default function CooperativeActions({
               />
             </label>
           </div>
+          {problem && <small role="status" className="text-text-secondary">{problem}</small>}
           <button
-            type="submit"
-            className="min-h-11 rounded bg-semantic-magic px-md text-label-sm font-semibold text-white"
+            type="submit" disabled={!!problem}
+            className="min-h-11 rounded bg-semantic-magic px-md text-label-sm font-semibold text-white disabled:opacity-50"
           >
             Preparar acción
           </button>
@@ -308,6 +295,7 @@ export default function CooperativeActions({
             {recent.map((action) => (
               <li key={action.id} className="rounded bg-surface-2 px-sm py-xs">
                 {action.title} · {STATUS_LABEL[action.status]}
+                {action.reason && ' · ' + action.reason}
                 {action.allyName ? ` · ${action.leaderName} + ${action.allyName}` : ` · ${action.leaderName}`}
               </li>
             ))}
