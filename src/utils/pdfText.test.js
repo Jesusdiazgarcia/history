@@ -171,6 +171,31 @@ it('reconoce señales de ficha en inglés y conserva seis criaturas con títulos
   expect(guide.statBlocks[5].details).toContain('Mordisco +4 para golpear.');
 });
 
+it('no copia un encabezado de aviso privado en privateTitle cuando el bloque inicial es solo para el DM', () => {
+  const text = 'Notas del DM\n\nEl alcalde es el traidor.';
+  const guide = buildAdventureDmGuide(text, '', null, [text]);
+  expect(guide.scenes).toHaveLength(1);
+  expect(guide.scenes[0]).toMatchObject({
+    title: 'Notas privadas del DM',
+    privateOnly: true,
+    passages: [],
+  });
+  expect(guide.scenes[0].privateTitle).toBeUndefined();
+  expect(guide.scenes[0].notes.join(' ')).toMatch(/El alcalde es el traidor/);
+});
+
+it('no reutiliza el id de otra escena cuando ambas carecen de privateTitle', () => {
+  const text = 'ESCENA 1\nEntrada.\n\nESCENA 2\nPlaza.';
+  const previous = {
+    scenes: [
+      { id: 'id-uno', title: 'ESCENA 1' },
+      { id: 'id-otra', title: 'OTRA ESCENA' },
+    ],
+  };
+  const guide = buildAdventureDmGuide(text, '', previous, [text]);
+  expect(guide.scenes.map(scene => scene.id)).toEqual(['id-uno', 'scene-1-sec-2']);
+});
+
 it('excluye borradores y notas del tablero compartido', () => {
   const director = { drafts: { scene: { text: 'Borrador', note: 'Secreto' } } };
   const { publicTopics, privateTopics } = splitDmTopics({ director, playerBoard: { sceneText: 'Leído' } });

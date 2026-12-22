@@ -595,7 +595,7 @@ export function buildAdventureDmGuide(adventureText, statsText, previous = null,
         sceneSections.push({
           ...section,
           heading: neutralPrivateTitle,
-          privateTitle: section.privateTitle || (/privateCue/.test(section.heading) ? '' : section.heading),
+          privateTitle: section.privateTitle || (privateCue.test(section.heading) ? '' : section.heading),
           paragraphs: [],
           privateNotes: [...section.paragraphs],
           privateOnly: true,
@@ -627,7 +627,10 @@ export function buildAdventureDmGuide(adventureText, statsText, previous = null,
     encounterNotes: stats.encounterNotes,
     unclassifiedNotes: stats.unclassified,
     scenes: sceneSections.map((section, index) => {
-      const match = oldScenes.findIndex(s => s.title === section.heading || s.privateTitle === section.privateTitle);
+      const match = oldScenes.findIndex(s =>
+        (section.privateTitle && s.privateTitle === section.privateTitle) ||
+        (!section.privateOnly && s.title === section.heading)
+      );
       const old = match < 0 ? null : oldScenes.splice(match, 1)[0];
       const notes = [];
       const passages = [];

@@ -18,8 +18,9 @@ function StoryIndex({ source, index, go, director, bookId }) {
             {entries.map(entry => {
               const target = source.scenes[entry.index];
               const sub = entry.part !== undefined;
-              const label = sub && query && target.title && target.title !== entry.title
-                ? target.title + ' · ' + entry.title
+              const targetTitle = target.privateTitle || target.title;
+              const label = sub && query && targetTitle && targetTitle !== entry.title
+                ? targetTitle + ' · ' + entry.title
                 : entry.title;
               return (
                 <button type="button" key={entry.id || target.id + '-' + (entry.part ?? 'scene')}
@@ -169,7 +170,7 @@ export default function CampaignReader({ source, book, index, director, onSave }
           }}>Volver al pasaje anterior</button>
       )}
       {lastScene && lastScene.id !== scene.id && <button type="button" className="campaign-reader__return"
-        onClick={() => go(lastScene)}>Volver a {lastScene.title}</button>}
+        onClick={() => go(lastScene)}>Volver a {lastScene.privateTitle || lastScene.title}</button>}
       <small>{current?.privateText ? 'Puede incluir secretos del DM. ' : ''}Avanzar guarda tu punto de lectura sin publicar en la mesa.</small>
       {source.pdfUrl && source.version < 6 && <small>Esta guía usa el orden anterior. Para corregirlo, importa el PDF de nuevo en Preparar. La copia actual se conservará.</small>}
       {!!report?.empty?.length && <small>Páginas sin texto legible · {report.empty.join(', ')}. Consulta el original para ver mapas o ilustraciones.</small>}

@@ -1121,8 +1121,11 @@ export function GameProvider({ children }) {
           const storedPrivate = activeCampaign.role === 'owner' ? privateCampaignStateRef.current : {};
           const separatedRealtime = separateCampaignData(nextState || {}, storedPrivate);
           const remoteCampaignState = separatedRealtime.shared;
-          const claimedLegacyPrivate = activeCampaign.role === 'owner' &&
-            Array.isArray(nextState?.pdfLibrary) && !Array.isArray(storedPrivate.pdfLibrary);
+          const claimedLegacyPrivate = activeCampaign.role === 'owner' && (
+            (Array.isArray(nextState?.pdfLibrary) && !Array.isArray(storedPrivate.pdfLibrary)) ||
+            (!storedPrivate.dmTopics && Boolean(nextState?.dmTopics)) ||
+            (!storedPrivate.dmTools && Boolean(nextState?.dmTools))
+          );
           const pending = readPendingState(pendingCampaignStateKeyFor(activeCampaignId));
           const hasConflict = pending &&
             hasRemoteVersionConflict(pending, payload.new?.updated_at) &&
