@@ -5,8 +5,10 @@ import PlayGuide from '../components/PlayGuide';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import AppSelect from '../components/AppSelect';
 import EmptyState from '../components/EmptyState';
 import BeginnerTip from '../components/BeginnerTip';
+import { dedupePublishedRecaps, resolvePlayerTableStatus } from '../utils/tableStatus';
 import { useReturn, useVisitState, readHeroId } from '../utils/navigation';
 import { PlayerCombat } from '../components/CombatLink';
 import Camp from '../components/Camp';
@@ -15,6 +17,7 @@ import CampaignStats from '../components/CampaignStats';
 import CooperativeActions from '../components/CooperativeActions';
 import DeedsHistory from '../components/DeedsHistory';
 import PersonalJournalPanel from '../components/PersonalJournalPanel';
+import { buildJournalKnownReferences, filterJournalEntries, matchJournalEntryReferences } from '../utils/personalJournal';
 import { ResultsHistory, RewardNotice } from './combat/EncounterResults';
 import { useGame } from '../context/GameContext';
 import { markTableVisited } from '../utils/setupProgress';
@@ -134,6 +137,7 @@ export default function TablePage() {
     onlineCount,
     lastSyncedAt,
     isCampaignLoading,
+    partyCheck,
     rollHistory,
     clearRollHistory,
     toast,
@@ -157,6 +161,7 @@ export default function TablePage() {
   const selectedCharacterId = selectedCharacters[campaignId] || readHeroId(campaignId, true);
   const [journalDraft, setJournalDraft] = useState('');
   const [journalTag, setJournalTag] = useState('Pista');
+  const [sharedJournalQuery, setSharedJournalQuery] = useState('');
   const [playerArea, setPlayerArea] = useVisitState('tableArea', 'mesa');
 
   const presentCharacters = useMemo(
@@ -211,6 +216,11 @@ export default function TablePage() {
   const journal = Array.isArray(campaignState.sharedJournal)
     ? campaignState.sharedJournal.filter((entry) => entry && typeof entry.text === 'string')
     : [];
+  const knownReferences = useMemo(
+    () => buildJournalKnownReferences(campaignState),
+    [campaignState],
+  );
+  const filteredSharedJournal = filterJournalEntries(journal, { query: sharedJournalQuery });
   const sharedNotes = typeof campaignState.sharedNotes === 'string' ? campaignState.sharedNotes : '';
   const showHealth = liveTable?.showHealth !== false;
   const showConditions = liveTable?.showConditions !== false;
@@ -471,6 +481,38 @@ export default function TablePage() {
 
   const objectiveLines = Array.isArray(board.objectives) ? board.objectives : [];
   const clueLines = Array.isArray(board.clues) ? board.clues : [];
+  const uniquePublishedRecaps = dedupePublishedRecaps(recap, publishedRecaps);
+  const tableStatus = resolvePlayerTableStatus({
+    selectedCharacter,
+    liveTable,
+    activeLiveTurn,
+    combatSession: campaignState.combatSession,
+    partyCheck,
+    board,
+    recap,
+  });
+  const STATUS_TONE_CLASS = {
+    danger: 'border-semantic-danger/60 bg-semantic-danger/10 text-semantic-danger',
+    gold: 'border-accent-gold/60 bg-accent-gold/10 text-accent-gold',
+    magic: 'border-semantic-magic/50 bg-semantic-magic/10 text-semantic-magic',
+    hp: 'border-semantic-hp/50 bg-semantic-hp/10 text-semantic-hp',
+    warning: 'border-semantic-warning/50 bg-semantic-warning/10 text-semantic-warning',
+    muted: 'border-outline/40 bg-surface-1 text-text-secondary',
+  };
+  const STATUS_BADGE_CLASS = {
+    danger: 'bg-semantic-danger/20 text-semantic-danger',
+    gold: 'bg-accent-gold/20 text-accent-gold',
+    magic: 'bg-semantic-magic/20 text-semantic-magic',
+    hp: 'bg-semantic-hp/20 text-semantic-hp',
+    warning: 'bg-semantic-warning/20 text-semantic-warning',
+    muted: 'bg-surface-2 text-text-secondary',
+  };
+  const hasSameSceneText = Boolean(
+    board.sceneTitle &&
+    recap.objective &&
+    board.sceneText &&
+    recap.objective.trim() === board.sceneText.trim(),
+  );
   const playerAreaVisibility = (area) => (playerArea === area ? 'contents' : 'hidden');
 
   return (
@@ -659,28 +701,64 @@ export default function TablePage() {
           />
         )}
         {selectedCharacter && (
-          <label className="flex flex-col gap-xs rounded-lg border-subtle bg-surface-1 p-md text-label-sm text-text-secondary">
+          <div className="flex flex-col gap-xs rounded-lg border-subtle bg-surface-1 p-md text-label-sm text-text-secondary">
             <span className="font-semibold text-text-primary">Tu personaje en esta mesa</span>
-            <select
+            <AppSelect
+              ariaLabel="Tu personaje en esta mesa"
               value={selectedCharacter.id}
-              onChange={(event) => selectCharacter(event.target.value)}
+              onChange={selectCharacter}
               disabled={previewMode}
-              className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
-            >
-              {presentCharacters.map((character) => (
-                <option key={character.id} value={character.id}>{character.name}</option>
-              ))}
-            </select>
-          </label>
+              options={presentCharacters.map((character) => ({ value: character.id, label: character.name }))}
+            />
+          </div>
         )}
 
+        <section
+          aria-live={tableStatus.urgent ? 'assertive' : 'polite'}
+          aria-labelledby="player-situation-title"
+          className={`rounded-lg border p-md ${STATUS_TONE_CLASS[tableStatus.tone] || STATUS_TONE_CLASS.muted}`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-xs">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-xs">
+                <span className={`inline-flex items-center rounded-full px-sm py-0.5 text-label-sm font-semibold ${STATUS_BADGE_CLASS[tableStatus.tone] || STATUS_BADGE_CLASS.muted}`}>
+                  {tableStatus.badge}
+                </span>
+                <span className="text-label-sm text-text-secondary">
+                  {tableStatus.inCombat ? `Ronda ${liveTable.round}` : 'Exploración'}
+                </span>
+              </div>
+              <h2 id="player-situation-title" className="mt-xs epic-heading text-title-md text-text-primary [overflow-wrap:anywhere]">
+                {tableStatus.inCombat ? `Actúa: ${tableStatus.whoActs}` : tableStatus.whoActs}
+              </h2>
+            </div>
+            <BeginnerTip compact title="Qué muestra esta tarjeta">
+              <p>Resume en un vistazo quién actúa, si el DM espera una acción o tirada tuya y cuál es el objetivo conocido del grupo.</p>
+            </BeginnerTip>
+          </div>
+          <p className="mt-xs text-body-sm text-text-primary">{tableStatus.expected}</p>
+          {tableStatus.blockedReason && (
+            <p className="mt-xs text-label-sm font-semibold text-semantic-warning">
+              Bloqueada: {tableStatus.blockedReason}
+            </p>
+          )}
+          <p className="mt-xs text-label-sm text-text-secondary">
+            Siguiente paso: {tableStatus.nextStep}
+          </p>
+          {tableStatus.knownObjective && (
+            <p className="mt-sm rounded bg-surface-2/80 px-sm py-xs text-label-sm text-text-primary">
+              <strong className="text-accent-gold">Objetivo conocido:</strong> {tableStatus.knownObjective}
+            </p>
+          )}
+        </section>
+
         <div id="acciones" className="-mb-md" />
-        {!previewMode && !projectorMode && selectedCharacter && <Camp hero={selectedCharacter} heroes={presentCharacters}/>}
-        <SharedMap table={liveTable} />
-        {!projectorMode && !previewMode && <PlayGuide topic="table" hero={selectedCharacter}/>}
         {!previewMode && !projectorMode && selectedCharacter && liveTable?.combatants && campaignState.combatSession && campaignState.combatSession.mode !== 'manual' && (
           <PlayerCombat key={campaignState.combatSession.id + selectedCharacter.id} hero={selectedCharacter} heroes={presentCharacters} target={selectedCombatTarget} changeTarget={toggleCombatTarget}/>
         )}
+        {!previewMode && !projectorMode && selectedCharacter && <Camp hero={selectedCharacter} heroes={presentCharacters}/>}
+        <SharedMap table={liveTable} />
+        {!projectorMode && !previewMode && <PlayGuide topic="table" hero={selectedCharacter}/>}
         {!projectorMode && (
           <CooperativeActions
             selectedCharacter={selectedCharacter}
@@ -763,15 +841,15 @@ export default function TablePage() {
           </details>
         )}
 
-        {(recap.objective || board.sceneTitle || recentActivity.length > 0) && (
+        {(board.sceneText && !hasSameSceneText || recentActivity.length > 0) && (
           <section className="rounded-lg border border-accent-gold/25 bg-surface-1 p-md">
             <div className="flex items-center gap-xs">
               <Icon name="explore" size={18} className="text-accent-gold" />
-              <h2 className="epic-heading text-title-sm text-accent-gold">Situación de la mesa</h2>
+              <h2 className="epic-heading text-title-sm text-accent-gold">Escena y cambios recientes</h2>
             </div>
-            {(board.sceneTitle || recap.objective) && (
-              <p className="mt-xs text-body-sm text-text-primary">
-                <strong>{board.sceneTitle || 'Objetivo actual'}:</strong> {recap.objective || board.sceneText}
+            {board.sceneTitle && board.sceneText && !hasSameSceneText && (
+              <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-primary">
+                <strong>{board.sceneTitle}:</strong> {board.sceneText}
               </p>
             )}
             {recentActivity.length > 0 && (
@@ -1100,6 +1178,7 @@ export default function TablePage() {
         <PersonalJournalPanel
           title={selectedCharacter ? `Diario personal · ${selectedCharacter.name}` : 'Diario personal'}
           entries={campaignState.personalJournals?.[selectedCharacter?.id] || []}
+          references={knownReferences}
         />
         <ResultsHistory results={campaignState.encounterResults} hero={selectedCharacter}
           player={previewMode || dashboardRole !== 'dm' || activeCampaign?.role === 'member'} />
@@ -1156,20 +1235,20 @@ export default function TablePage() {
           </section>
         )}
 
-        {publishedRecaps.length > 0 && (
+        {uniquePublishedRecaps.length > 0 && (
           <details className="group rounded-lg border-subtle bg-surface-1 p-md">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
               <span className="flex items-center gap-xs">
                 <Icon name="history_edu" size={18} className="text-semantic-magic" />
                 <span className="epic-heading text-title-md text-text-primary">Resúmenes anteriores</span>
-                <span className="text-label-sm text-text-muted">{publishedRecaps.length}</span>
+                <span className="text-label-sm text-text-muted">{uniquePublishedRecaps.length}</span>
               </span>
               <Icon name="expand_more" size={18} className="text-text-secondary transition-transform group-open:rotate-180" />
             </summary>
             <div className="mt-sm flex flex-col gap-xs">
-              {publishedRecaps.map((archive) => (
+              {uniquePublishedRecaps.map((archive) => (
                 <article key={archive.id} className="rounded bg-surface-2 p-sm">
-                  <h3 className="text-body-sm font-semibold text-text-primary">{archive.title}</h3>
+                  <h3 className="text-body-sm font-semibold text-text-primary">{archive.sessionTitle || archive.title}</h3>
                   <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-secondary">{archive.summary}</p>
                   {archive.rewards && <p className="mt-xs text-label-sm text-accent-gold">Recompensas: {archive.rewards}</p>}
                 </article>
@@ -1300,10 +1379,9 @@ export default function TablePage() {
           </section>
         )}
 
-        {(recap.objective || recap.nextLead || recap.knownNames) && (
-          <section className="grid grid-cols-1 gap-xs sm:grid-cols-2" aria-label="Objetivo y pistas">
+        {(recap.nextLead || recap.knownNames) && (
+          <section className="grid grid-cols-1 gap-xs sm:grid-cols-2" aria-label="Pistas y referencias">
             {[
-              ['Objetivo actual', recap.objective],
               ['Siguiente pista', recap.nextLead],
               ['Personas y lugares', recap.knownNames],
             ].filter(([, value]) => value).map(([label, value]) => (
@@ -1344,14 +1422,6 @@ export default function TablePage() {
                 </div>
               )}
             </div>
-          </section>
-        )}
-
-        {(board.sceneTitle || board.sceneText) && (
-          <section className="rounded-lg border border-accent-gold/35 bg-accent-gold/5 p-md">
-            <p className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">Escena compartida</p>
-            {board.sceneTitle && <h2 className="mt-xs epic-heading text-title-md text-text-primary">{board.sceneTitle}</h2>}
-            {board.sceneText && <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-secondary">{board.sceneText}</p>}
           </section>
         )}
 
@@ -1430,25 +1500,28 @@ export default function TablePage() {
 
         <details className="group rounded-lg border-subtle bg-surface-1 p-md">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
-            <span className="flex items-center gap-xs">
-              <Icon name="menu_book" size={18} className="text-accent-gold" />
+            <span className="flex min-w-0 flex-wrap items-center gap-xs">
+              <Icon name="menu_book" size={18} className="shrink-0 text-accent-gold" />
               <span className="epic-heading text-title-md text-text-primary">Diario del grupo</span>
-              <span className="text-label-sm text-text-muted">{journal.length}</span>
+              <span className="shrink-0 text-label-sm text-text-muted">{journal.length}</span>
+              <span className="shrink-0 rounded-full bg-surface-2 px-xs py-0.5 text-label-sm text-text-secondary">Compartido</span>
             </span>
-            <Icon name="expand_more" size={18} className="text-text-secondary transition-transform group-open:rotate-180" />
+            <Icon name="expand_more" size={18} className="shrink-0 text-text-secondary transition-transform group-open:rotate-180" />
           </summary>
+          <p className="mt-xs text-label-sm text-text-secondary">
+            Visible para toda la party. Para consultar solo lo que presenció tu personaje usa «Diario personal» arriba.
+          </p>
           {!previewMode && <form onSubmit={saveJournalEntry} className="mt-sm flex flex-col gap-xs">
             <div className="grid grid-cols-1 gap-xs sm:grid-cols-[1fr_auto]">
-              <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
-                Tipo de nota
-                <select
+              <div className="flex flex-col gap-xs text-label-sm text-text-secondary">
+                <span>Tipo de nota</span>
+                <AppSelect
+                  ariaLabel="Tipo de nota del diario compartido"
                   value={journalTag}
-                  onChange={(event) => setJournalTag(event.target.value)}
-                  className="min-h-11 rounded bg-surface-2 px-sm text-body-sm text-text-primary"
-                >
-                  {['Misión', 'PNJ', 'Lugar', 'Pista'].map((tag) => <option key={tag}>{tag}</option>)}
-                </select>
-              </label>
+                  onChange={setJournalTag}
+                  options={['Misión', 'PNJ', 'Lugar', 'Pista']}
+                />
+              </div>
               {selectedCharacter && (
                 <p className="self-end pb-sm text-label-sm text-text-muted">Como {selectedCharacter.name}</p>
               )}
@@ -1469,15 +1542,40 @@ export default function TablePage() {
             </button>
           </form>}
           {previewMode && <p className="mt-sm text-label-sm text-text-muted">El diario está en modo de solo lectura durante la vista previa.</p>}
+          {journal.length > 0 && (
+            <input
+              type="search"
+              value={sharedJournalQuery}
+              onChange={(event) => setSharedJournalQuery(event.target.value)}
+              placeholder="Buscar en el diario del grupo…"
+              aria-label="Buscar en el diario del grupo"
+              className="mt-sm min-h-11 w-full rounded bg-surface-2 px-sm text-body-sm text-text-primary"
+            />
+          )}
           <div className="mt-sm flex max-h-80 flex-col gap-xs overflow-y-auto">
-            {journal.slice(0, 20).map((entry) => (
-              <article key={entry.id} className="rounded bg-surface-2 p-sm">
-                <p className="text-label-sm text-accent-gold">
-                  {entry.author || 'Party'} · {entry.session || 'Campaña'} · {entry.tag || 'Nota'}
-                </p>
-                <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-primary">{entry.text}</p>
-              </article>
-            ))}
+            {filteredSharedJournal.slice(0, 30).map((entry) => {
+              const matches = matchJournalEntryReferences(entry, knownReferences);
+              return (
+                <article key={entry.id} className="rounded bg-surface-2 p-sm [overflow-wrap:anywhere]">
+                  <p className="text-label-sm text-accent-gold">
+                    {entry.author || 'Party'} · {entry.session || 'Campaña'} · {entry.tag || 'Nota'}
+                  </p>
+                  <p className="mt-xs whitespace-pre-wrap text-body-sm text-text-primary">{entry.text}</p>
+                  {matches.length > 0 && (
+                    <div className="mt-xs flex flex-wrap gap-1">
+                      {matches.map((match) => (
+                        <span key={`${match.kind}-${match.value}`} className="rounded-full bg-surface-1 px-xs py-0.5 text-label-sm text-accent-gold">
+                          {match.label}: {match.value}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+            {journal.length > 0 && filteredSharedJournal.length === 0 && (
+              <p className="text-label-sm text-text-muted">No hay entradas que coincidan con tu búsqueda.</p>
+            )}
             {journal.length === 0 && (
               <EmptyState
                 compact

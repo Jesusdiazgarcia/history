@@ -148,3 +148,88 @@ export function recordJournalChanges(previous, next, roster, publishedAt) {
   const journals = syncPersonalJournals(next, roster.map(hero => hero.id), previous, publishedAt);
   return journals === next.personalJournals || !Object.keys(journals).length ? next : { ...next, personalJournals: journals };
 }
+
+const normalizeSearch = (value) =>
+  textOf(value)
+    .toLocaleLowerCase('es-ES')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+
+const uniqueStrings = (values) => {
+  const seen = new Set();
+  const out = [];
+  for (const value of values) {
+    const clean = textOf(value);
+    const key = normalizeSearch(clean);
+    if (!clean || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+};
+
+/**
+ * Extrae únicamente referencias públicas ya conocidas por los jugadores
+ * (sesiones publicadas, misiones compartidas, PNJ conocidos y lugares/escenas públicos).
+ * Nunca lee datos privados del DM.
+ */
+export function buildJournalKnownReferences(campaignState = {}) {
+  const info = campaignState?.playerInfo && typeof campaignState.playerInfo === 'object'
+    ? campaignState.playerInfo
+    : {};
+  const sharedJournal = Array.isArray(campaignState?.sharedJournal) ? campaignState.sharedJournal : [];
+  const publishedRecaps = Array.isArray(info.publishedRecaps) ? info.publishedRecaps : [];
+  const quests = Array.isArray(info.playerQuests) ? info.playerQuests : [];
+  const npcs = Array.isArray(info.playerNpcs) ? info.playerNpcs : [];
+  const board = info.playerBoard && typeof info.playerBoard === 'object' ? info.playerBoard : {};
+  const recap = info.playerRecap && typeof info.playerRecap === 'object' ? info.playerRecap : {};
+
+  return {
+    sessions: uniqueStrings([
+      recap.sessionTitle,
+      ...publishedRecaps.map((item) => item?.sessionTitle || item?.title),
+      ...sharedJournal.map((item) => item?.session),
+    ]),
+    quests: uniqueStrings(quests.map((item) => item?.title)),
+    characters: uniqueStrings(npcs.map((item) => item?.name)),
+    places: uniqueStrings([
+      board.sceneTitle,
+      ...sharedJournal
+        .filter((item) => item?.tag === 'Lugar')
+        .map((item) => String(item?.text || '').split(/[.,:;\n]/)[0]),
+    ]),
+  };
+}
+
+export function matchJournalEntryReferences(entry, refs = {}) {
+  const haystack = normalizeSearch([entry?.title, entry?.text, entry?.session].filter(Boolean).join(' '));
+  if (!haystack) return [];
+  const matches = [];
+  const addMatches = (kind, label, list) => {
+    for (const item of Array.isArray(list) ? list : []) {
+      const needle = normalizeSearch(item);
+      if (needle.length >= 3 && haystack.includes(needle)) {
+        matches.push({ kind, label, value: item });
+      }
+    }
+  };
+  addMatches('session', 'Sesión', refs.sessions);
+  addMatches('quest', 'Misión', refs.quests);
+  addMatches('character', 'PNJ', refs.characters);
+  addMatches('place', 'Lugar', refs.places);
+  return matches.slice(0, 4);
+}
+
+export function filterJournalEntries(entries, { category = 'all', query = '', reference = '' } = {}) {
+  const list = Array.isArray(entries) ? entries : [];
+  const q = normalizeSearch(query);
+  const ref = normalizeSearch(reference);
+  return list.filter((entry) => {
+    if (category !== 'all' && entry?.category !== category) return false;
+    const haystack = normalizeSearch([entry?.title, entry?.text, entry?.session].filter(Boolean).join(' '));
+    if (q && !haystack.includes(q)) return false;
+    if (ref && !haystack.includes(ref)) return false;
+    return true;
+  });
+}

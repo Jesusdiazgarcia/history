@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useNavigate } from 'react-router-dom';
 import { FaDragon } from 'react-icons/fa6';
 import Icon from '../components/Icon';
+import AppSelect from '../components/AppSelect';
 import ArmorShield from '../components/ArmorShield';
 import EmptyState from '../components/EmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -40,6 +41,8 @@ import { separateCampaignData } from '../utils/campaignState';
 import { createCampaignBackup, normalizeCampaignBackup, missingPdfNames, preparePdfRestore, withCampaignPdfs } from '../utils/campaignBackup';
 import { getPdfFile, restorePdfFiles } from '../utils/pdfStore';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
+import { buildSessionResumeBrief } from '../utils/sessionContinuity';
+import { buildJournalKnownReferences, filterJournalEntries, matchJournalEntryReferences } from '../utils/personalJournal';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 import campaignBanner800 from '../assets/art/campaign-banner-800.webp';
 import campaignBanner1200 from '../assets/art/campaign-banner-1200.webp';
@@ -149,6 +152,7 @@ export default function RosterPage() {
   const [groupCheck, setGroupCheck] = useState({ kind: 'sigilo', dc: 12, results: null });
   const [lootItemText, setLootItemText] = useState('');
   const [journalFilter, setJournalFilter] = useState('Todos');
+  const [journalQuery, setJournalQuery] = useState('');
   const [journalForm, setJournalForm] = useState({ session: '#15', tag: 'Misión', text: '' });
   const campaignId = activeCampaign?.id || 'baldur';
   const currentCampaign = useRef(campaignId);
@@ -187,8 +191,14 @@ export default function RosterPage() {
   const journalEntries = Array.isArray(campaignState.sharedJournal)
     ? campaignState.sharedJournal
     : localFallback.journalEntries;
-  const filteredJournalEntries = journalEntries
-    .filter((entry) => journalFilter === 'Todos' || entry.tag === journalFilter);
+  const knownJournalRefs = useMemo(
+    () => buildJournalKnownReferences(campaignState),
+    [campaignState],
+  );
+  const filteredJournalEntries = filterJournalEntries(
+    journalEntries.filter((entry) => journalFilter === 'Todos' || entry.tag === journalFilter),
+    { query: journalQuery },
+  );
   const campaignNotes = typeof campaignState.sharedNotes === 'string'
     ? campaignState.sharedNotes
     : localFallback.campaignNotes;
@@ -544,6 +554,9 @@ export default function RosterPage() {
   const myTurn = !dm && playing && table?.activeCharacterId === playing.id;
   const needsSave = playing?.hp?.current === 0 && !playing.dead && !playing.deathSaves?.stable;
   const session = dm ? privateCampaignState.dmTopics?.session : null;
+  const dmResume = dm && activeCampaign?.role !== 'member'
+    ? buildSessionResumeBrief(privateCampaignState.dmTopics)
+    : null;
   const scene = campaignState.playerInfo?.playerBoard?.sceneTitle;
   const lowHealthCount = characters.filter(
     (character) => effectiveCurrentHp(character) / effectiveMaxHp(character) <= 0.25,
@@ -592,8 +605,15 @@ export default function RosterPage() {
     }
     if (dm) {
       const active = session?.status === 'active';
-      return { eyebrow: active ? 'Sesión en curso' : 'Director de juego', title: active ? session.title || 'Continuar sesión' : 'Prepara la sesión',
-        description: active ? scene || session.sceneTitle || 'Retoma la última escena.' : 'Organiza las escenas y los encuentros de tu próxima partida.',
+      const resumeSummary = dmResume
+        ? [
+            dmResume.lastObjective ? `Objetivo: ${dmResume.lastObjective}` : '',
+            dmResume.pendingItems.length ? `${dmResume.pendingItems.length} pendiente${dmResume.pendingItems.length === 1 ? '' : 's'}` : '',
+            dmResume.lastDecisions ? 'Decisiones archivadas listas' : '',
+          ].filter(Boolean).join(' · ')
+        : '';
+      return { eyebrow: active ? 'Sesión en curso' : 'Director de juego', title: active ? session.title || 'Continuar sesión' : dmResume?.lastTitle ? `Retomar: ${dmResume.lastTitle}` : 'Prepara la sesión',
+        description: active ? scene || session.sceneTitle || dmResume?.lastObjective || 'Retoma la última escena.' : resumeSummary || 'Organiza las escenas y los encuentros de tu próxima partida.',
         action: active ? 'Continuar sesión' : 'Preparar campaña', path: active ? '/dm?area=director' : '/dm', icon:'shield_person' };
     }
     if (scene && characters.length) return { eyebrow:'En la mesa', title:scene,
@@ -1443,18 +1463,20 @@ export default function RosterPage() {
             {characters.length > 0 && (
               <div className="flex flex-wrap items-center gap-xs p-sm rounded bg-surface-2 border-subtle">
                 <span className="text-label-sm text-text-secondary font-semibold">Tirada grupal:</span>
-                <select
+                <AppSelect
+                  ariaLabel="Prueba o salvación grupal"
                   value={groupCheck.kind}
-                  onChange={(e) => setGroupCheck((g) => ({ ...g, kind: e.target.value }))}
-                  className="px-xs py-1 rounded bg-surface-1 border-subtle text-label-sm text-text-primary"
-                >
-                  <option value="sigilo">Sigilo</option>
-                  <option value="percepcion">Percepción</option>
-                  <option value="atletismo">Atletismo</option>
-                  <option value="save:des">Salv. DES</option>
-                  <option value="save:con">Salv. CON</option>
-                  <option value="save:sab">Salv. SAB</option>
-                </select>
+                  onChange={(kind) => setGroupCheck((g) => ({ ...g, kind }))}
+                  className="min-w-[8.5rem]"
+                  options={[
+                    { value: 'sigilo', label: 'Sigilo' },
+                    { value: 'percepcion', label: 'Percepción' },
+                    { value: 'atletismo', label: 'Atletismo' },
+                    { value: 'save:des', label: 'Salv. DES' },
+                    { value: 'save:con', label: 'Salv. CON' },
+                    { value: 'save:sab', label: 'Salv. SAB' },
+                  ]}
+                />
                 <span className="text-label-sm text-text-secondary">CD</span>
                 <input
                   type="number"
@@ -1531,27 +1553,27 @@ export default function RosterPage() {
                       <td className="py-xs px-sm text-center text-text-primary">{passiveInvestigation(c)}</td>
                       <td className="py-xs px-sm text-center text-text-primary">{passiveInsight(c)}</td>
                       <td className="py-xs px-sm text-center">
-                        <select
+                        <AppSelect
+                          ariaLabel={`Orden de marcha de ${c.name}`}
                           value={c.marchOrder || 'Centro'}
-                          onChange={(e) => updateCharacter(c.id, (ch) => ({ ...ch, marchOrder: e.target.value }))}
-                          className="bg-surface-2 border-subtle rounded px-1 py-0.5 text-label-sm text-text-primary"
-                        >
-                          <option value="Vanguardia">Vanguardia</option>
-                          <option value="Centro">Centro</option>
-                          <option value="Retaguardia">Retaguardia</option>
-                        </select>
+                          onChange={(val) => updateCharacter(c.id, (ch) => ({ ...ch, marchOrder: val }))}
+                          className="min-w-[7.5rem]"
+                          options={['Vanguardia', 'Centro', 'Retaguardia']}
+                        />
                       </td>
                       <td className="py-xs px-sm text-center">
-                        <select
+                        <AppSelect
+                          ariaLabel={`Rol de viaje de ${c.name}`}
                           value={c.travelRole || 'Ninguno'}
-                          onChange={(e) => updateCharacter(c.id, (ch) => ({ ...ch, travelRole: e.target.value }))}
-                          className="bg-surface-2 border-subtle rounded px-1 py-0.5 text-label-sm text-text-primary"
-                        >
-                          <option value="Ninguno">—</option>
-                          <option value="Vigía">Vigía</option>
-                          <option value="Navegante">Navegante</option>
-                          <option value="Rastreador">Rastreador</option>
-                        </select>
+                          onChange={(val) => updateCharacter(c.id, (ch) => ({ ...ch, travelRole: val }))}
+                          className="min-w-[7rem]"
+                          options={[
+                            { value: 'Ninguno', label: '—' },
+                            { value: 'Vigía', label: 'Vigía' },
+                            { value: 'Navegante', label: 'Navegante' },
+                            { value: 'Rastreador', label: 'Rastreador' },
+                          ]}
+                        />
                       </td>
                       <td className="py-xs pl-sm text-right text-text-secondary">{effectiveSpeedMeters(c).toLocaleString('es-ES')} m</td>
                     </tr>
@@ -1631,10 +1653,11 @@ export default function RosterPage() {
                     {it}
                     <button
                       type="button"
+                      aria-label={`Quitar ${it} del tesoro compartido`}
                       onClick={() =>
                         setPartyLoot((l) => ({ ...l, items: l.items.filter((_, i) => i !== idx) }))
                       }
-                      className="text-text-muted hover:text-semantic-danger"
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center text-text-muted hover:text-semantic-danger"
                     >
                       ×
                     </button>
@@ -1646,10 +1669,11 @@ export default function RosterPage() {
         </details>
 
         <details className="bg-surface-1 border-subtle rounded-lg p-md group">
-          <summary className="flex items-center justify-between cursor-pointer list-none">
+          <summary className="flex min-h-11 items-center justify-between cursor-pointer list-none">
             <span className="flex items-center gap-sm">
               <Icon name="menu_book" size={18} className="text-accent-gold" />
               <span className="epic-heading text-title-md text-accent-gold">Diario de Campaña</span>
+              <span className="rounded-full bg-surface-2 px-xs py-0.5 text-label-sm text-text-secondary">Compartido</span>
             </span>
             <Icon
               name="expand_more"
@@ -1658,6 +1682,9 @@ export default function RosterPage() {
             />
           </summary>
           <div className="mt-md flex flex-col gap-sm">
+            <p className="text-label-sm text-text-secondary">
+              Notas compartidas del grupo. No incluye notas privadas del Director.
+            </p>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1675,41 +1702,47 @@ export default function RosterPage() {
                 type="text"
                 value={journalForm.session}
                 onChange={(e) => setJournalForm((f) => ({ ...f, session: e.target.value }))}
-                className="w-16 px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-accent-gold"
+                className="min-h-11 w-20 px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-accent-gold"
                 aria-label="Sesión"
               />
-              <select
+              <AppSelect
+                ariaLabel="Categoría de entrada del diario"
                 value={journalForm.tag}
-                onChange={(e) => setJournalForm((f) => ({ ...f, tag: e.target.value }))}
-                className="px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
-              >
-                {['Misión', 'PNJ', 'Lugar', 'Pista'].map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
+                onChange={(tag) => setJournalForm((f) => ({ ...f, tag }))}
+                className="min-w-[7.5rem]"
+                options={['Misión', 'PNJ', 'Lugar', 'Pista']}
+              />
               <input
                 type="text"
                 value={journalForm.text}
                 onChange={(e) => setJournalForm((f) => ({ ...f, text: e.target.value }))}
                 placeholder="Añadir entrada de sesión..."
-                className="flex-1 min-w-[160px] px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
+                aria-label="Texto de la entrada"
+                className="min-h-11 flex-1 min-w-[160px] px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary"
               />
               <button
                 type="submit"
-                className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold"
+                className="min-h-11 px-md py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold"
               >
                 Guardar
               </button>
             </form>
-            <div className="flex flex-wrap gap-1">
+            <input
+              type="search"
+              value={journalQuery}
+              onChange={(e) => setJournalQuery(e.target.value)}
+              placeholder="Buscar por texto, sesión, misión o lugar…"
+              aria-label="Buscar en el diario de campaña"
+              className="min-h-11 w-full rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary"
+            />
+            <div className="flex flex-wrap gap-xs">
               {['Todos', 'Misión', 'PNJ', 'Lugar', 'Pista'].map((t) => (
                 <button
                   key={t}
                   type="button"
+                  aria-pressed={journalFilter === t}
                   onClick={() => setJournalFilter(t)}
-                  className={`px-2 py-0.5 rounded-full text-label-sm ${
+                  className={`min-h-11 px-sm rounded-full text-label-sm ${
                     journalFilter === t
                       ? 'bg-accent-gold text-on-accent-gold font-semibold'
                       : 'bg-surface-2 text-text-secondary'
@@ -1719,36 +1752,49 @@ export default function RosterPage() {
                 </button>
               ))}
             </div>
-            {filteredJournalEntries.map((j) => (
+            {filteredJournalEntries.map((j) => {
+              const matches = matchJournalEntryReferences(j, knownJournalRefs);
+              return (
                 <div
                   key={j.id}
-                  className="flex items-start justify-between gap-sm p-xs rounded bg-surface-2 border-subtle text-body-sm"
+                  className="flex items-start justify-between gap-sm p-sm rounded bg-surface-2 border-subtle text-body-sm [overflow-wrap:anywhere]"
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <span className="text-accent-gold font-semibold text-label-sm mr-2">
                       [{j.session} · {j.tag}]
                     </span>
                     <span className="text-text-primary">{j.text}</span>
+                    {matches.length > 0 && (
+                      <div className="mt-xs flex flex-wrap gap-1">
+                        {matches.map((match) => (
+                          <span key={`${match.kind}-${match.value}`} className="rounded-full bg-surface-1 px-xs py-0.5 text-label-sm text-accent-gold">
+                            {match.label}: {match.value}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"
+                    aria-label="Eliminar entrada del diario"
                     onClick={() => setJournalEntries((prev) => prev.filter((x) => x.id !== j.id))}
-                    className="text-text-muted hover:text-semantic-danger shrink-0"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center text-text-muted hover:text-semantic-danger shrink-0"
                   >
                     ×
                   </button>
                 </div>
-              ))}
+              );
+            })}
             {filteredJournalEntries.length === 0 && (
               <EmptyState
               compact
               icon="menu_book"
-              title={journalEntries.length ? 'No hay notas de este tipo' : 'El diario de campaña está vacío'}
+              title={journalEntries.length ? 'No hay notas que coincidan' : 'El diario de campaña está vacío'}
               description={journalEntries.length
-                ? 'Prueba otra categoría para encontrar las entradas.'
+                ? 'Prueba otra categoría o limpia la búsqueda.'
                 : 'Añade la primera nota con el formulario de arriba.'}
               actionLabel={journalEntries.length ? 'Ver todas' : undefined}
-              onAction={journalEntries.length ? () => setJournalFilter('Todos') : undefined}
+              onAction={journalEntries.length ? () => { setJournalFilter('Todos'); setJournalQuery(''); } : undefined}
               />
             )}
             <textarea

@@ -3392,6 +3392,22 @@ export default function CombatPage() {
                   Ronda {encounter.round}
                 </span>
               </div>
+              {activeEntry && !isLairAction(activeEntry) && (
+                <ol aria-label="Flujo de resolución del turno" className="grid grid-cols-2 gap-1 text-label-sm sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
+                  {[
+                    ['1. Objetivo', selectedTargets.length > 0 || Boolean(npcTarget)],
+                    ['2. Tirada', Boolean(activeEntry.actionUsed)],
+                    ['3. Daño', Boolean(activeEntry.pendingImpact || activeEntry.actionUsed)],
+                    ['4. Fin turno', Boolean(activeEntry.actionUsed && activeEntry.movementUsed)],
+                  ].map(([stepLabel, done]) => (
+                    <li key={stepLabel} className={`rounded border px-xs py-1 text-center ${
+                      done ? 'border-accent-gold/50 bg-accent-gold/10 text-accent-gold font-semibold' : 'border-outline/30 bg-surface-2 text-text-secondary'
+                    }`}>
+                      {stepLabel}
+                    </li>
+                  ))}
+                </ol>
+              )}
               {isLairAction(activeEntry) ? (
                 <div className="rounded-lg border border-accent-gold/30 bg-surface-2 p-md">
                   <h3 className="epic-heading text-accent-gold">{activeEntry.name}</h3>

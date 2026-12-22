@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import Icon from '../Icon';
 import { coinsWeight } from '../../utils/character';
 import { itemVisual } from '../../utils/inventoryVisual';
+import { validateInventoryDraft } from '../../utils/economy';
 import CharacterLoadout from './CharacterLoadout';
 import MechanicHelp from '../MechanicHelp';
 
@@ -24,6 +26,17 @@ export default function InventoryPanel({
   onUseItem,
 }) {
   const coinWeightKg = coinsWeight(char);
+  const [formError, setFormError] = useState('');
+  const handleAddSubmit = (event) => {
+    event.preventDefault();
+    const check = validateInventoryDraft(itemForm);
+    if (!check.valid) {
+      setFormError(check.error);
+      return;
+    }
+    setFormError('');
+    addItem(event);
+  };
 
   return (
     <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
@@ -200,39 +213,46 @@ export default function InventoryPanel({
           </li>
         )}
       </ul>
-      <form onSubmit={addItem} className="flex items-center gap-xs pt-xs">
-        <input
-          type="text"
-          value={itemForm.name}
-          onChange={(e) => setItemForm({ ...itemForm, name: e.target.value })}
-          placeholder="Nuevo objeto"
-          aria-label="Nombre del nuevo objeto"
-          className="flex-1 min-w-0 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
-        />
-        <input
-          type="number"
-          value={itemForm.quantity ?? 1}
-          min="1"
-          step="1"
-          onChange={(e) => setItemForm({ ...itemForm, quantity: e.target.value })}
-          aria-label="Cantidad del nuevo objeto"
-          className="w-14 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-accent-gold tabular-data focus:border-accent-gold focus:outline-none"
-        />
-        <input
-          type="number"
-          value={itemForm.weight}
-          min="0"
-          step="0.5"
-          onChange={(e) => setItemForm({ ...itemForm, weight: e.target.value })}
-          aria-label="Peso del nuevo objeto"
-          className="w-16 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary tabular-data focus:border-accent-gold focus:outline-none"
-        />
-        <button
-          type="submit"
-          className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold hover:brightness-110"
-        >
-          Añadir
-        </button>
+      <form onSubmit={handleAddSubmit} className="flex flex-col gap-xs pt-xs">
+        <div className="flex flex-wrap items-center gap-xs">
+          <input
+            type="text"
+            value={itemForm.name}
+            onChange={(e) => { setFormError(''); setItemForm({ ...itemForm, name: e.target.value }); }}
+            placeholder="Nuevo objeto"
+            aria-label="Nombre del nuevo objeto"
+            className="min-h-11 flex-1 min-w-[9rem] px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+          />
+          <input
+            type="number"
+            value={itemForm.quantity ?? 1}
+            min="1"
+            step="1"
+            onChange={(e) => { setFormError(''); setItemForm({ ...itemForm, quantity: e.target.value }); }}
+            aria-label="Cantidad del nuevo objeto"
+            className="min-h-11 w-16 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-accent-gold tabular-data focus:border-accent-gold focus:outline-none"
+          />
+          <input
+            type="number"
+            value={itemForm.weight}
+            min="0"
+            step="0.5"
+            onChange={(e) => { setFormError(''); setItemForm({ ...itemForm, weight: e.target.value }); }}
+            aria-label="Peso del nuevo objeto"
+            className="min-h-11 w-20 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary tabular-data focus:border-accent-gold focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="min-h-11 px-md py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold hover:brightness-110"
+          >
+            Añadir
+          </button>
+        </div>
+        {formError && (
+          <p role="alert" className="text-label-sm text-semantic-danger">
+            {formError}
+          </p>
+        )}
       </form>
     </section>
   );

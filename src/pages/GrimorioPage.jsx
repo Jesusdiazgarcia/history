@@ -5,6 +5,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Navigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import AppSelect from '../components/AppSelect';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { useReturn, useVisitState } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
@@ -29,6 +31,8 @@ import {
   preparationBlockReason,
   spellCastBlockReason,
 } from '../utils/spellcasting';
+import { spellCosts } from '../utils/combatSession';
+import { spellSave } from '../utils/turnOptions';
 import arcaneParchment from '../assets/art/arcane-parchment.jpg';
 
 const levelLabel = (level) => (level === 0 ? 'Truco' : `Nivel ${level}`);
@@ -80,8 +84,18 @@ function FavoriteSpell({ spell }) {
     })}>{favorite ? '♥ Quitar de favoritos' : '♡ Guardar como favorito'}</button>;
 }
 
+function extractSpellTarget(spell) {
+  const desc = String(spell?.desc || '');
+  if (/lanzador|a ti mismo|sobre ti/i.test(spell?.range || '')) return 'Tú mismo';
+  if (/criaturas|objetivos|todos los/i.test(desc)) return 'Múltiples criaturas (ver descripción)';
+  if (/una criatura|un objetivo|un humanoide/i.test(desc)) return '1 criatura u objetivo';
+  if (/toque/i.test(spell?.range || '')) return '1 objetivo al alcance (toque)';
+  return 'Según la descripción';
+}
+
 function SpellDetails({
   spell,
+  char,
   onCast,
   onRitual,
   showCast = true,
@@ -90,10 +104,32 @@ function SpellDetails({
   currentConcentration = null,
   castBlockReason = null,
   ritualBlockReason = null,
+  spellDc = null,
 }) {
-  const [chosenLevel, setCastLevel] = useState(spell.level);
-  const castLevel = spell.level === 0 ? 0 : availableLevels.includes(chosenLevel) ? chosenLevel : availableLevels[0] || spell.level;
+  const [chosenSlotKey, setChosenSlotKey] = useState('');
   const [checkedBeforeCasting, setCheckedBeforeCasting] = useState(false);
+  const costOptions = char ? spellCosts(char, spell) : [];
+  const slotKeyOf = (cost) => `${cost.level}-${cost.pact ? 'pact' : 'std'}`;
+  const selectedCost = costOptions.find((item) => slotKeyOf(item) === chosenSlotKey) || costOptions[0] || null;
+  const castLevel = spell.level === 0
+    ? 0
+    : selectedCost?.level ?? (availableLevels[0] || spell.level);
+  const ordinary = char ? characterSpellSlots(char) : {};
+  const pact = char ? characterPactSlots(char) : [];
+  const remainingForSelected = (() => {
+    if (!selectedCost) return null;
+    if (selectedCost.level === 0) return { label: 'Truco · ilimitado (no gasta ranuras)', remaining: null };
+    if (selectedCost.pact) {
+      const arr = pact;
+      const avail = arr.filter(Boolean).length;
+      return { label: `Pacto Nv. ${selectedCost.level} · quedan ${avail}/${arr.length} (tras lanzar: ${Math.max(0, avail - 1)})`, remaining: avail };
+    }
+    const arr = ordinary[selectedCost.level] || [];
+    const avail = arr.filter(Boolean).length;
+    return { label: `Ranura Nv. ${selectedCost.level} · quedan ${avail}/${arr.length} (tras lanzar: ${Math.max(0, avail - 1)})`, remaining: avail };
+  })();
+  const saveAbility = spellSave(spell);
+  const targetSummary = extractSpellTarget(spell);
 
   return (
     <>
@@ -101,12 +137,16 @@ function SpellDetails({
         {[
           ['Tiempo de Lanzamiento', spell.time],
           ['Alcance', spell.range],
+          ['Objetivo', targetSummary],
           ['Componentes', spell.comp],
           ['Duración', spell.dur],
+          ['Concentración', spell.conc ? (currentConcentration && currentConcentration !== spell.name ? `Sí (reemplaza ${currentConcentration})` : 'Sí (1 a la vez)') : 'No'],
+          ['Salvación', saveAbility ? `${saveAbility.toUpperCase()}${spellDc ? ` · CD ${spellDc}` : ''}` : 'Sin salvación indicada'],
+          ['Coste y restantes', remainingForSelected ? remainingForSelected.label : spell.level === 0 ? 'Truco · sin coste' : `Requiere ranura Nv. ${spell.level}+ (0 disponibles)`],
         ].map(([label, value]) => (
           <div key={label} className="p-sm rounded bg-surface-2 border-subtle">
             <span className="text-label-sm text-text-secondary block">{label}</span>
-            <span className="text-text-primary font-medium">{value}</span>
+            <span className="text-text-primary font-medium [overflow-wrap:anywhere]">{value}</span>
           </div>
         ))}
       </div>
@@ -169,25 +209,34 @@ function SpellDetails({
         <span className="text-text-secondary">{spell.upcast}</span>
       </div>
 
-      {showCast && !castBlockReason && castLevel > spell.level && <p className="text-label-sm text-accent-gold">Se usará una ranura de nivel {castLevel}.</p>}
-      {showCast && !castBlockReason && spell.level > 0 && availableLevels.length > 1 && (
-        <div className="flex items-center justify-between gap-sm flex-wrap">
-          <span className="text-label-sm text-text-secondary">Nivel de ranura</span>
-          <div className="flex items-center gap-1 flex-wrap">
-            {availableLevels.map((lvl) => (
-              <button
-                key={lvl}
-                type="button"
-                onClick={() => { setCastLevel(lvl); setCheckedBeforeCasting(false); }}
-                className={`px-sm py-0.5 rounded text-label-sm font-semibold tabular-data ${
-                  castLevel === lvl
-                    ? 'bg-semantic-magic text-on-semantic-magic'
-                    : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
-                }`}
-              >
-                Nv. {lvl}
-              </button>
-            ))}
+      {showCast && !castBlockReason && spell.level > 0 && castLevel > spell.level && (
+        <p className="text-label-sm text-accent-gold">
+          Se gastará {selectedCost?.pact ? `1 ranura de Pacto (nivel ${castLevel})` : `1 ranura de nivel ${castLevel}`}.
+        </p>
+      )}
+      {showCast && !castBlockReason && spell.level > 0 && costOptions.length > 1 && (
+        <div className="flex flex-col gap-xs">
+          <span className="text-label-sm text-text-secondary">Espacio a consumir</span>
+          <div className="flex items-center gap-xs flex-wrap">
+            {costOptions.map((option) => {
+              const key = slotKeyOf(option);
+              const isSelected = key === slotKeyOf(selectedCost);
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => { setChosenSlotKey(key); setCheckedBeforeCasting(false); }}
+                  className={`min-h-11 px-sm rounded text-label-sm font-semibold tabular-data ${
+                    isSelected
+                      ? 'bg-semantic-magic text-on-semantic-magic'
+                      : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {option.pact ? `Pacto Nv. ${option.level}` : `Nv. ${option.level}`}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -196,13 +245,15 @@ function SpellDetails({
         <div className="flex flex-col gap-xs">
           <button
             type="button"
-            onClick={() => { if (onCast(castLevel)) setCheckedBeforeCasting(false); }}
+            onClick={() => { if (onCast(castLevel, selectedCost?.pact ?? false)) setCheckedBeforeCasting(false); }}
             disabled={Boolean(castBlockReason) || (beginnerMode && !checkedBeforeCasting)}
             className="min-h-11 w-full py-sm rounded bg-semantic-magic text-on-semantic-magic font-semibold text-label-lg hover:brightness-110 disabled:opacity-45"
           >
-            {spell.level > 0 && castLevel > spell.level
-              ? `Lanzar Conjuro (Nivel ${castLevel})`
-              : 'Lanzar Conjuro'}
+            {spell.level === 0
+              ? 'Lanzar truco (sin coste)'
+              : selectedCost?.pact
+                ? `Lanzar con Pacto (Nivel ${castLevel})`
+                : `Lanzar Conjuro (Nivel ${castLevel})`}
           </button>
           {spell.ritual && onRitual && (
             <button
@@ -223,7 +274,8 @@ function SpellDetails({
 export default function GrimorioPage() {
   const { id } = useParams();
   const goBack = useReturn('/hoja/' + id);
-  const { characters, updateCharacter, toast, beginnerMode } = useGame();
+  const { characters, updateCharacter, toast, beginnerMode, campaignState } = useGame();
+  const [pendingConcentrationConfirm, setPendingConcentrationConfirm] = useState(null);
   const [filter, setFilter] = useVisitState('spellFilter', 'all');
   const [schoolFilter, setSchoolFilter] = useVisitState('schoolFilter', 'all');
   const [usage, setUsage] = useVisitState('spellUsage', 'any');
@@ -369,24 +421,60 @@ export default function GrimorioPage() {
     toast('Conjuro personalizado eliminado', 'danger');
   };
 
-  const spendSlot = (slotKey, idx) =>
-    updateCharacter(char.id, (c) => {
-      if (slotKey === PACT_SLOT_KEY) {
-        const next = [...characterPactSlots(c)];
-        next[idx] = false;
-        return { ...c, slots: characterSpellSlots(c), pactSlots: next };
-      }
-      const next = [...(characterSpellSlots(c)[slotKey] || [])];
-      next[idx] = false;
-      return { ...c, slots: { ...characterSpellSlots(c), [slotKey]: next } };
-    });
+  const pendingSpellProposals = Object.values(campaignState?.combatSession?.proposals || {}).filter(
+    (proposal) => proposal && !proposal.status && proposal.hero === char.id && proposal.kind === 'spell',
+  );
 
-  const completeCast = (spell) => {
-    if (spell.conc) {
-      const concentrationId = crypto.randomUUID();
-      if (!updateCharacter(char.id, (c) => ({ ...c, concentration: spell.name, concentrationId }))) return false;
+  const executeCastAtomically = (spell, targetLevel, usePact, ritual = false) => {
+    const desired = Math.max(spell.level, Number(targetLevel) || spell.level);
+    let outcome = null;
+    const ok = updateCharacter(char.id, (c) => {
+      const next = { ...c };
+      if (!ritual && spell.level > 0) {
+        if (usePact && c.pactLevel && desired <= c.pactLevel) {
+          const pact = [...characterPactSlots(c)];
+          const pactIdx = pact.findIndex(Boolean);
+          if (pactIdx === -1) return c;
+          pact[pactIdx] = false;
+          next.slots = characterSpellSlots(c);
+          next.pactSlots = pact;
+          outcome = `ranura de Pacto nivel ${c.pactLevel}`;
+        } else {
+          const ordinary = characterSpellSlots(c);
+          const ownSlots = [...(ordinary[desired] || [])];
+          const ownIdx = ownSlots.findIndex(Boolean);
+          if (ownIdx !== -1) {
+            ownSlots[ownIdx] = false;
+            next.slots = { ...ordinary, [desired]: ownSlots };
+            outcome = `ranura nivel ${desired}`;
+          } else if (c.pactLevel && desired <= c.pactLevel) {
+            const pact = [...characterPactSlots(c)];
+            const pactIdx = pact.findIndex(Boolean);
+            if (pactIdx === -1) return c;
+            pact[pactIdx] = false;
+            next.slots = ordinary;
+            next.pactSlots = pact;
+            outcome = `ranura de Pacto nivel ${c.pactLevel}`;
+          } else {
+            return c;
+          }
+        }
+      }
+      if (spell.conc) {
+        next.concentration = spell.name;
+        next.concentrationId = crypto.randomUUID();
+      }
+      if (!outcome) outcome = ritual ? 'ritual' : 'truco';
+      return next;
+    });
+    if (!ok || !outcome) {
+      toast(`Sin ranuras de nivel ${desired} disponibles. No se modificó la ficha.`, 'danger');
+      return false;
     }
     playSound('magic');
+    if (ritual) toast(`Ritual lanzado: ${spell.name} (+10 min, sin gastar ranura)`, 'gold');
+    else if (spell.level === 0) toast(`Truco lanzado: ${spell.name}`, 'magic');
+    else toast(`Conjuro lanzado: ${spell.name} (${outcome})`, 'magic');
     return true;
   };
 
@@ -394,47 +482,27 @@ export default function GrimorioPage() {
     const blockReason = getSpellBlockReason(spell, spell.level, true);
     if (blockReason) {
       toast(spellBlockMessage(blockReason), 'danger');
-      return;
+      return false;
     }
-    if (spell.conc && char.concentration && char.concentration !== spell.name &&
-        !window.confirm('¿Terminar la concentración en ' + char.concentration + ' para lanzar ' + spell.name + '?')) return;
-    if (!completeCast(spell)) return;
-    toast(`Ritual lanzado: ${spell.name} (+10 min, sin gastar ranura)`, 'gold');
-    return true;
+    if (spell.conc && char.concentration && char.concentration !== spell.name) {
+      setPendingConcentrationConfirm({ spell, targetLevel: spell.level, usePact: false, ritual: true });
+      return false;
+    }
+    return executeCastAtomically(spell, spell.level, false, true);
   };
 
-  const castSpell = (spell, targetLevel = spell.level) => {
+  const castSpell = (spell, targetLevel = spell.level, usePact = false) => {
     const desired = Math.max(spell.level, Number(targetLevel) || spell.level);
     const blockReason = getSpellBlockReason(spell, desired);
     if (blockReason) {
       toast(spellBlockMessage(blockReason), 'danger');
-      return;
+      return false;
     }
-    if (spell.conc && char.concentration && char.concentration !== spell.name &&
-        !window.confirm('¿Terminar la concentración en ' + char.concentration + ' para lanzar ' + spell.name + '?')) return;
-    if (spell.level === 0) {
-      if (!completeCast(spell)) return;
-      toast(`Truco lanzado: ${spell.name}`, 'magic');
-      return true;
+    if (spell.conc && char.concentration && char.concentration !== spell.name) {
+      setPendingConcentrationConfirm({ spell, targetLevel: desired, usePact, ritual: false });
+      return false;
     }
-    const ordinarySlots = characterSpellSlots(char);
-    const ownSlots = ordinarySlots[desired] || [];
-    const ownIdx = ownSlots.findIndex(Boolean);
-    if (ownIdx !== -1) {
-      if (!spendSlot(desired, ownIdx) || !completeCast(spell)) return;
-      toast(`Conjuro lanzado: ${spell.name} (ranura nivel ${desired})`, 'magic');
-      return true;
-    }
-    if (char.pactLevel && desired <= char.pactLevel) {
-      const pact = characterPactSlots(char);
-      const pactIdx = pact.findIndex(Boolean);
-      if (pactIdx !== -1) {
-        if (!spendSlot(PACT_SLOT_KEY, pactIdx) || !completeCast(spell)) return;
-        toast(`Conjuro lanzado: ${spell.name} (ranura de Pacto)`, 'magic');
-        return true;
-      }
-    }
-    toast(`Sin ranuras de nivel ${desired} disponibles`, 'danger');
+    return executeCastAtomically(spell, desired, usePact, false);
   };
 
   const restoreSlots = () => {
@@ -578,8 +646,14 @@ export default function GrimorioPage() {
         </div>
       </header>
 
-      <main className="relative z-10 max-w-[1440px] mx-auto px-lg py-lg pb-24 flex flex-col gap-lg page-enter">
+      <main className="relative z-10 max-w-[1440px] mx-auto px-md sm:px-lg py-lg pb-24 flex flex-col gap-lg page-enter">
         <PlayGuide topic="spells"/>
+        {pendingSpellProposals.length > 0 && (
+          <aside role="status" className="rounded-lg border border-semantic-magic/45 bg-semantic-magic/10 p-md text-body-sm text-text-primary">
+            <strong className="text-semantic-magic">Solicitud de conjuro pendiente del DM:</strong>{' '}
+            Tienes {pendingSpellProposals.length} conjuro{pendingSpellProposals.length === 1 ? '' : 's'} enviado{pendingSpellProposals.length === 1 ? '' : 's'} en la mesa compartida. Los espacios no se descuentan hasta que el DM lo apruebe.
+          </aside>
+        )}
         <section className="grid grid-cols-1 md:grid-cols-3 gap-md">
           {slotSummary.length > 0 && (
             <div className="md:col-span-3 flex flex-wrap items-center justify-between gap-sm">
@@ -644,33 +718,34 @@ export default function GrimorioPage() {
                 ))}
               </div>
               <div className="flex items-center gap-xs flex-wrap">
-                <select
-                  value={usage} onChange={e => setUsage(e.target.value)} aria-label="Uso del conjuro"
-                  className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary">
-                  <option value="any">Cualquier uso</option>
-                  <option value="available">Disponibles ahora</option>
-                  <option value="reaction">Reacción</option>
-                  <option value="bonus">Acción adicional</option>
-                  <option value="ritual">Rituales</option>
-                  <option value="favorites">Favoritos</option>
-                </select>
-                <select
+                <AppSelect
+                  ariaLabel="Uso del conjuro"
+                  value={usage}
+                  onChange={setUsage}
+                  className="min-w-[10.5rem]"
+                  options={[
+                    { value: 'any', label: 'Cualquier uso' },
+                    { value: 'available', label: 'Disponibles ahora' },
+                    { value: 'reaction', label: 'Reacción' },
+                    { value: 'bonus', label: 'Acción adicional' },
+                    { value: 'ritual', label: 'Rituales' },
+                    { value: 'favorites', label: 'Favoritos' },
+                  ]}
+                />
+                <AppSelect
+                  ariaLabel="Filtrar por escuela"
                   value={schoolFilter}
-                  onChange={(e) => setSchoolFilter(e.target.value)}
-                  aria-label="Filtrar por escuela"
-                  className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary focus:border-accent-gold focus:outline-none"
-                >
-                  <option value="all">Todas las escuelas</option>
-                  {schools.map((sch) => (
-                    <option key={sch} value={sch}>
-                      {sch}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSchoolFilter}
+                  className="min-w-[10.5rem]"
+                  options={[
+                    { value: 'all', label: 'Todas las escuelas' },
+                    ...schools.map((sch) => ({ value: sch, label: sch })),
+                  ]}
+                />
                 <button
                   type="button"
                   onClick={() => setConcOnly((v) => !v)}
-                  className={`px-sm py-xs rounded text-label-sm font-semibold border ${
+                  className={`min-h-11 px-sm py-xs rounded text-label-sm font-semibold border ${
                     concOnly
                       ? 'bg-semantic-magic/20 border-semantic-magic text-semantic-magic'
                       : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
@@ -681,7 +756,7 @@ export default function GrimorioPage() {
                 <button
                   type="button"
                   onClick={() => setHomebrewOpen(true)}
-                  className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
+                  className="inline-flex min-h-11 items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                 >
                   <Icon name="add" size={14} />
                   Nuevo
@@ -771,7 +846,7 @@ export default function GrimorioPage() {
                             ? `Quitar ${spell.name} de preparados`
                             : `Preparar ${spell.name}`
                         }
-                        className={`w-8 h-8 rounded flex items-center justify-center border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                        className={`min-h-11 min-w-11 rounded flex items-center justify-center border transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                           preparedIds.includes(spell.id)
                             ? 'bg-accent-gold/15 border-accent-gold text-accent-gold'
                             : 'bg-surface-2 border-subtle text-text-muted hover:text-accent-gold'
@@ -810,7 +885,7 @@ export default function GrimorioPage() {
             </div>
           </section>
 
-          {selected && <aside className="hidden lg:flex lg:col-span-5 bg-surface-1 border-ornate rounded-lg p-lg flex-col gap-md sticky top-24">
+          {selected && <aside className="hidden lg:flex lg:col-span-5 bg-surface-1 border-ornate rounded-lg p-lg flex-col gap-md sticky top-32 max-h-[calc(100dvh-9.5rem)] overflow-y-auto overscroll-contain">
             <div className="flex items-start justify-between gap-sm border-b border-outline/40 pb-md">
               <CardArt spell={selected} />
               <div className="min-w-0 flex-1 break-words">
@@ -826,7 +901,7 @@ export default function GrimorioPage() {
                   type="button"
                   onClick={() => deleteCustomSpell(selected.id)}
                   aria-label="Eliminar conjuro personalizado"
-                  className="p-xs rounded bg-surface-2 border-subtle text-text-secondary hover:text-semantic-danger"
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary hover:text-semantic-danger"
                 >
                   <Icon name="delete" size={16} />
                 </button>
@@ -836,12 +911,14 @@ export default function GrimorioPage() {
             <SpellDetails
               key={selected.id}
               spell={selected}
+              char={char}
+              spellDc={dc}
               availableLevels={availableCastingLevels.filter((lvl) => lvl >= selected.level)}
               castBlockReason={getSpellBlockReason(selected)}
               ritualBlockReason={
                 selected.ritual ? getSpellBlockReason(selected, selected.level, true) : null
               }
-              onCast={(lvl) => castSpell(selected, lvl)}
+              onCast={(lvl, usePact) => castSpell(selected, lvl, usePact)}
               onRitual={() => castRitual(selected)}
               beginnerMode={beginnerMode}
               currentConcentration={char.concentration}
@@ -881,13 +958,15 @@ export default function GrimorioPage() {
                 <SpellDetails
                   key={selected.id}
                   spell={selected}
+                  char={char}
+                  spellDc={dc}
                   availableLevels={availableCastingLevels.filter((lvl) => lvl >= selected.level)}
                   castBlockReason={getSpellBlockReason(selected)}
                   ritualBlockReason={
                     selected.ritual ? getSpellBlockReason(selected, selected.level, true) : null
                   }
-                  onCast={(lvl) => {
-                    if (castSpell(selected, lvl)) setDetailOpen(false);
+                  onCast={(lvl, usePact) => {
+                    if (castSpell(selected, lvl, usePact)) setDetailOpen(false);
                   }}
                   onRitual={() => {
                     if (castRitual(selected)) setDetailOpen(false);
@@ -1013,6 +1092,23 @@ export default function GrimorioPage() {
           )}
         </div>
       </main>
+      <ConfirmDialog
+        open={Boolean(pendingConcentrationConfirm)}
+        variant="info"
+        title="¿Reemplazar concentración?"
+        message={pendingConcentrationConfirm
+          ? `Terminará la concentración en «${char.concentration}» para lanzar «${pendingConcentrationConfirm.spell.name}»${pendingConcentrationConfirm.ritual ? ' como ritual (sin gastar ranura)' : pendingConcentrationConfirm.spell.level === 0 ? ' (truco sin coste)' : ` (${pendingConcentrationConfirm.usePact ? 'ranura de Pacto' : `ranura de nivel ${pendingConcentrationConfirm.targetLevel}`})`}. Si cancelas no se gasta ningún espacio.`
+          : ''}
+        confirmLabel="Lanzar y reemplazar"
+        onConfirm={() => {
+          const pending = pendingConcentrationConfirm;
+          setPendingConcentrationConfirm(null);
+          if (pending && executeCastAtomically(pending.spell, pending.targetLevel, pending.usePact, pending.ritual)) {
+            setDetailOpen(false);
+          }
+        }}
+        onCancel={() => setPendingConcentrationConfirm(null)}
+      />
     </div>
   );
 }

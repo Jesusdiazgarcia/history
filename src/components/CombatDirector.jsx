@@ -362,9 +362,10 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
           {r.manual && !['attack','move'].includes(p.kind) && <p>La aprobación registra el uso. Aplica los efectos especiales en la mesa.</p>}
           {p.kind === 'attack' && !r.error && <div className="flex flex-wrap items-center gap-sm">
             <span>d20 {p.natural} · Total {r.total} contra CA {Number(r.target.ac) + Number(r.target.cover || 0)}</span>
+            {p.natural === 1 && <b className="rounded bg-semantic-danger/15 px-xs py-0.5 text-label-sm text-semantic-danger">Pifia (1 natural)</b>}
             <button onClick={() => modify({hit: !(edit.hit ?? r.hit)})}>{(edit.hit ?? r.hit) ? 'Impacto' : 'Fallo'} · Cambiar</button>
             {(edit.hit ?? r.hit) && <>
-              {r.critical && <b>Crítico</b>}
+              {r.critical && <b className="rounded bg-accent-gold/15 px-xs py-0.5 text-label-sm text-accent-gold">Crítico (dados ×2)</b>}
               <label>Daño <input type="number" min="0" max="9999" value={edit.damage ?? (r.needsDamage ? '' : r.damage)} onChange={e => modify({ damage:e.target.value })}/></label>
               {r.damageType && !resolveDamage(r,edit).error && <small>{r.damageType} · {resolveDamage(r,edit).damage} PG tras defensas</small>}
               {r.needsDamage && <p>Tirada incompleta. Introduce el daño total{r.critical ? ' con los dados de crítico' : ''}.</p>}

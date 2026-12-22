@@ -8,6 +8,7 @@ import { damagePool, effectiveCurrentHp, effectiveMaxHp, effectiveRollMode, spel
 import { answer, labels, propose, rollCheck, turnId, actionField, reactionOpen, isReaction } from '../utils/combatSession';
 import Icon from './Icon';
 import AppSelect from './AppSelect';
+import ConfirmDialog from './ConfirmDialog';
 import './CombatLink.css';
 
 import { useLink } from './useLink';
@@ -67,6 +68,8 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const [consume, setConsume] = useState(false);
   const [reactionSpell, setReactionSpell] = useState('');
   const [reactionNote, setReactionNote] = useState('');
+  const [confirmEndMessage, setConfirmEndMessage] = useState('');
+  const [confirmReleaseOpen, setConfirmReleaseOpen] = useState(false);
   const id = hero.id;
   const turn = turnId(table);
   const active = table.activeCharacterId === id;
@@ -84,6 +87,9 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const pending = Object.values(s.proposals).filter(p => !p.status && p.turn === turn);
   const own = pending.find(p => p.hero === id && !isReaction(p.kind));
   const responding = pending.find(p => p.hero === id && isReaction(p.kind));
+  const latestResolvedOwn = Object.values(s.proposals)
+    .filter(p => p.turn === turn && p.hero === id && Boolean(p.status) && !isReaction(p.kind))
+    .at(-1) || null;
   const group = partyCheck?.request;
   const notice = mine && requests[0]?.label;
   useEffect(() => {
@@ -258,7 +264,26 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
         if (result) send(current => current.claims[id] === device ? answer(current, req.id, id, result) : current);
       })}>Lanzar d{req.sides || 20}</button>}
     </article>)}
-    {own && <p role="status">Pendiente · {labels[own.kind]} {own.kind === 'attack' && ' · d20 ' + own.natural}</p>}
+    {own && <p role="status" className="rounded border border-semantic-magic/40 bg-semantic-magic/10 p-sm text-label-sm text-text-primary">
+      <strong>Enviada · pendiente del DM:</strong> {labels[own.kind]}{own.kind === 'attack' ? ` · d20 ${own.natural}` : ''}. No se ha ejecutado ni se han gastado recursos todavía.
+    </p>}
+    {!own && latestResolvedOwn && (
+      <p role="status" className={`rounded border p-sm text-label-sm ${
+        latestResolvedOwn.status === 'aprobada' || latestResolvedOwn.status === 'procesada'
+          ? 'border-semantic-hp/40 bg-semantic-hp/10 text-semantic-hp'
+          : latestResolvedOwn.status === 'deshecha'
+            ? 'border-semantic-warning/40 bg-semantic-warning/10 text-semantic-warning'
+            : 'border-semantic-danger/40 bg-semantic-danger/10 text-semantic-danger'
+      }`}>
+        {latestResolvedOwn.status === 'aprobada'
+          ? `Última acción aprobada: ${labels[latestResolvedOwn.kind] || 'Acción'}.`
+          : latestResolvedOwn.status === 'procesada'
+            ? `Última acción procesada: ${labels[latestResolvedOwn.kind] || 'Acción'}.`
+            : latestResolvedOwn.status === 'deshecha'
+              ? `Última acción deshecha por el DM: ${labels[latestResolvedOwn.kind] || 'Acción'}.`
+              : `Última acción anulada o rechazada: ${labels[latestResolvedOwn.kind] || 'Acción'}${latestResolvedOwn.reason ? ` (${latestResolvedOwn.reason})` : ''}. No se gastaron recursos; puedes intentar otra opción.`}
+      </p>
+    )}
     {active && !own && <>
       {planned && <div className="text-accent-gold">
         {prompt !== step.text && <p>{step.text}</p>}
@@ -268,8 +293,34 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
           if (step.targetId && step.targetId !== target?.id) changeTarget(step.targetId);
         }}>Preparar acción del plan</button>
       </div>}
-      <div className="flex flex-wrap gap-sm">{Object.entries({actionUsed:'Acción',bonusActionUsed:'Adicional',movementUsed:'Movimiento',reactionUsed:'Reacción'}).map(([key,label]) =>
-        <span key={key} className={entry[key] ? 'line-through text-text-muted' : 'text-semantic-hp'}>{label}</span>)}</div>
+      <div className="flex flex-wrap gap-xs" aria-label="Recursos de turno">
+        {Object.entries({actionUsed:'Acción',bonusActionUsed:'Adicional',movementUsed:'Movimiento',reactionUsed:'Reacción'}).map(([key,label]) => (
+          <span key={key} className={`inline-flex items-center gap-1 rounded-full border px-sm py-0.5 text-label-sm ${
+            entry[key]
+              ? 'border-outline/30 bg-surface-2 text-text-muted'
+              : 'border-semantic-hp/35 bg-semantic-hp/10 text-semantic-hp'
+          }`}>
+            <Icon name={entry[key] ? 'check_circle' : 'radio_button_unchecked'} size={13} />
+            {label}: {entry[key] ? 'usada' : 'libre'}
+          </span>
+        ))}
+      </div>
+      {choice === 'attack' && (
+        <ol aria-label="Pasos del ataque" className="grid grid-cols-2 gap-xs text-label-sm sm:grid-cols-4">
+          {[
+            ['1. Objetivo', Boolean(target)],
+            ['2. Tirada', Boolean(target && selected && !blocked)],
+            ['3. Resolución DM', false],
+            ['4. Fin turno', Boolean(entry.actionUsed)],
+          ].map(([label, ready]) => (
+            <li key={label} className={`rounded border px-xs py-1 text-center ${
+              ready ? 'border-accent-gold/50 bg-accent-gold/10 text-accent-gold font-semibold' : 'border-outline/30 bg-surface-2 text-text-secondary'
+            }`}>
+              {label}
+            </li>
+          ))}
+        </ol>
+      )}
       {!!actions.main.length && <div role="group" aria-label="Acciones del turno" className="action-grid">{actions.main.map(card)}</div>}
       {!!actions.other.length && <details ref={more} className="extra-actions">
         <summary>Más acciones ({actions.other.length})</summary>
@@ -298,13 +349,14 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       {needAlly && (ally ? <AppSelect ariaLabel="Aliado" value={ally.id} options={allies.map(a => ({value:a.id,label:a.name}))} onChange={setAlly}/> : <p>No hay aliados presentes.</p>)}
       {choice === 'attack' && <AppSelect ariaLabel="Objetivo del ataque" value={target?.id || ''}
         options={[{value:'', label:'Elegir objetivo'}, ...table.combatants.filter(t => t.kind === 'enemy' && !t.protectedTarget && t.healthStatus !== 'Caído').map(t => ({ value:t.id, label:t.name }))]}
-        onChange={value => { if (value !== (target?.id || '')) changeTarget(value || target.id); }}/>}
+        onChange={value => { if (value !== (target?.id || '')) { const nextId = value || target?.id; if (nextId) changeTarget(nextId); } }}/>}
       <input placeholder="Describe tu acción" aria-label="Descripción de la acción" value={note} maxLength={140} onChange={e => setNote(e.target.value)}/>
       <div className="flex flex-wrap gap-xs">
         {choice && <button className="primary grow" disabled={!!blocked} onClick={() => submit(choice)}>{entry[field] ? 'Ya utilizada' : choice === 'attack' ? 'Tirar y proponer' : 'Proponer acción'}</button>}
         <button disabled={busy || reactionOpen(s, table)} onClick={() => {
           const warning = step?.advantage ? 'La ventaja por ayuda caducará.' : !entry.actionUsed && !unavailable ? 'Todavía tienes tu acción principal.' : '';
-          if (!warning || window.confirm(warning + ' ¿Finalizar el turno?')) submit('end');
+          if (warning) setConfirmEndMessage(`${warning} ¿Finalizar el turno?`);
+          else submit('end');
         }}>Finalizar turno</button>
         {reactionOpen(s, table) && <span>Esperando el cierre de las reacciones.</span>}
       </div>
@@ -338,10 +390,29 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
     <details><summary>Gestionar ficha</summary>
       <p className="text-label-sm text-text-secondary">{own || responding ? 'Espera la respuesta del DM antes de liberar la ficha.' : 'Libérala si vas a continuar en otro dispositivo.'}</p>
       <button disabled={busy || !!own || !!responding} onClick={() => {
-        if (!involved || window.confirm('Liberar tu ficha cancelará el plan en curso. ¿Continuar?')) claim('');
+        if (involved) setConfirmReleaseOpen(true);
+        else claim('');
       }}>Liberar ficha</button>
     </details>
     {heroes.filter(h => s.signals[h.id]).map(h => <p key={h.id}>{h.name} · {s.signals[h.id]}</p>)}
     <Chronicle session={s}/>
+    <ConfirmDialog
+      open={Boolean(confirmEndMessage)}
+      title="¿Finalizar el turno?"
+      message={confirmEndMessage}
+      confirmLabel="Finalizar turno"
+      variant="info"
+      onConfirm={() => { setConfirmEndMessage(''); submit('end'); }}
+      onCancel={() => setConfirmEndMessage('')}
+    />
+    <ConfirmDialog
+      open={confirmReleaseOpen}
+      title="¿Liberar la ficha?"
+      message="Liberar tu ficha cancelará el plan cooperativo en curso."
+      confirmLabel="Liberar ficha"
+      variant="danger"
+      onConfirm={() => { setConfirmReleaseOpen(false); claim(''); }}
+      onCancel={() => setConfirmReleaseOpen(false)}
+    />
   </section>;
 }

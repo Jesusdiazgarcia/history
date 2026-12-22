@@ -3,8 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { useReturn } from '../utils/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import Icon from '../components/Icon';
+import AppSelect from '../components/AppSelect';
+import ConfirmDialog from '../components/ConfirmDialog';
 import ArmorShield from '../components/ArmorShield';
 import BeginnerTip from '../components/BeginnerTip';
+import {
+  auditBuilderState,
+  computeOriginBonuses,
+  resolveCompatibleBackgroundSelection,
+} from '../utils/builderGuidance';
 import { useGame } from '../context/GameContext';
 import {
   ALIGNMENTS,
@@ -244,6 +251,8 @@ function Forge({ draftKey, onReset }) {
   const [bases, setBases] = useState(() => draft.bases ?? INITIAL_BASES);
   const [portrait, setPortrait] = useState(() => draft.portrait ?? null);
   const [portraitFocus, setPortraitFocus] = useState(() => draft.portraitFocus ?? DEFAULT_PORTRAIT_FOCUS);
+  const [originFeedback, setOriginFeedback] = useState('');
+  const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
 
   useEffect(() => {
     const data = { step, name, lineage: lineage.name, background: background.name, originSelection, alignment,
@@ -258,17 +267,15 @@ function Forge({ draftKey, onReset }) {
     try { localStorage.removeItem(draftKey); } catch { toast('No se pudo borrar el borrador.', 'danger'); }
   };
 
-  const originBonuses = useMemo(() => {
-    const amount = originSelection.mode === 'threeOne' ? 1 : null;
-    return originSelection.keys.reduce((bonuses, key, index) => ({
-      ...bonuses,
-      [key]: (bonuses[key] || 0) + (amount || (index === 0 ? 2 : 1)),
-    }), {});
-  }, [originSelection]);
+  const originBonuses = useMemo(
+    () => computeOriginBonuses(originSelection, background),
+    [originSelection, background],
+  );
 
   const chooseBackground = (nextBackground) => {
     setBackground(nextBackground);
-    setOriginSelection(originSelectionFor(nextBackground));
+    setOriginFeedback('');
+    setOriginSelection((current) => resolveCompatibleBackgroundSelection(current, nextBackground));
   };
 
   const inspireCharacter = () => {
@@ -330,6 +337,19 @@ function Forge({ draftKey, onReset }) {
   };
 
   const skillLimit = cls.skillCount || 2;
+  const builderAudit = useMemo(
+    () => auditBuilderState({
+      name,
+      background,
+      originSelection,
+      cls,
+      level,
+      pickedSkills,
+      remaining,
+      skillLimit,
+    }),
+    [name, background, originSelection, cls, level, pickedSkills, remaining, skillLimit],
+  );
 
   const toggleSkill = (key) => {
     if (pickedSkills.includes(key)) {
@@ -527,7 +547,7 @@ function Forge({ draftKey, onReset }) {
             className="mt-sm block rounded border-subtle bg-surface-2 p-sm text-left" onClick={() => { chooseClass(c); distributeRecommended(c); toast('Clase y atributos recomendados aplicados', 'gold'); }}>
             <strong className="text-accent-gold">{c.name} · {RECOMMENDED_ATTRS[c.name]?.join(' / ').toUpperCase()}</strong> {c.desc}
           </button>)}
-          <button className="mt-md text-text-secondary" onClick={() => { if (window.confirm('¿Descartar el borrador local y empezar de nuevo?')) { clearDraft(); onReset(); } }}>Descartar borrador local</button>
+          <button type="button" className="mt-md min-h-11 text-text-secondary hover:text-semantic-danger" onClick={() => setConfirmDiscardDraft(true)}>Descartar borrador local</button>
         </details>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
           <div
@@ -642,26 +662,38 @@ function Forge({ draftKey, onReset }) {
                   </div>
                   <div className="mt-sm grid grid-cols-1 gap-sm sm:grid-cols-3">
                     {originSelection.keys.slice(0, originSelection.mode === 'threeOne' ? 3 : 2).map((key, index) => (
-                      <label key={`${index}-${key}`} className="flex items-center gap-sm rounded bg-surface-1 px-sm py-xs text-body-sm">
+                      <div key={`${index}-${key}`} className="flex items-center gap-sm rounded bg-surface-1 px-sm py-xs text-body-sm">
                         <span className="font-stat text-accent-gold">{originSelection.mode === 'threeOne' ? '+1' : index === 0 ? '+2' : '+1'}</span>
-                        <select
+                        <AppSelect
+                          ariaLabel={`Atributo con bonificación ${index + 1}`}
                           value={key}
-                          onChange={(event) => setOriginSelection((current) => {
-                            const nextKeys = [...current.keys];
-                            if (nextKeys.includes(event.target.value)) return current;
-                            nextKeys[index] = event.target.value;
-                            return { ...current, keys: nextKeys };
-                          })}
-                          className="min-w-0 flex-1 bg-transparent text-text-primary focus:outline-none"
-                          aria-label={`Atributo con bonificación ${index + 1}`}
-                        >
-                          {background.abilityOptions.map((option) => (
-                            <option key={option} value={option}>{ATTRS.find((attr) => attr.key === option)?.name}</option>
-                          ))}
-                        </select>
-                      </label>
+                          className="min-w-0 flex-1"
+                          options={background.abilityOptions.map((option) => ({
+                            value: option,
+                            label: ATTRS.find((attr) => attr.key === option)?.name || option,
+                          }))}
+                          onChange={(nextKey) => {
+                            const visibleKeys = originSelection.keys.slice(0, originSelection.mode === 'threeOne' ? 3 : 2);
+                            if (visibleKeys.some((item, idx) => idx !== index && item === nextKey)) {
+                              setOriginFeedback('Ese atributo ya recibe una bonificación. Elige otro distinto o cámbialo primero en la otra ranura.');
+                              return;
+                            }
+                            setOriginFeedback('');
+                            setOriginSelection((current) => {
+                              const nextKeys = [...current.keys];
+                              nextKeys[index] = nextKey;
+                              return { ...current, keys: nextKeys };
+                            });
+                          }}
+                        />
+                      </div>
                     ))}
                   </div>
+                  {originFeedback && (
+                    <p role="status" className="mt-xs text-label-sm text-semantic-warning">
+                      {originFeedback}
+                    </p>
+                  )}
                 </div>
               </section>
             )}
@@ -669,37 +701,25 @@ function Forge({ draftKey, onReset }) {
             {step === 3 && (
               <>
                 <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-sm">
                     <h2 className="epic-heading text-headline-lg text-accent-gold">Elige una clase</h2>
-                    <div className="flex items-center gap-sm">
-                      <label htmlFor="lvl-select" className="text-label-sm text-text-secondary uppercase">
-                        Nivel Inicial
-                      </label>
-                      <select
-                        id="lvl-select"
-                        value={level}
-                        onChange={(e) => setLevel(parseInt(e.target.value, 10))}
-                        className="bg-surface-2 border-subtle rounded px-sm py-xs text-body-sm text-accent-gold font-bold tabular-data focus:border-accent-gold focus:outline-none"
-                      >
-                        {Array.from({ length: 20 }, (_, i) => i + 1).map((lvl) => (
-                          <option key={lvl} value={lvl}>
-                            Nivel {lvl}
-                          </option>
-                        ))}
-                      </select>
+                    <div className="flex flex-wrap items-center gap-sm">
+                      <span className="text-label-sm text-text-secondary uppercase">Nivel Inicial</span>
+                      <AppSelect
+                        ariaLabel="Nivel inicial"
+                        value={String(level)}
+                        onChange={(val) => setLevel(parseInt(val, 10))}
+                        className="w-28"
+                        options={Array.from({ length: 20 }, (_, i) => ({ value: String(i + 1), label: `Nivel ${i + 1}` }))}
+                      />
                       {level >= 3 && SUBCLASSES[cls.name] && (
-                        <select
-                          aria-label="Subclase"
+                        <AppSelect
+                          ariaLabel="Subclase"
                           value={subclass || SUBCLASSES[cls.name][0]}
-                          onChange={(e) => setSubclass(e.target.value)}
-                          className="bg-surface-2 border-subtle rounded px-sm py-xs text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
-                        >
-                          {SUBCLASSES[cls.name].map((sc) => (
-                            <option key={sc} value={sc}>
-                              {sc}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={setSubclass}
+                          className="min-w-[11rem]"
+                          options={SUBCLASSES[cls.name]}
+                        />
                       )}
                     </div>
                   </div>
@@ -857,11 +877,12 @@ function Forge({ draftKey, onReset }) {
                         <span className="font-stat text-stat-xl text-accent-gold tabular-data">
                           {signed(mod(total))}
                         </span>
-                        <div className="flex items-center gap-md">
+                        <div className="flex items-center gap-sm">
                           <button
+                            type="button"
                             onClick={() => stepAttr(a.key, -1)}
                             aria-label={`Reducir ${a.name}`}
-                            className="w-8 h-8 rounded bg-surface-1 border-subtle text-text-primary hover:border-accent-gold flex items-center justify-center font-bold"
+                            className="min-h-11 min-w-11 rounded bg-surface-1 border-subtle text-text-primary hover:border-accent-gold flex items-center justify-center font-bold"
                           >
                             -
                           </button>
@@ -869,9 +890,10 @@ function Forge({ draftKey, onReset }) {
                             {total}
                           </span>
                           <button
+                            type="button"
                             onClick={() => stepAttr(a.key, 1)}
                             aria-label={`Aumentar ${a.name}`}
-                            className="w-8 h-8 rounded bg-surface-1 border-subtle text-text-primary hover:border-accent-gold flex items-center justify-center font-bold"
+                            className="min-h-11 min-w-11 rounded bg-surface-1 border-subtle text-text-primary hover:border-accent-gold flex items-center justify-center font-bold"
                           >
                             +
                           </button>
@@ -1105,18 +1127,13 @@ function Forge({ draftKey, onReset }) {
               </div>
               <div className="p-sm rounded bg-surface-2 border-subtle flex justify-between gap-sm items-center">
                 <span className="text-text-secondary">Alineamiento</span>
-                <select
-                  aria-label="Alineamiento"
+                <AppSelect
+                  ariaLabel="Alineamiento"
                   value={alignment}
-                  onChange={(e) => setAlignment(e.target.value)}
-                  className="bg-canvas border-subtle rounded px-xs py-xxs text-text-primary text-body-sm focus:border-accent-gold focus:outline-none"
-                >
-                  {ALIGNMENTS.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setAlignment}
+                  className="min-w-[10rem]"
+                  options={ALIGNMENTS}
+                />
               </div>
               <div className="p-sm rounded bg-surface-2 border-subtle">
                 <span className="text-label-sm text-text-secondary block mb-xs">
@@ -1137,9 +1154,39 @@ function Forge({ draftKey, onReset }) {
               <p className="text-text-secondary">{cls.features} · {cls.desc}</p>
             </div>
 
+            {(builderAudit.issues.length > 0 || builderAudit.warnings.length > 0) && (
+              <section aria-label="Revisión antes de guardar" className="rounded-lg border border-accent-gold/35 bg-surface-2 p-sm text-label-sm flex flex-col gap-xs">
+                <p className="font-semibold text-accent-gold">
+                  {builderAudit.issues.length > 0 ? 'Pendiente antes de guardar' : 'Sugerencias opcionales'}
+                </p>
+                {builderAudit.issues.map((item, idx) => (
+                  <div key={`issue-${idx}`} className="rounded bg-semantic-danger/10 p-xs text-semantic-danger">
+                    <p><strong>{item.text}</strong> {item.fix}</p>
+                    {item.step !== 5 && (
+                      <button type="button" onClick={() => setStep(item.step)} className="mt-1 min-h-11 underline font-semibold">
+                        Ir al paso {item.step} ({STEPS[item.step - 1]})
+                      </button>
+                    )}
+                  </div>
+                ))}
+                {builderAudit.warnings.map((item, idx) => (
+                  <div key={`warn-${idx}`} className="rounded bg-semantic-warning/10 p-xs text-semantic-warning">
+                    <p>{item.text} {item.fix}</p>
+                    {item.step !== 5 && (
+                      <button type="button" onClick={() => setStep(item.step)} className="mt-1 min-h-11 underline font-semibold">
+                        Revisar paso {item.step}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </section>
+            )}
+
               <button
+                type="button"
                 onClick={finalize}
-                className="w-full py-sm rounded bg-semantic-hp text-on-semantic-hp font-bold hover:brightness-110 text-label-lg"
+                disabled={!builderAudit.canSave}
+                className="min-h-11 w-full py-sm rounded bg-semantic-hp text-on-semantic-hp font-bold hover:brightness-110 text-label-lg disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 Confirmar y Abrir Hoja de Combate
               </button>
@@ -1180,6 +1227,15 @@ function Forge({ draftKey, onReset }) {
           </button>
         )}
       </footer>
+      <ConfirmDialog
+        open={confirmDiscardDraft}
+        variant="danger"
+        title="¿Descartar el borrador?"
+        message="Se borrará el borrador guardado en este dispositivo y empezarás un personaje nuevo desde el paso 1."
+        confirmLabel="Descartar borrador"
+        onConfirm={() => { setConfirmDiscardDraft(false); clearDraft(); onReset(); }}
+        onCancel={() => setConfirmDiscardDraft(false)}
+      />
     </div>
   );
 }

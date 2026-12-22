@@ -23,13 +23,14 @@ import CampaignModuleLoadDialog from '../components/CampaignModuleLoadDialog';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
 import CampaignSharingStatus from '../components/CampaignSharingStatus';
 import NarrativeConsequences from '../components/NarrativeConsequences';
+import SessionWrapUpPreview from '../components/SessionWrapUpPreview';
 import { useGame } from '../context/GameContext';
 import { CAMPAIGN_MODULES, SRD_MONSTERS } from '../data/dndData';
 import { BUILTIN_CAMPAIGN_MODULES, BUILTIN_PDFS } from '../data/builtinCampaigns';
 import { buildBuiltinLibraryEntry } from '../utils/campaignLibrary';
 import { countPlayerPollVotes, normalizePlayerPoll, revealPendingClue } from '../utils/sessionBoard';
-import { buildSessionArchiveDraft } from '../utils/sessionWrapUp';
-import { buildSessionContinuityNotices } from '../utils/sessionContinuity';
+import { analyzeSessionWrapUp } from '../utils/sessionWrapUp';
+import { buildSessionContinuityNotices, buildSessionResumeBrief } from '../utils/sessionContinuity';
 import { appendCampaignActivity, assignLootOffer } from '../utils/campaignInteractions';
 import { clearTableCall as removeTableCall, normalizeTableCalls, tableCallLabel } from '../utils/tableCalls';
 import { buildCampaignModuleLoadPatch, buildChapterSessionPrepPatch } from '../utils/campaignModuleLoad';
@@ -603,6 +604,7 @@ export default function DmPage() {
     attendance: '',
   });
   const [shareDraft, setShareDraft] = useState('');
+  const [wrapUpAnalysis, setWrapUpAnalysis] = useState(null);
   const [moduleFilter, setModuleFilter] = useState('recommended');
   const [campaignModuleToLoad, setCampaignModuleToLoad] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -696,6 +698,7 @@ export default function DmPage() {
     (character) => readinessByCharacter[character.id]?.needsHelp,
   );
   const continuityNotices = buildSessionContinuityNotices(topics);
+  const sessionResumeBrief = buildSessionResumeBrief(topics);
   const liveTable = campaignState.liveTable && typeof campaignState.liveTable === 'object'
     ? campaignState.liveTable
     : null;
@@ -1098,20 +1101,21 @@ export default function DmPage() {
     return result;
   };
 
-  const archiveSession = (event) => {
-    event.preventDefault();
-    if (!sessionArchiveForm.title.trim() || !sessionArchiveForm.summary.trim()) return;
+  const commitSessionArchive = (draft) => {
+    const title = String(draft?.title || '').trim();
+    const summary = String(draft?.summary || '').trim();
+    if (!title || !summary) return;
     const savedAt = new Date().toISOString();
     setTopics((current) => ({
       ...current,
       sessionArchives: [{
         id: crypto.randomUUID(),
-        title: sessionArchiveForm.title.trim(),
-        summary: sessionArchiveForm.summary.trim(),
-        decisions: sessionArchiveForm.decisions.trim(),
-        rewards: sessionArchiveForm.rewards.trim(),
-        pending: sessionArchiveForm.pending.trim(),
-        attendance: sessionArchiveForm.attendance.trim(),
+        title,
+        summary,
+        decisions: String(draft?.decisions || '').trim(),
+        rewards: String(draft?.rewards || '').trim(),
+        pending: String(draft?.pending || '').trim(),
+        attendance: String(draft?.attendance || '').trim(),
         startedAt: current.session?.status === 'active' ? current.session.startedAt : '',
         savedAt,
       }, ...(current.sessionArchives || [])],
@@ -1120,33 +1124,39 @@ export default function DmPage() {
         : current.session,
     }));
     setSessionArchiveForm({ title: '', summary: '', decisions: '', rewards: '', pending: '', attendance: '' });
+    setWrapUpAnalysis(null);
     toast('Sesión archivada', 'heal');
   };
 
+  const archiveSession = (event) => {
+    event.preventDefault();
+    commitSessionArchive(sessionArchiveForm);
+  };
+
   const prepareSessionWrapUp = () => {
-    const draft = buildSessionArchiveDraft({
+    const analysis = analyzeSessionWrapUp({
       topics,
       characters,
       campaignState,
       sessionNumber: (topics.sessionArchives || []).length + 1,
     });
-    const capturedAttendance = topics.session?.status === 'active' &&
-      Array.isArray(topics.session.attendees)
-      ? topics.session.attendees
-      : null;
-    const present = capturedAttendance?.filter((attendee) => attendee.present).map((attendee) => attendee.name) || [];
-    const absent = capturedAttendance?.filter((attendee) => !attendee.present).map((attendee) => attendee.name) || [];
-    setSessionArchiveForm({
-      ...draft,
-      title: topics.session?.status === 'active' ? topics.session.title || draft.title : draft.title,
-      attendance: capturedAttendance
-        ? [
-            present.length ? `Presentes: ${present.join(', ')}` : '',
-            absent.length ? `Ausentes: ${absent.join(', ')}` : '',
-          ].filter(Boolean).join('\n')
-        : draft.attendance,
-    });
+    setWrapUpAnalysis(analysis);
+    setSessionArchiveForm(analysis.draft);
     setShareDraft('');
+  };
+
+  const publishWrapUpPreview = (publicPreview) => {
+    const summary = String(publicPreview?.summary || '').trim();
+    if (!summary) {
+      toast('No hay resumen público listo para compartir.', 'gold');
+      return;
+    }
+    publishArchiveToPlayers({
+      id: crypto.randomUUID(),
+      title: String(publicPreview?.sessionTitle || '').trim() || `Sesión ${(topics.sessionArchives || []).length + 1}`,
+      summary,
+      rewards: String(publicPreview?.rewards || '').trim(),
+    });
   };
 
   const prepareShareDraft = (archive) => {
@@ -1907,6 +1917,28 @@ export default function DmPage() {
             <p className="text-label-sm text-text-muted">
               {(topics.session?.objectives || []).length} objetivos abiertos · {(topics.session?.clues || []).length} pistas pendientes
             </p>
+            {(sessionResumeBrief.lastTitle || sessionResumeBrief.lastObjective || sessionResumeBrief.lastDecisions) && (
+              <div className="rounded border border-accent-gold/30 bg-surface-2 p-sm text-label-sm">
+                <p className="font-semibold text-accent-gold">
+                  Retomar{sessionResumeBrief.lastTitle ? `: ${sessionResumeBrief.lastTitle}` : ' última sesión'}
+                </p>
+                {sessionResumeBrief.lastObjective && (
+                  <p className="mt-xs text-text-primary">
+                    <strong>Último objetivo:</strong> {sessionResumeBrief.lastObjective}
+                  </p>
+                )}
+                {sessionResumeBrief.lastDecisions && (
+                  <p className="mt-xs whitespace-pre-wrap text-text-secondary">
+                    <strong>Decisiones (privado):</strong> {sessionResumeBrief.lastDecisions}
+                  </p>
+                )}
+                {sessionResumeBrief.hasUndatedArchives && (
+                  <p className="mt-xs text-semantic-warning">
+                    Hay sesiones archivadas sin fecha completa; se conservan en su orden guardado.
+                  </p>
+                )}
+              </div>
+            )}
             <div className="rounded bg-surface-2 p-sm">
               <p className="text-label-sm font-semibold text-text-primary">Cabos sueltos para revisar</p>
               {continuityNotices.length ? (
@@ -3158,6 +3190,11 @@ export default function DmPage() {
                       Preparar cierre
                     </button>
                   </div>
+                  <SessionWrapUpPreview
+                    analysis={wrapUpAnalysis}
+                    onArchive={commitSessionArchive}
+                    onPublish={publishWrapUpPreview}
+                  />
                   <form onSubmit={archiveSession} className="grid grid-cols-1 sm:grid-cols-2 gap-xs">
                     <input
                       required

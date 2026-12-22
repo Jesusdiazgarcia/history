@@ -6,6 +6,7 @@ import { spendCampDie } from '../utils/camp';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import AppSelect from '../components/AppSelect';
 import ArmorShield from '../components/ArmorShield';
 import { useReturn, useVisitState } from '../utils/navigation';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -21,9 +22,11 @@ import ExperienceBar from '../components/sheet/ExperienceBar';
 import { canAdvance, levelForm, previewLevel } from '../utils/levelUp';
 import { rewardProgress } from '../utils/encounterRewards';
 import InventoryPanel from '../components/sheet/InventoryPanel';
+import StatBreakdownPanel from '../components/sheet/StatBreakdownPanel';
 import ProgressionTree from '../components/sheet/ProgressionTree';
 import DeedsHistory from '../components/DeedsHistory';
 import PersonalJournalPanel from '../components/PersonalJournalPanel';
+import { buildJournalKnownReferences } from '../utils/personalJournal';
 import PortraitStateOverlay from '../components/PortraitStateOverlay';
 import { appendDeed } from '../utils/deeds';
 import { equipmentChange } from '../utils/inventoryVisual';
@@ -47,6 +50,7 @@ import {
 import { portraitFocusStyle } from '../utils/portraitFocus';
 import { suggestActionChecks } from '../utils/actionGuidance';
 import { consumeInventoryItem, undoInventoryItemUse } from '../utils/inventoryUsage';
+import { COIN_OPTIONS, previewCoinTransaction } from '../utils/economy';
 import {
   mod,
   profBonus,
@@ -213,6 +217,7 @@ export default function SheetPage() {
   const [rulesQuery, setRulesQuery] = useState('');
   const [formulaInput, setFormulaInput] = useState('2d6+4');
   const [spendForm, setSpendForm] = useState({ amount: 10, unit: 'po' });
+  const [pendingSpend, setPendingSpend] = useState(null);
   const [resourcePreset, setResourcePreset] = useState(CLASS_RESOURCE_PRESETS[0].name);
   const [levelUpForm, setLevelUpForm] = useState(null);
   const [promotion, setPromotion] = useState(null);
@@ -1018,6 +1023,11 @@ export default function SheetPage() {
     update((c) => ({ ...c, hp: { ...c.hp, [field]: value } }));
 
   const balancePc = coinTotalPc(char.coins);
+  const spendPreview = previewCoinTransaction({
+    coins: char.coins,
+    amount: spendForm.amount,
+    unit: spendForm.unit,
+  });
   const setCoin = (key, value) => {
     const coins = { ...char.coins, [key]: value };
     if (coinTotalPc(coins) === null) {
@@ -1036,25 +1046,35 @@ export default function SheetPage() {
 
   const handleSpendCoins = (e) => {
     e.preventDefault();
-    if (!Number.isSafeInteger(Number(spendForm.amount)) || Number(spendForm.amount) <= 0) {
-      toast('Introduce una cantidad entera mayor que cero.', 'danger');
+    const preview = previewCoinTransaction({
+      coins: char.coins,
+      amount: spendForm.amount,
+      unit: spendForm.unit,
+    });
+    if (!preview.valid) {
+      toast(preview.error, 'danger');
       return;
     }
-    if (balancePc === null) {
-      toast('Revisa las cantidades de la bolsa antes de gastar.', 'danger');
+    setPendingSpend(preview);
+  };
+
+  const confirmSpendCoins = () => {
+    if (!pendingSpend) return;
+    const { amount, unit } = pendingSpend;
+    let applied = false;
+    const ok = update((c) => {
+      const nextCoins = spendCoins(c.coins, amount, unit);
+      if (!nextCoins) return c;
+      applied = true;
+      return { ...c, coins: nextCoins };
+    });
+    setPendingSpend(null);
+    if (!ok || !applied) {
+      toast('No tienes suficientes monedas para ese gasto; revisa el saldo actual.', 'danger');
       return;
     }
-    const nextCoins = spendCoins(char.coins, spendForm.amount, spendForm.unit);
-    if (!nextCoins) {
-      toast('No tienes suficientes monedas para ese gasto', 'danger');
-      return;
-    }
-    if (!update((c) => {
-      const coins = c.coins === char.coins ? nextCoins : spendCoins(c.coins, spendForm.amount, spendForm.unit);
-      return coins ? { ...c, coins } : c;
-    })) return;
     playSound('coins');
-    toast(`Gastado: ${spendForm.amount} ${spendForm.unit.toUpperCase()}`, 'gold');
+    toast(`Gastado: ${amount} ${unit.toUpperCase()}`, 'gold');
   };
 
   const adjustItemUses = (index, deltaUses) =>
@@ -1373,7 +1393,7 @@ export default function SheetPage() {
         </nav>
       </header>
 
-      <main className="max-w-5xl mx-auto px-lg py-lg pb-24 page-enter">
+      <main className="max-w-5xl mx-auto px-lg py-lg pb-36 page-enter">
         {!readingMode && <PlayGuide topic="sheet"/>}
         {explainedRoll && (
           <aside
@@ -2018,6 +2038,8 @@ export default function SheetPage() {
                 </button>
               </div>
 
+              <StatBreakdownPanel char={char} />
+
               {/* HP card */}
               <article
                 className={`bg-surface-1 border-ornate rounded-lg p-lg flex flex-col gap-md ${
@@ -2547,7 +2569,7 @@ export default function SheetPage() {
                   onClick={consolidateCoins}
                   disabled={balancePc === null}
                   title="Convertir todas las monedas, incluido el platino, a oro. El resto queda en plata y cobre."
-                  className="text-label-sm text-text-secondary hover:text-accent-gold transition-colors"
+                  className="min-h-11 px-sm text-label-sm text-text-secondary hover:text-accent-gold transition-colors disabled:opacity-45"
                 >
                   Consolidar en PO
                 </button>
@@ -2584,34 +2606,64 @@ export default function SheetPage() {
                   </div>
                 ))}
               </div>
-              <form onSubmit={handleSpendCoins} className="flex items-center gap-xs mt-sm pt-sm border-t border-outline/20">
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  required
-                  value={spendForm.amount}
-                  onChange={(e) => setSpendForm((f) => ({ ...f, amount: e.target.value }))}
-                  aria-label="Cantidad a gastar"
-                  className="w-16 px-xs py-1 rounded bg-surface-2 border-subtle text-label-sm text-text-primary tabular-data"
-                />
-                <select
-                  value={spendForm.unit}
-                  onChange={(e) => setSpendForm((f) => ({ ...f, unit: e.target.value }))}
-                  aria-label="Tipo de moneda"
-                  className="px-xs py-1 rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
+              <form onSubmit={handleSpendCoins} className="mt-sm flex flex-col gap-xs border-t border-outline/20 pt-sm">
+                <div className="flex flex-wrap items-center gap-xs">
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    value={spendForm.amount}
+                    onChange={(e) => setSpendForm((f) => ({ ...f, amount: e.target.value }))}
+                    aria-label="Cantidad a gastar"
+                    className="min-h-11 w-20 px-sm rounded bg-surface-2 border-subtle text-body-sm text-text-primary tabular-data"
+                  />
+                  <AppSelect
+                    ariaLabel="Tipo de moneda"
+                    value={spendForm.unit}
+                    onChange={(unit) => setSpendForm((f) => ({ ...f, unit }))}
+                    options={COIN_OPTIONS}
+                    className="w-24"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!spendPreview.valid}
+                    className="min-h-11 flex-1 min-w-[7rem] px-md rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    Revisar gasto
+                  </button>
+                </div>
+                <p
+                  role={spendPreview.valid ? 'status' : 'alert'}
+                  className={`rounded px-sm py-xs text-label-sm ${
+                    spendPreview.valid
+                      ? 'bg-surface-2 text-text-secondary'
+                      : 'bg-semantic-danger/10 text-semantic-danger'
+                  }`}
                 >
-                  <option value="po">PO</option>
-                  <option value="pp">PP</option>
-                  <option value="pc">PC</option>
-                </select>
-                <button
-                  type="submit"
-                  className="flex-1 py-1 px-sm rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
-                >
-                  Gastar
-                </button>
+                  {spendPreview.valid ? (
+                    <>
+                      Coste: <strong className="text-text-primary">{spendPreview.costFormatted}</strong>
+                      {' · '}Saldo actual: <strong className="text-text-primary">{spendPreview.currentFormatted}</strong>
+                      {' · '}Quedará: <strong className="text-accent-gold">{spendPreview.nextFormatted}</strong>
+                      {spendPreview.changeSummary ? ` (cambio: +${spendPreview.changeSummary})` : ''}
+                    </>
+                  ) : (
+                    spendPreview.error
+                  )}
+                </p>
               </form>
+              <ConfirmDialog
+                open={Boolean(pendingSpend)}
+                variant="info"
+                title="Confirmar gasto"
+                message={pendingSpend
+                  ? `Coste: ${pendingSpend.costFormatted}. Saldo actual: ${pendingSpend.currentFormatted}. Saldo resultante: ${pendingSpend.nextFormatted}.${pendingSpend.changeSummary ? ` Recibirás cambio: ${pendingSpend.changeSummary}.` : ''} Si cancelas no se descuenta ninguna moneda.`
+                  : ''}
+                confirmLabel="Confirmar gasto"
+                onConfirm={confirmSpendCoins}
+                onCancel={() => setPendingSpend(null)}
+              />
             </section>
 
             <InventoryPanel
@@ -2637,7 +2689,10 @@ export default function SheetPage() {
             />
 
             <DeedsHistory deeds={campaignState.deedsByCharacter?.[char.id] || []} />
-            <PersonalJournalPanel entries={campaignState.personalJournals?.[char.id] || []} />
+            <PersonalJournalPanel
+              entries={campaignState.personalJournals?.[char.id] || []}
+              references={buildJournalKnownReferences(campaignState)}
+            />
 
             <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
               <h2 className="epic-heading text-title-md text-accent-gold">Recursos de Clase</h2>

@@ -108,14 +108,19 @@
 .loadout__unequip {
   display: grid;
   place-items: center;
-  width: 1.35rem;
-  height: 1.35rem;
-  border-radius: .3rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin: -0.6rem -0.35rem -0.6rem 0;
+  border-radius: .35rem;
   color: var(--text-secondary);
-  background: var(--bg-surface-1);
+  background: transparent;
 }
 
-.loadout__unequip:hover { color: var(--semantic-danger); }
+.loadout__unequip:hover,
+.loadout__unequip:focus-visible {
+  color: var(--semantic-danger);
+  background: color-mix(in srgb, var(--semantic-danger) 12%, transparent);
+}
 
 @media (max-width: 420px) {
   .loadout { grid-template-columns: 1fr; }

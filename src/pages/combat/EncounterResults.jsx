@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import ExperienceBar from '../../components/sheet/ExperienceBar';
 import { isEncounterEnemy, recentReward } from '../../utils/combatNavigation';
-import { currencies, pendingXp, rewardProgress, splitRewards } from '../../utils/encounterRewards';
+import { currencies, pendingXp, rewardProgress } from '../../utils/encounterRewards';
+import { previewLootSplit } from '../../utils/economy';
 import './EncounterResults.css';
 import './Victory.css';
 
@@ -37,9 +38,13 @@ export function EncounterResults({ encounter, heroes, present, milestones, loot,
   const [note, setNote] = useState('');
   const [title, setTitle] = useState('');
   const participants = heroes.filter(h => selected.includes(h.id));
-  const rows = splitRewards(participants, amounts).map((row, i) => ({
+  const splitPreview = previewLootSplit({ heroes: participants, amounts });
+  const rows = splitPreview.rows.map((row, i) => ({
     ...row, milestone: milestone && Number(participants[i].level) + (participants[i].milestones || 0) < 20,
   }));
+  const remainderParts = (milestones ? currencies : ['xp', ...currencies])
+    .filter((key) => splitPreview.remainders[key] > 0)
+    .map((key) => `${splitPreview.remainders[key]} ${key === 'xp' ? 'PX' : key.toUpperCase()}`);
   const hasReward = milestone || items.trim() || Object.values(amounts).some(v => Number(v) > 0);
   const valid = participants.length ? rows.length > 0 && (!milestone || rows.some(r => r.milestone)) : !milestone && !Object.values(amounts).some(Number);
   useEffect(() => {
@@ -104,6 +109,11 @@ export function EncounterResults({ encounter, heroes, present, milestones, loot,
         })}
         {busy && <p role="status">Espera a que termine la acción en curso antes de cerrar el combate.</p>}
         {!valid && <p role="alert" className="text-semantic-danger">{milestone && participants.length && !rows.some(r => r.milestone) ? 'Los participantes ya alcanzan el nivel máximo con sus hitos pendientes.' : participants.length ? 'Usa cantidades enteras positivas o cero.' : 'Selecciona participantes o deja las recompensas a cero.'}</p>}
+        {remainderParts.length > 0 && participants.length > 1 && (
+          <p className="text-label-sm text-accent-gold" role="status">
+            Sobrantes del reparto exacto: {remainderParts.join(' · ')}. Se asignan de uno en uno siguiendo el orden de la lista (total intacto).
+          </p>
+        )}
         <p className="text-label-sm text-text-secondary">Los sobrantes se reparten de uno en uno. Al confirmar se publicará el resultado en Mesa, se cerrará el combate compartido y se retirarán los PNJ. Los héroes conservan sus PG y estados.</p>
       </div>
       <footer><button type="button" onClick={onCancel}>Cancelar</button>
