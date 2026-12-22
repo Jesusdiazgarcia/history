@@ -13,6 +13,7 @@ import BeginnerTip from '../components/BeginnerTip';
 import RuleHint from '../components/RuleHint';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
+import { afterSpellCast, preparedIdsFor } from '../utils/subclassSpells';
 import { portraitFocusStyle } from '../utils/portraitFocus';
 import {
   spellStats,
@@ -332,7 +333,7 @@ export default function GrimorioPage() {
   const { dc, attack } = spellStats(char);
   const magicAbility = castingAbility(char);
   const castingMod = castingModifier(char);
-  const preparedIds = char.preparedSpells || [];
+  const preparedIds = preparedIdsFor(char);
   const allSpells = [...SPELLS, ...customSpells];
   const spellAccess = getSpellAccess(char);
   const isHalfCaster =
@@ -342,10 +343,11 @@ export default function GrimorioPage() {
     Math.floor((Number(char.level) || 1) / (isHalfCaster ? 2 : 1)) + castingMod,
   );
   const preparedSpellCount = allSpells.filter(
-    (spell) => spell.level > 0 && preparedIds.includes(spell.id) && !preparationBlockReason(spell, spellAccess),
+    (spell) => spell.level > 0 && !spellAccess.granted.has(spell.id) && preparedIds.includes(spell.id) && !preparationBlockReason(spell, spellAccess),
   ).length;
 
   const togglePrepared = (spell) => {
+    if (spellAccess.granted.has(spell.id)) return;
     if (preparedIds.includes(spell.id)) {
       updateCharacter(char.id, (c) => ({
         ...c,
@@ -465,7 +467,8 @@ export default function GrimorioPage() {
         next.concentrationId = crypto.randomUUID();
       }
       if (!outcome) outcome = ritual ? 'ritual' : 'truco';
-      return next;
+      return afterSpellCast(next, spell, ritual || !spell.level ? 0 :
+        next.pactSlots !== c.pactSlots ? c.pactLevel : desired);
     });
     if (!ok || !outcome) {
       toast(`Sin ranuras de nivel ${desired} disponibles. No se modificó la ficha.`, 'danger');
@@ -812,6 +815,7 @@ export default function GrimorioPage() {
                         <span className="font-semibold text-text-primary text-body-md break-words">
                           {spell.name}
                         </span>
+                        {spellAccess.granted.has(spell.id) && <span className="text-label-sm text-accent-gold">Siempre preparado · Subclase</span>}
                         {spell.conc && (
                           <span className="px-xs py-0.5 rounded bg-semantic-magic text-on-semantic-magic text-label-sm font-bold">
                             C
@@ -839,10 +843,10 @@ export default function GrimorioPage() {
                           e.stopPropagation();
                           togglePrepared(spell);
                         }}
-                        disabled={Boolean(prepareBlock)}
+                        disabled={Boolean(prepareBlock) || spellAccess.granted.has(spell.id)}
                         title={prepareBlock ? spellBlockMessage(prepareBlock) : undefined}
                         aria-label={
-                          preparedIds.includes(spell.id)
+                          spellAccess.granted.has(spell.id) ? spell.name + ' siempre preparado por subclase' : preparedIds.includes(spell.id)
                             ? `Quitar ${spell.name} de preparados`
                             : `Preparar ${spell.name}`
                         }

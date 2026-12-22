@@ -3,6 +3,7 @@ import { useGame } from '../../context/GameContext';
 import { focusByClass } from '../../utils/guide';
 import Icon from '../Icon';
 import AppSelect from '../AppSelect';
+import SubclassOptions from './SubclassOptions';
 import { ATTRS, CLASSES } from '../../data/dndData';
 import { mod, signed } from '../../utils/character';
 import { levelChanges } from '../../utils/progression';
@@ -116,12 +117,8 @@ export default function LevelUpModal({ preview, onClose, onConfirm, char, form, 
             ) : <p className="mt-xs text-text-secondary">Para hacer multiclase, elige una clase nueva en la lista.</p>}
           </section>
 
-          {subclasses && <section>
-            <h3 className="mb-xs font-semibold">Subclase de {className}</h3>
-            <AppSelect ariaLabel="Elegir subclase" value={form.subclass}
-              options={[{ value: '', label: 'Elegir subclase' }, ...subclasses]}
-              onChange={subclass => setForm(f => ({ ...f, subclass }))} />
-          </section>}
+          {subclasses && <SubclassOptions name={className} value={form.subclass}
+            onChange={subclass => setForm(f => ({ ...f, subclass }))} />}
 
           {asi && <Improvement char={char} form={form} setForm={setForm} feats={feats} />}
 
@@ -129,7 +126,7 @@ export default function LevelUpModal({ preview, onClose, onConfirm, char, form, 
             <h3 className="epic-heading text-title-md text-accent-gold">
               {choice.blocked ? 'Vista previa' : 'Desbloqueas'} · {className} {classLevel}
             </h3>
-            {abilities.map(([title, desc]) => (
+            {abilities.filter(([title]) => !subclasses || title !== 'Subclase de ' + className).map(([title, desc]) => (
               <div key={title} className="promotion-row">
                 <Icon name="auto_awesome" size={18} />
                 <div><strong>{title}</strong><p>{desc}</p></div>
@@ -160,6 +157,7 @@ export default function LevelUpModal({ preview, onClose, onConfirm, char, form, 
                 <strong className="block">{form.hpMode === 'roll' ? 'Salió ' + form.rolledDie + ' · +' + gain + ' PG' : 'Usar tirada'}</strong>
               </button>
             </div>
+            {preview.scales > 0 && <p className="mt-xs text-semantic-hp">Incluye +{preview.scales} PG por Linaje Dracónido.</p>}
             {conBonus > 0 && <p className="mt-xs text-semantic-hp">Incluye +{conBonus} PG por mejorar Constitución en tus {after.level} niveles.</p>}
             <div className="mt-xs flex flex-wrap justify-between gap-x-sm text-text-secondary">
               <span>PG máximos {char.hp.max} → {after.hp.max}</span>

@@ -21,15 +21,15 @@ export function resolveConcentration(entry, id, passed) {
   };
 }
 
-export function resolveAttackRoll(naturalRoll, bonus, targetArmorClass, cover = 0) {
+export function resolveAttackRoll(naturalRoll, bonus, targetArmorClass, cover = 0, criticalMin = 20) {
   const natural = Number(naturalRoll);
   const total = natural + (Number(bonus) || 0);
   const effectiveArmorClass = (Number(targetArmorClass) || 0) + (Number(cover) || 0);
 
   return {
     total,
-    hit: natural === 20 || (natural !== 1 && total >= effectiveArmorClass),
-    critical: natural === 20,
+    hit: natural >= criticalMin || (natural !== 1 && total >= effectiveArmorClass),
+    critical: natural >= criticalMin,
   };
 }
 

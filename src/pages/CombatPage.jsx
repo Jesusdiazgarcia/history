@@ -1,4 +1,6 @@
 import PlayGuide from '../components/PlayGuide';
+import SubclassActions from '../components/sheet/SubclassActions';
+import { advanceFeatures } from '../utils/subclassActions';
 import { attackSound, hasCoinReward, playSound } from '../utils/gameSound';
 import { explainCheck } from '../utils/guide';
 import Camp from '../components/Camp';
@@ -50,6 +52,9 @@ import {
   effectiveCurrentHp,
   effectiveMaxHp,
   getAttackBonus,
+  attackCriticalMinimum,
+  initiativeProfile,
+  subclassDie,
 } from '../utils/character';
 import { decrementActorEffects } from '../utils/dmTools';
 import { createLiveTableSnapshot } from '../utils/sessionBoard';
@@ -97,6 +102,7 @@ export default function CombatPage() {
   const {
     characters,
     updateCharacter,
+    replaceCharacters,
     restParty,
     toast,
     activeCampaign,
@@ -615,6 +621,9 @@ export default function CombatPage() {
     toast('Resuelve o cancela las reacciones antes de cambiar el turno.', 'gold');
     return true;
   };
+  const initiativeAdvantage = entry => entry.initAdv ||
+    (entry.kind === 'hero' && initiativeProfile(heroById[entry.charId]).advantage);
+
   const rollInitiative = async (answers = {}, confirm, operationId) => {
     if (blockedByReaction()) return false;
     const eligible = turnOrder.filter(entry => isCombatantTurnEligible(entry) && !isOutOfTurn(entry));
@@ -624,7 +633,7 @@ export default function CombatPage() {
     }
     const supplied = entry => entry.kind === 'hero' && Number.isInteger(answers[entry.charId]?.natural) &&
       answers[entry.charId].natural >= 1 && answers[entry.charId].natural <= 20;
-    const diceSides = eligible.filter(entry => !isLairAction(entry) && !supplied(entry)).flatMap((entry) => entry.initAdv ? [20, 20] : [20]);
+    const diceSides = eligible.filter(entry => !isLairAction(entry) && !supplied(entry)).flatMap((entry) => initiativeAdvantage(entry) ? [20, 20] : [20]);
     const roll = diceSides.length ? await requestDiceRoll({ title: 'Iniciativa', dice: diceSides }) : { rolls: [] };
     if (!roll) return;
     const current = latestCombat.current;
@@ -638,7 +647,7 @@ export default function CombatPage() {
       if (isLairAction(entry)) return [entry.id,20];
       if (supplied(entry)) return [entry.id, answers[entry.charId].natural];
       const first = roll.rolls[rollIndex++];
-      const second = entry.initAdv ? roll.rolls[rollIndex++] : null;
+      const second = initiativeAdvantage(entry) ? roll.rolls[rollIndex++] : null;
       return [entry.id, second === null ? first : Math.max(first, second)];
     }));
     recordUndo('tirada de iniciativa', operationId);
@@ -649,7 +658,7 @@ export default function CombatPage() {
         if (d20 === undefined) return entry;
         if (entry.kind === 'hero') {
           const hero = heroById[entry.charId];
-          return { ...resetTurnActions(entry), init: d20 + (hero ? mod(hero.stats.des) : 0) };
+          return { ...resetTurnActions(entry), init: d20 + initiativeProfile(hero).bonus };
         }
         return { ...resetTurnActions(entry), init: entry.lair ? 20 : d20 + (Number(entry.initBonus) || 0) };
       });
@@ -694,6 +703,7 @@ export default function CombatPage() {
     recordUndo(direction > 0 ? 'cambio de turno' : 'turno anterior', operationId);
     const nextId = turnOrder[next].id;
     const turnId = crypto.randomUUID();
+    if (wrapped) tickFeatures(1);
     const endingActorId = direction > 0 ? activeEntry?.id : null;
     const expiringEffects = endingActorId
       ? (activeEntry?.effects || []).filter((effect) => effect.remainingTurns <= 1)
@@ -722,6 +732,12 @@ export default function CombatPage() {
       toast(`Terminan: ${expiringEffects.map((effect) => effect.name).join(', ')}`, 'gold');
     }
     if (timerRunning) setTurnSeconds(60);
+  };
+
+  const tickFeatures = rounds => {
+    if (characters.some(c => c.combatInspiration?.remaining || Object.keys(c.subclassEffects || {}).length)) {
+      replaceCharacters(list => list.map(c => advanceFeatures(c, rounds)));
+    }
   };
 
   const setActive = (id) => {
@@ -991,7 +1007,7 @@ export default function CombatPage() {
     return rollCombatAttack(entry.name,entry.atkName || 'Ataque',bonus,pool.formula,target,entry,legendary);
   };
 
-  const rollCombatAttack = async (attackerName, atkName, atkBonus, atkDmg, targetHero = null, source = null, legendary = false) => {
+  const rollCombatAttack = async (attackerName, atkName, atkBonus, atkDmg, targetHero = null, source = null, legendary = false, criticalMin = 20) => {
     if (targetHero) {
       if (encounter.entries.some(e=>e.charId===targetHero.id && e.pendingImpact)) {
         return toast('Resuelve el impacto anterior antes de volver a atacar a este personaje.', 'gold');
@@ -1108,7 +1124,7 @@ export default function CombatPage() {
     if (!attackRoll) return;
     const [d20] = attackRoll.rolls;
     const total = d20 + (Number(atkBonus) || 0);
-    const isCrit = d20 === 20;
+    const isCrit = d20 >= criticalMin;
     const damage = d20 === 1 ? null : damagePool(atkDmg, isCrit);
     let damageRoll = null;
     if (damage?.dice.length) {
@@ -1344,20 +1360,21 @@ export default function CombatPage() {
     const bonus =
       entry.kind === 'hero'
         ? heroById[entry.charId]
-          ? mod(heroById[entry.charId].stats.des)
+          ? initiativeProfile(heroById[entry.charId]).bonus
           : 0
         : Number(entry.initBonus) || 0;
+    const hasAdvantage = initiativeAdvantage(entry);
     const roll = await requestDiceRoll({
       title: `Iniciativa: ${nameOf(entry)}`,
-      mode: entry.initAdv ? 'adv' : 'normal',
-      dice: entry.initAdv ? [20, 20] : [20],
+      mode: hasAdvantage ? 'adv' : 'normal',
+      dice: hasAdvantage ? [20, 20] : [20],
     });
     if (!roll) return;
     recordUndo('iniciativa individual');
-    const natural = entry.initAdv ? Math.max(...roll.rolls) : roll.rolls[0];
+    const natural = hasAdvantage ? Math.max(...roll.rolls) : roll.rolls[0];
     const total = natural + bonus;
     toast(
-      `${nameOf(entry)}: d20${entry.initAdv ? ' (Ventaja)' : ''} ${natural}${signed(bonus)} = ${total}`,
+      `${nameOf(entry)}: d20${hasAdvantage ? ' (Ventaja)' : ''} ${natural}${signed(bonus)} = ${total}`,
       'gold',
     );
     setEncounter((prev) => ({
@@ -1388,7 +1405,7 @@ export default function CombatPage() {
     const current = latest?.encounter.entries.find(e=>e.id===entry.id);
     if (!current?.pendingSaves?.some(s=>s.id===check.id) ||
         !matchesConcentration(current, latest.characters.find(h=>h.id===entry.charId), check)) return;
-    const natural = mode==='dis'?Math.min(...roll.rolls):Math.max(...roll.rolls);
+    const natural = subclassDie(hero, mode==='dis'?Math.min(...roll.rolls):Math.max(...roll.rolls), 'concentration');
     const ok = natural+bonus>=check.dc;
     recordUndo('salvación de concentración');
     setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id!==entry.id?e:resolveConcentration(e,check.id,ok))}));
@@ -1445,7 +1462,7 @@ export default function CombatPage() {
         )?.id;
         if (targetEntryId) {
           const lastHit = {
-            amount: dmg,
+            amount: damageResult.damage,
             byId: attackerEntry?.id || null,
             byName: attackerEntry ? nameOf(attackerEntry) : '',
             round: encounter.round,
@@ -1457,7 +1474,9 @@ export default function CombatPage() {
             )),
           }));
         }
-        addCombatLog(`${hero.name} recibió ${dmg} de daño (${damageResult.current}/${effectiveMaxHp(hero)} PG)`);
+        if (damageResult.wardAbsorbed) addCombatLog('Protección arcana de ' + hero.name + ' absorbió ' + damageResult.wardAbsorbed);
+        if (!damageResult.damage) return;
+        addCombatLog(`${hero.name} recibió ${damageResult.damage} de daño (${damageResult.current}/${effectiveMaxHp(hero)} PG)`);
         if (damageResult.dead) {
           clearEncounterConcentration();
           toast(`${hero.name} ha muerto`, 'danger');
@@ -1465,7 +1484,7 @@ export default function CombatPage() {
           clearEncounterConcentration();
           toast(`${hero.name} perdió la concentración (0 PG)`, 'danger');
         } else if (hasConc) {
-          queueSave(actorEntry,dmg,hero.concentration || null);
+          queueSave(actorEntry,damageResult.damage,hero.concentration || null);
         }
         return;
       }
@@ -1575,6 +1594,7 @@ export default function CombatPage() {
       ]
       : [];
     if (attack && target) {
+      if (hero.subclassEffects?.vow?.enemy === target.id) hasAdvantage = true;
       if (['Cegado', 'Paralizado', 'Petrificado', 'Restringido', 'Aturdido', 'Inconsciente']
         .some((condition) => targetConditions.includes(condition))) {
         hasAdvantage = true;
@@ -1598,28 +1618,29 @@ export default function CombatPage() {
     if (!attackRoll) return;
     const [first, secondRoll] = attackRoll.rolls;
     const second = mode === 'normal' ? null : secondRoll;
-    const natural = second === null
+    const rolled = second === null
       ? first
       : mode === 'adv'
         ? Math.max(first, second)
         : Math.min(first, second);
+    const natural = subclassDie(hero, rolled, checkKind, skill?.attr);
     const targetArmorClass = attack
       ? Number(targetHero?.ac ?? target?.ac ?? 10) + (target?.shieldActive ? 5 : 0)
       : Math.max(1, Number(form.dc) || 10);
     const cover = attack ? Number(target?.cover) || 0 : 0;
     const dc = targetArmorClass + cover;
     const attackResult = attack
-      ? resolveAttackRoll(natural, bonus, targetArmorClass, cover)
+      ? resolveAttackRoll(natural, bonus, targetArmorClass, cover, attackCriticalMinimum(hero, selectedAttack))
       : null;
     const total = attackResult?.total ?? natural + bonus;
     const success = attack
       ? attackResult.hit
       : !autoFail && total >= dc;
-    const critical = attack && success && isCriticalHit(
+    const critical = attack && success && (attackResult.critical || isCriticalHit(
       natural,
       targetConditions,
       nearby,
-    );
+    ));
     let damageRoll = null;
     if (attack && success) {
       const pool = damagePool(damageFormula, critical);
@@ -3041,7 +3062,7 @@ export default function CombatPage() {
                           onClick={() => toggleInitAdv(entry.id)}
                           title="Ventaja en Iniciativa"
                           className={`px-1.5 py-0.5 rounded text-label-sm ${
-                            entry.initAdv
+                            initiativeAdvantage(entry)
                               ? 'bg-semantic-hp/20 border border-semantic-hp text-semantic-hp font-semibold'
                               : 'bg-surface-2/60 border border-outline/30 text-text-muted hover:text-text-primary'
                           }`}
@@ -3099,7 +3120,7 @@ export default function CombatPage() {
                             <button
                               key={`${atk.name}-${idx}`}
                               type="button"
-                              onClick={() => rollCombatAttack(hero.name, atk.name, getAttackBonus(hero, atk), atk.dmg)}
+                              onClick={() => rollCombatAttack(hero.name, atk.name, getAttackBonus(hero, atk), attackDamage(hero, entry, atk).formula, null, null, false, attackCriticalMinimum(hero, atk))}
                               className="px-2 py-0.5 rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                             >
                               {atk.name} ({signed(getAttackBonus(hero, atk))})
@@ -3580,6 +3601,11 @@ export default function CombatPage() {
                 </div>
               )}
 
+              {activeHero && <SubclassActions key={activeHero.id} hero={activeHero} encounter={encounter}
+                beforeApply={recordUndo}
+                applyCondition={toggleCondition}
+                applyDamage={(target, damage, id) => changeHp(target, -damage, false, false, activeEntry.id, null,
+                  { heroId: activeHero.id, operationId: id })} />}
               {selectedTargets.length > 0 && <div className="rounded-lg border border-outline/30 bg-surface-2/45 p-sm">
                 {activeHero && <label className="flex items-center gap-xs mb-sm text-label-sm text-text-secondary">
                   <input type="checkbox" checked={creditTurn === creditKey} onChange={e => setCreditTurn(e.target.checked ? creditKey : null)} />
@@ -4141,7 +4167,7 @@ export default function CombatPage() {
                   <button
                     key={m}
                     type="button"
-                    onClick={() => setExplorationMins((v) => v + m)}
+                    onClick={() => { setExplorationMins((v) => v + m); tickFeatures(m * 10); }}
                     className="py-xs rounded bg-surface-2 border-subtle text-label-sm text-accent-gold hover:border-accent-gold/50"
                   >
                     {lbl}

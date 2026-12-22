@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { COLS, ROWS, cells, measure, point, positionTokens, squareName, obstructed, inArea } from '../utils/tactics';
 import { SPELLS } from '../data/dndData';
+import { preparedIdsFor } from '../utils/subclassSpells';
 import CombatantPortrait from '../pages/combat/CombatantPortrait';
 import Icon from './Icon';
 import './TableTools.css';
@@ -46,7 +47,7 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
   const budget = e => remainingMovement(heroes[e.charId],e);
   const painting = ['wall','difficult','doors','traps','fog'].includes(tool);
   const area = tool === 'area' ? tokens.filter(t => inArea(positions.get(t.id),dest,radius,shape)) : [];
-  const prepared = heroes[actor?.charId]?.preparedSpells || [];
+  const prepared = preparedIdsFor(heroes[actor?.charId]);
   const ranges = SPELLS.filter(spell=>prepared.includes(spell.id)).map(spell=>({
     name:spell.name, reach:spell.range==='Toque' ? 1.5 : Number.parseFloat(spell.range),
   })).filter(spell=>spell.reach>0);

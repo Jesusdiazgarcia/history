@@ -1,5 +1,5 @@
-import { characterPactSlots, characterSpellSlots, mod, profBonus } from './character';
-import { LINEAGES } from '../data/dndData';
+import { characterPactSlots, characterSpellSlots, mod, profBonus, parseClassLevels } from './character';
+import { CLASSES, LINEAGES } from '../data/dndData';
 import { portraitClass } from './gameArt';
 
 export function levelHitPoints(char, dieResult, featId) {
@@ -21,8 +21,34 @@ export function advancementLine(line, original) {
   }).join('/');
 }
 
+const names = CLASSES.map(cls => cls.name);
+export function classInfo(char) {
+  let line = advancementLine(char.classLine || char.shortClass);
+  const level = Number(char.level);
+  // Una ficha importada puede indicar la clase sin repetir el nivel.
+  if (line && !line.includes('/') && !/\d+\s*$/.test(line)) line = advancementLine(line.trim() + ' ' + level);
+  const classes = parseClassLevels(line, names);
+  const valid = classes.length === line.split('/').length &&
+    new Set(classes.map(c => c.name)).size === classes.length &&
+    classes.every(c => c.level > 0) && classes.reduce((sum, c) => sum + c.level, 0) === level;
+  return { line, classes, valid };
+}
+
+export function draconicHp(name, subclass, level) {
+  return name === 'Hechicero' && subclass === 'Linaje Dracónido' && level >= 3 ? level : 0;
+}
+
 export function levelChanges(before, after, attributes) {
   const changes = [];
+  if (before.ac != null && before.ac !== after.ac) {
+    changes.push(['shield', 'Clase de armadura', before.ac + ' → ' + after.ac]);
+  }
+  for (const resource of after.resources || []) {
+    const previous = before.resources?.find(r => r.name === resource.name);
+    if (previous && previous.max !== resource.max) {
+      changes.push(['auto_awesome', resource.name, 'Máximo ' + previous.max + ' → ' + resource.max]);
+    }
+  }
   const bonus = profBonus(after.level);
   if (bonus > profBonus(before.level)) {
     changes.push(['school', 'Competencia +' + bonus, 'Mejoran las tiradas en las que aplicas tu competencia.']);

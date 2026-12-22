@@ -4,6 +4,9 @@ import { useReturn } from '../utils/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import Icon from '../components/Icon';
 import AppSelect from '../components/AppSelect';
+import SubclassOptions from '../components/sheet/SubclassOptions';
+import { draconicHp } from '../utils/progression';
+import { classAdvances } from '../data/classAdvances';
 import ConfirmDialog from '../components/ConfirmDialog';
 import ArmorShield from '../components/ArmorShield';
 import BeginnerTip from '../components/BeginnerTip';
@@ -29,6 +32,7 @@ import {
   signed,
   xpForLevel,
   buildClassSlots,
+  computeArmorAc,
   isThirdCasterSubclass,
 } from '../utils/character';
 import { readImageFile } from '../utils/imageFile';
@@ -322,8 +326,14 @@ function Forge({ draftKey, onReset }) {
 
   const conMod = mod(totals.con);
   const hpInitial = cls.hpBase + conMod + ((lineage.hpPerLevel || 0) * level);
-  const hpMax = hpInitial + (level - 1) * (Math.floor(cls.die / 2) + 1 + conMod);
-  const finalAc = cls.ac + (cls.shield ? 2 : 0);
+  const selectedSubclass = level >= 3 && SUBCLASSES[cls.name]?.includes(subclass) ? subclass : '';
+  const subText = selectedSubclass ? ` (${selectedSubclass})` : '';
+  const classLine = `${lineage.name} · ${cls.name}${subText} ${level}`;
+  const scales = draconicHp(cls.name, selectedSubclass, level);
+  const hpMax = hpInitial + (level - 1) * (Math.floor(cls.die / 2) + 1 + conMod) + scales;
+  const finalAc = scales || selectedSubclass === 'Colegio de la Danza'
+    ? computeArmorAc({ classLine, stats: totals }) : cls.ac + (cls.shield ? 2 : 0);
+  const startingFeatures = classAdvances(cls.name, 1).map(([title]) => title).join(', ');
 
   const stepAttr = (key, delta) => {
     const next = bases[key] + delta;
@@ -343,12 +353,13 @@ function Forge({ draftKey, onReset }) {
       background,
       originSelection,
       cls,
+      subclass,
       level,
       pickedSkills,
       remaining,
       skillLimit,
     }),
-    [name, background, originSelection, cls, level, pickedSkills, remaining, skillLimit],
+    [name, background, originSelection, cls, subclass, level, pickedSkills, remaining, skillLimit],
   );
 
   const toggleSkill = (key) => {
@@ -366,9 +377,9 @@ function Forge({ draftKey, onReset }) {
   const chooseClass = (nextCls) => {
     const limit = nextCls.skillCount || 2;
     setCls(nextCls);
-    setSubclass('');
+    if (nextCls.name !== cls.name) setSubclass('');
     setPickedSkills((prev) => {
-      const retained = prev.filter((key) => nextCls.skills.includes(key)).slice(0, limit);
+      const retained = [...new Set(prev)].filter((key) => nextCls.skills.includes(key)).slice(0, limit);
       const suggested = nextCls.skills.filter((key) => !retained.includes(key));
       return [...retained, ...suggested.slice(0, limit - retained.length)];
     });
@@ -386,22 +397,30 @@ function Forge({ draftKey, onReset }) {
   };
 
   const go = (target) => {
-    if (target >= 4 && pickedSkills.length !== skillLimit) {
-      toast(`Elige ${skillLimit} habilidades de clase antes de continuar`, 'danger');
+    if (target >= 4 && level >= 3 && SUBCLASSES[cls.name] && !selectedSubclass) {
+      setStep(3);
+      toast('Elige una subclase de ' + cls.name + ' para continuar.', 'danger');
+      requestAnimationFrame(() => {
+        const options = document.querySelector('[data-subclass]');
+        options?.scrollIntoView({ block: 'center' });
+        options?.querySelector('input')?.focus({ preventScroll: true });
+      });
+      return;
+    }
+    const classIssue = builderAudit.issues.find(item => item.step === 3);
+    if (target >= 4 && classIssue) {
+      setStep(3);
+      toast(classIssue.text, 'danger');
       return;
     }
     setStep(target);
   };
 
   const finalize = () => {
-    if (pickedSkills.length !== skillLimit) {
-      toast(`Elige ${skillLimit} habilidades de clase antes de crear la hoja`, 'danger');
-      setStep(3);
-      return;
-    }
-    if (remaining < 0 || level < 1 || level > 20 || !Number.isInteger(level)) {
-      toast('Revisa el nivel y el presupuesto de atributos.', 'danger');
-      setStep(4);
+    if (!builderAudit.canSave) {
+      const issue = builderAudit.issues[0];
+      toast(issue.text, 'danger');
+      setStep(issue.step);
       return;
     }
     const id = uuidv4();
@@ -413,20 +432,17 @@ function Forge({ draftKey, onReset }) {
       skills[k] = Math.max(1, skills[k] || 0);
     });
 
-    const selectedSubclass = level >= 3
-      ? subclass || SUBCLASSES[cls.name]?.[0] || ''
-      : '';
     const { slots, pactSlots, pactLevel } = buildSlots(cls, level, selectedSubclass);
 
     const equipment = (EQUIPMENT[cls.name] || EQUIPMENT.default).filter((e) => e.weight > 0);
 
-    const subText = selectedSubclass ? ` (${selectedSubclass})` : '';
     const saved = addCharacter({
       id,
       name: name.trim() || 'Nuevo Héroe',
       race: lineage.name,
       background: background.name,
-      classLine: `${lineage.name} · ${cls.name}${subText} ${level}`,
+      classLine,
+      levelHistory: selectedSubclass ? [cls.name + ' ' + level + ' · ' + selectedSubclass] : [],
       shortClass: `${lineage.name} · ${cls.name} ${level}`,
       level,
       portrait,
@@ -454,7 +470,7 @@ function Forge({ draftKey, onReset }) {
       inventory: equipment.map((e) => ({ name: e.name, weight: e.weight })),
       traits: [
         { name: `Rasgos de ${lineage.name}`, desc: lineage.traits },
-        { name: cls.features, desc: cls.desc },
+        { name: 'Rasgos iniciales de ' + cls.name, desc: startingFeatures || cls.desc },
       ],
       notes: '',
     });
@@ -712,15 +728,6 @@ function Forge({ draftKey, onReset }) {
                         className="w-28"
                         options={Array.from({ length: 20 }, (_, i) => ({ value: String(i + 1), label: `Nivel ${i + 1}` }))}
                       />
-                      {level >= 3 && SUBCLASSES[cls.name] && (
-                        <AppSelect
-                          ariaLabel="Subclase"
-                          value={subclass || SUBCLASSES[cls.name][0]}
-                          onChange={setSubclass}
-                          className="min-w-[11rem]"
-                          options={SUBCLASSES[cls.name]}
-                        />
-                      )}
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
@@ -756,6 +763,9 @@ function Forge({ draftKey, onReset }) {
                 </section>
 
                 <section className="bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
+                  {level >= 3 && SUBCLASSES[cls.name]
+                    ? <SubclassOptions name={cls.name} value={selectedSubclass} onChange={setSubclass} />
+                    : <p className="text-body-sm text-text-secondary">Elegirás tu subclase al alcanzar el nivel 3 de {cls.name}.</p>}
                   <div className="flex items-center justify-between gap-sm flex-wrap">
                     <h2 className="epic-heading text-headline-lg text-accent-gold">
                       Habilidades de {cls.name}
@@ -1020,7 +1030,7 @@ function Forge({ draftKey, onReset }) {
                   className="w-full bg-surface-2 border-subtle rounded px-sm py-xs epic-heading text-title-md text-text-primary focus:border-accent-gold focus:outline-none"
                 />
                 <p className="text-body-sm text-text-secondary mt-xs truncate">
-                  {cls.name} · Nivel {level}
+                  {cls.name}{subText} · Nivel {level}
                 </p>
                 <label className="mt-xs inline-flex items-center gap-xs text-label-sm text-accent-gold cursor-pointer hover:underline">
                   <Icon name="photo_camera" size={14} />
@@ -1151,7 +1161,7 @@ function Forge({ draftKey, onReset }) {
               <span className="epic-heading text-label-sm text-accent-gold block mb-xs">
                 Rasgos de Clase
               </span>
-              <p className="text-text-secondary">{cls.features} · {cls.desc}</p>
+              <p className="text-text-secondary">{startingFeatures || cls.desc}{subText}</p>
             </div>
 
             {(builderAudit.issues.length > 0 || builderAudit.warnings.length > 0) && (
@@ -1221,7 +1231,8 @@ function Forge({ draftKey, onReset }) {
         ) : (
           <button
             onClick={finalize}
-            className="flex-1 py-sm rounded bg-semantic-hp text-on-semantic-hp font-semibold text-label-lg"
+            disabled={!builderAudit.canSave}
+            className="flex-1 py-sm rounded bg-semantic-hp text-on-semantic-hp font-semibold text-label-lg disabled:opacity-45"
           >
             Entrar en Combate
           </button>

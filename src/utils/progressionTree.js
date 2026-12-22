@@ -1,7 +1,6 @@
-import { CLASSES } from '../data/dndData';
 import { classAdvances } from '../data/classAdvances';
-import { asiLevelsForClass, MAX_LEVEL, parseClassLevels } from './character';
-import { advancementLine } from './progression';
+import { asiLevelsForClass, MAX_LEVEL } from './character';
+import { classInfo } from './progression';
 import { portraitClass } from './gameArt';
 
 const ASI_PATTERN = /mejora de caracter|dote/i;
@@ -30,7 +29,9 @@ function benefitsForLevel(name, level, subclass, classLevel, priorClasses = []) 
       level,
       title,
       desc,
+      // El nivel desbloquea la elección. Una ficha antigua puede tenerla aún pendiente.
       unlocked: level <= classLevel,
+      pending: level <= classLevel && title === 'Subclase de ' + name && !subclass,
       isAsi: ASI_PATTERN.test(title),
       classLevel,
       className: name,
@@ -38,8 +39,7 @@ function benefitsForLevel(name, level, subclass, classLevel, priorClasses = []) 
 }
 
 export function buildProgressionTree(hero) {
-  const classNames = CLASSES.map((definition) => definition.name);
-  const parsed = parseClassLevels(advancementLine(hero?.classLine, ''), classNames);
+  const { classes: parsed } = classInfo(hero || {});
   const fallbackName = portraitClass(hero);
   const classes = parsed.length
     ? parsed
@@ -62,6 +62,7 @@ export function buildProgressionTree(hero) {
       level,
       nodes,
       unlockedCount: nodes.filter((node) => node.unlocked).length,
+      pendingCount: nodes.filter(node => node.pending).length,
     };
   });
 
@@ -87,6 +88,7 @@ export function buildProgressionTree(hero) {
     branches,
     traits: traitNodes,
     unlocked,
+    pendingCount: allNodes.filter(node => node.pending).length,
     total: allNodes.length + traitNodes.length,
     next,
   };

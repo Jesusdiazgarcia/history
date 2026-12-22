@@ -1,11 +1,13 @@
 import { adjustedDamage } from './monsterRules';
+import { afterSpellCast, preparedIdsFor } from './subclassSpells';
+import { inspirationPool, spendResource } from './classResources';
 import { teamStep, undoTeam } from './cooperativeActions';
 import { closeAttack } from './tactics';
 import { isEncounterEnemy } from './combatNavigation';
-import { characterPactSlots, characterSpellSlots, effectiveRollMode, getAttackBonus, mod, saveTotal, skillTotal, diceSidesForFormula, parseAndRollFormula } from './character';
+import { characterPactSlots, characterSpellSlots, effectiveRollMode, getAttackBonus, initiativeProfile, attackCriticalMinimum, saveTotal, skillTotal, diceSidesForFormula, parseAndRollFormula } from './character';
 import { resolveAttackRoll, isCriticalHit } from './combatRules';
 import { SKILLS } from '../data/skills';
-import { spellStats, armorRuleEffects } from './character';
+import { spellStats, armorRuleEffects, subclassDie } from './character';
 import { attackDamage, canAct, remainingMovement, spellSave } from './turnOptions';
 
 export const modes = { manual: 'Manual', assisted: 'Asistida', auto: 'Automática' };
@@ -108,7 +110,10 @@ export function checkInfo(req, hero) {
   const roll = effectiveRollMode(hero, req.kind === 'skill' ? 'ability' : 'save', advantage ? 'adv' : 'normal',
     req.kind === 'skill' ? skill?.attr : attr, req.kind === 'skill' ? skill?.key : null);
   switch (req.kind) {
-    case 'initiative': return { bonus: mod(hero.stats.des), mode: req.advantage?.includes(hero.id) ? 'adv' : 'normal' };
+    case 'initiative': {
+      const { bonus, advantage } = initiativeProfile(hero);
+      return { bonus, mode: advantage || req.advantage?.includes(hero.id) ? 'adv' : 'normal' };
+    }
     case 'death': return { bonus: 0, mode: 'normal' };
     case 'skill': return { ...roll, bonus: skillTotal(hero, skill) };
     case 'custom': return { bonus: Number(req.bonus) || 0, mode: 'normal' };
@@ -121,7 +126,10 @@ export async function rollCheck(req, hero, roll) {
   const sides = req.kind === 'custom' ? req.sides : 20;
   const result = await roll({ title: hero.name + ' · ' + req.label, mode, dice: mode === 'normal' ? [sides] : [sides, sides] });
   if (!result) return null;
-  const natural = mode === 'dis' ? Math.min(...result.rolls) : Math.max(...result.rolls);
+  const rolled = mode === 'dis' ? Math.min(...result.rolls) : Math.max(...result.rolls);
+  const natural = req.kind === 'skill'
+    ? subclassDie(hero, rolled, 'ability', SKILLS.find(s => s.key === req.skill)?.attr)
+    : subclassDie(hero, rolled, req.kind);
   return { natural, total: natural + bonus, autoFail: Boolean(autoFail) };
 }
 
@@ -169,7 +177,8 @@ export function combatSpellLevel(hero, spell) {
 
 export function turnSpells(hero,entry,spells) {
   if (!canAct(hero,entry) || armorRuleEffects(hero).nonProficient) return [];
-  return spells.filter(sp => hero.preparedSpells?.includes(sp.id) &&
+  const prepared = preparedIdsFor(hero);
+  return spells.filter(sp => prepared.includes(sp.id) &&
     !entry[actionField(/reacci|reaction/i.test(sp.time) ? 'reaction' : 'spell',sp)] && spellCost(hero,sp));
 }
 
@@ -209,8 +218,8 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
     const attack = hero.attacks?.[p.index];
     if (!attack || attack.name !== p.name || !target || !isEncounterEnemy(target) || target.hp <= 0 ||
       !Number.isInteger(p.natural) || p.natural < 1 || p.natural > 20) return { error: 'Revisa el ataque y su objetivo' };
-    const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, target.cover);
-    const critical = isCriticalHit(p.natural, target.conditions || [], closeAttack(actor,target,target.distance === near));
+    const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, target.cover, attackCriticalMinimum(hero, attack));
+    const critical = hit.critical || isCriticalHit(p.natural, target.conditions || [], closeAttack(actor,target,target.distance === near));
     const pool = attackDamage(hero,actor,attack,p.target?.sneak === true);
     if (p.target?.sneak && !pool.sneak) return {error:'Furtivo no disponible'};
     const sides = diceSidesForFormula(pool.formula, critical);
@@ -222,7 +231,7 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
       needsDamage: !damage || damage.total > 9999, manual: hit.hit && (pool.sneak || !damage || damage.total > 9999) };
   }
   if (p.kind === 'spell' || (p.kind === 'reaction' && p.spell)) {
-    if (!spell || armorRuleEffects(hero).nonProficient || !hero.preparedSpells?.includes(spell.id) || /reacci|reaction/i.test(spell.time) !== reaction)
+    if (!spell || armorRuleEffects(hero).nonProficient || !preparedIdsFor(hero).includes(spell.id) || /reacci|reaction/i.test(spell.time) !== reaction)
       return { error: 'Conjuro o espacio no disponible' };
     const trigger = reaction && session.requests[p.request].trigger;
     if (trigger && (trigger!=='hit' || spell.id!==8)) return {error:'Este conjuro no responde a ese evento'};
@@ -249,7 +258,7 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
     return { ...result, item, label: labels[p.kind] + ' · ' + item.name, manual: p.kind === 'item' };
   }
   if (p.kind === 'inspire') {
-    const resource = hero.resources?.find(r => /inspiraci/i.test(r.name) && r.current > 0);
+    const resource = inspirationPool(hero);
     if (!resource || ally.combatInspiration) return { error: 'Inspiración no disponible' };
     return { ...result, resource };
   }
@@ -262,6 +271,7 @@ export function spend(hero, p, result) {
     return { ...hero, inventory: hero.inventory.flatMap((item, i) => i !== p.index ? [item] :
       item.quantity > 1 ? [{ ...item, quantity: item.quantity - 1 }] : []) };
   }
+  if (result.resource?.owner === 'Bardo') return spendResource(hero, result.resource.name, 1) ?? hero;
   if (result.resource) return { ...hero, resources: hero.resources.map(r => r.name === result.resource.name ? { ...r, current: Math.max(0, r.current - 1) } : r) };
   if (!result.spell) return hero;
   const { conc, name } = result.spell;
@@ -284,5 +294,5 @@ export function spend(hero, p, result) {
       next.pactSlots = slots;
     } else next.slots = { ...ordinary, [level]: slots };
   }
-  return next;
+  return afterSpellCast(next, result.spell, level);
 }

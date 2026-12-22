@@ -1,4 +1,6 @@
 import {
+  initiativeProfile,
+  specializationLevel,
   armorRuleEffects,
   computeArmorAc,
   effectiveMaxHp,
@@ -81,6 +83,10 @@ export function buildCharacterStatBreakdown(char) {
         acParts.push(`DES ${signed(bestArmor.dexPart)}${Number.isFinite(bestArmor.dexCap) ? ` (máx. +${bestArmor.dexCap})` : ''}`);
       }
       if (bestArmor.magic > 0) acParts.push(`bono mágico +${bestArmor.magic}`);
+    } else if ((specializationLevel(char, 'Hechicero', 'Linaje Dracónido') ||
+        (!shieldEntry && specializationLevel(char, 'Bardo', 'Colegio de la Danza'))) &&
+        computedAc === 10 + desMod + mod(stats.car) + (shieldEntry?.bonus || 0)) {
+      acParts.push('Defensa de subclase sin armadura · base 10', 'DES ' + signed(desMod), 'CAR ' + signed(mod(stats.car)));
     } else if (isBarbarian) {
       acParts.push('Defensa sin armadura (Bárbaro): base 10', `DES ${signed(desMod)}`, `CON ${signed(conMod)}`);
     } else if (isMonk && !shieldEntry) {
@@ -119,6 +125,10 @@ export function buildCharacterStatBreakdown(char) {
 
   // Iniciativa
   const initiativeParts = [`Modificador de DES (${stats.des ?? 10}): ${signed(desMod)}`];
+  const initiative = initiativeProfile(char);
+  if (char.initBonus) initiativeParts.push('Otros bonos ' + signed(char.initBonus));
+  if (initiative.wisdom) initiativeParts.push('Acechador de las Sombras ' + signed(initiative.wisdom));
+  if (initiative.advantage) initiativeParts.push('Ventaja por subclase');
 
   // Salvaciones
   const saves = ATTRS.map((attr) => {
@@ -148,6 +158,7 @@ export function buildCharacterStatBreakdown(char) {
     const mult = Number(char.skills?.[skill.key]) || 0;
     const profPart = mult * prof;
     const total = skillTotal(char, skill);
+    const extra = total - baseMod - profPart;
     const rollInfo = effectiveRollMode(char, 'ability', 'normal', skill.attr, skill.key);
     const profLabel = mult >= 2 ? 'Pericia ×2' : mult === 1 ? 'Competente' : mult > 0 ? `×${mult}` : '';
     return {
@@ -160,16 +171,16 @@ export function buildCharacterStatBreakdown(char) {
       total,
       passive: 10 + total,
       mode: rollInfo.mode,
-      formula: profLabel
-        ? `${attrMeta?.label || skill.attr.toUpperCase()} ${signed(baseMod)} + ${profLabel} (${signed(profPart)}) = ${signed(total)}`
-        : `${attrMeta?.label || skill.attr.toUpperCase()} ${signed(baseMod)} = ${signed(total)}`,
+      formula: [`${attrMeta?.label || skill.attr.toUpperCase()} ${signed(baseMod)}`,
+        profLabel && `${profLabel} (${signed(profPart)})`, extra && `Errante feérico (${signed(extra)})`]
+        .filter(Boolean).join(' + ') + ' = ' + signed(total),
     };
   });
 
   return {
     ac: { total: Number.isFinite(storedAc) ? storedAc : computedAc ?? 10, computed: computedAc, isManual: acIsManual, parts: acParts, notes: acNotes },
     hp: { total: maxHp, base: baseMaxHp, temp: tempHp, exhaustion, parts: hpParts },
-    initiative: { total: desMod, parts: initiativeParts },
+    initiative: { total: initiative.bonus, parts: initiativeParts },
     proficiency: { total: prof, level, isMulticlass: classParts.length > 1, parts: profParts },
     saves,
     skills,

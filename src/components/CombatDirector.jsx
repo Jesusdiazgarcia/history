@@ -5,7 +5,7 @@ import { canCommitOperation, completeOperation, reserveOperation } from '../util
 import { areSyncValuesEqual } from '../utils/syncStatus';
 import { useGame } from '../context/GameContext';
 import { ATTRS, SKILLS, SPELLS } from '../data/dndData';
-import { resolveDeathSave } from '../utils/character';
+import { resolveDeathSave, bardInspirationDie, parseClassLevels } from '../utils/character';
 import { appendDeed } from '../utils/deeds';
 import { advanceTeam, normalizeCooperativeActions, reviewTeam, teamProblem, disconnectGrace, missingParticipant } from '../utils/cooperativeActions';
 import { modeWarning, proposalCosts } from '../utils/combatGuidance';
@@ -197,7 +197,7 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       if (result.gold) updateCharacter(ally.id, h => ({ ...h, coins: { ...h.coins, po: Number(h.coins?.po || 0) + result.gold } }));
       else if (p.kind === 'trade') updateCharacter(ally.id, h => ({ ...h, inventory: [...(h.inventory || []), { ...result.item, quantity: 1 }] }));
       if (p.kind === 'inspire') updateCharacter(ally.id, h => ({ ...h, combatInspiration: {
-        name, die: hero.level >= 15 ? 12 : hero.level >= 10 ? 10 : hero.level >= 5 ? 8 : 6,
+        name, die: bardInspirationDie(parseClassLevels(hero.classLine, ['Bardo', 'Barda'])[0]?.level ?? hero.level), remaining: 600,
       } }));
       if (['help','trade','inspire'].includes(p.kind)) text += ' → ' + ally.name;
       if (p.note) text += ' · ' + p.note;

@@ -2,10 +2,11 @@ import { ATTRS, CLASSES, FEATS, SUBCLASSES } from '../data/dndData';
 import { classAdvances } from '../data/classAdvances';
 import {
   asiLevelsForClass, characterPactSlots, characterSpellSlots, classSpellSlots,
-  effectiveMaxHp, getCharExp, hitDiceSpentByType, incrementClassLevel,
+  computeArmorAc, effectiveMaxHp, getCharExp, hitDiceSpentByType, incrementClassLevel,
   isThirdCasterSubclass, mergeSlotUsage, mod, parseClassLevels, setClassSubclass,
 } from './character';
-import { advancementLine, levelHitPoints } from './progression';
+import { advancementLine, classInfo, draconicHp, levelHitPoints } from './progression';
+import { scaleResources } from './classResources';
 import { rewardProgress } from './encounterRewards';
 
 const names = CLASSES.map(cls => cls.name);
@@ -26,16 +27,50 @@ function requirement(name, stats) {
   };
 }
 
-function classInfo(char) {
-  let line = advancementLine(char.classLine || char.shortClass);
-  const level = Number(char.level);
-  // Una ficha importada puede indicar la clase sin repetir el nivel.
-  if (line && !line.includes('/') && !/\d+\s*$/.test(line)) line = advancementLine(line.trim() + ' ' + level);
-  const classes = parseClassLevels(line, names);
-  const valid = classes.length === line.split('/').length &&
-    new Set(classes.map(c => c.name)).size === classes.length &&
-    classes.every(c => c.level > 0) && classes.reduce((sum, c) => sum + c.level, 0) === level;
-  return { line, classes, valid };
+function subclassAc(before, after, owner) {
+  const previous = computeArmorAc(before);
+  // Respeta una CA personalizada o el equipo de una multiclase.
+  const automatic = previous ?? 10 + mod(before.stats.des);
+  const initial = CLASSES.find(c => c.name === owner).ac;
+  const fromBuilder = before.ac === initial && !previous && !before.classLine?.includes('/');
+  return before.ac === automatic || fromBuilder ? computeArmorAc(after) ?? before.ac : before.ac;
+}
+
+// La Forja antigua preseleccionaba la primera opción sin dejar constancia.
+export function subclassChoices(char) {
+  const { classes, valid } = classInfo(char);
+  if (!valid) return [];
+  return classes.filter(({ name, level, subclass }) => {
+    if (level < 3 || !SUBCLASSES[name]?.length) return false;
+    if (!subclass) return true;
+    return level === 3 && subclass === SUBCLASSES[name][0] &&
+      !char.levelHistory?.some(entry => String(entry).includes(name + ' 3 · ' + subclass));
+  });
+}
+
+export function chooseSubclass(char, name, subclass, applyMissingBonus = false) {
+  const pending = subclassChoices(char).find(c => c.name === name);
+  if (!pending || !SUBCLASSES[name].includes(subclass)) return char;
+  const { line } = classInfo(char);
+  const updated = setClassSubclass(line, name, subclass);
+  const classLine = advancementLine(updated, char.classLine || char.shortClass);
+  const next = {
+    ...char, classLine,
+    levelHistory: [...(char.levelHistory || []), name + ' ' + pending.level + ' · ' + subclass],
+  };
+  if (isThirdCasterSubclass(name, subclass)) {
+    const { slots } = classSpellSlots(parseClassLevels(updated, names), CLASSES);
+    next.slots = mergeSlotUsage(slots, characterSpellSlots(char));
+    if (!['car', 'sab', 'int'].includes(char.casting)) next.casting = 'int';
+  }
+  const extra = draconicHp(name, subclass, pending.level);
+  if (extra && (!pending.subclass || applyMissingBonus)) {
+    next.hp = { ...char.hp, max: char.hp.max + extra };
+    next.hp.current = Math.min(effectiveMaxHp(next), char.hp.current + extra);
+    next.ac = subclassAc(char, next, name);
+  }
+  if (subclass === 'Colegio de la Danza') next.ac = subclassAc(char, next, name);
+  return next;
 }
 
 export function levelChoices(char, { classes, valid } = classInfo(char)) {
@@ -110,7 +145,8 @@ export function previewLevel(char, form, milestones = false) {
     return { error: 'Repite la tirada de puntos de golpe con el dado de tu clase.' };
   }
   const conBonus = (mod(stats.con) - mod(char.stats.con)) * target;
-  const gainFor = result => levelHitPoints(char, result, feat?.id) + conBonus;
+  const scales = draconicHp(name, subclass || existing, classLevel) - draconicHp(name, existing, level);
+  const gainFor = result => levelHitPoints(char, result, feat?.id) + conBonus + scales;
   const fixedGain = gainFor(die / 2 + 1);
   const gain = rolled ? gainFor(form.rolledDie) : fixedGain;
   const hp = { ...char.hp, max: char.hp.max + gain };
@@ -153,8 +189,11 @@ export function previewLevel(char, form, milestones = false) {
     ...(milestones ? { milestones: char.milestones - 1 } : {}),
     levelHistory: [...(char.levelHistory || []), history],
   };
+  if (char.resources?.length) after.resources = scaleResources(after, updated);
+  const defensive = updated.find(c => c.subclass === 'Colegio de la Danza' || c.subclass === 'Linaje Dracónido');
+  if (defensive) after.ac = subclassAc(char, after, defensive.name);
   return {
-    choices, choice, asi, feats, subclasses, conBonus, fixedGain, gain, error,
+    choices, choice, asi, feats, subclasses, conBonus, fixedGain, gain, error, scales,
     promotion: { before: char, className: name, classLevel, die, subclass, abilities },
     after, next: error ? null : after,
   };

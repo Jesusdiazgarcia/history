@@ -4,7 +4,7 @@ import { CardArt, LifeFill } from './GameArt';
 import { announceCritical } from '../utils/gameArt';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
-import { damagePool, effectiveCurrentHp, effectiveMaxHp, effectiveRollMode, spellStats, getAttackBonus, hpBarClass, hpPct, signed } from '../utils/character';
+import { attackCriticalMinimum, damagePool, effectiveCurrentHp, effectiveMaxHp, effectiveRollMode, spellStats, getAttackBonus, hpBarClass, hpPct, signed } from '../utils/character';
 import { answer, labels, propose, rollCheck, turnId, actionField, reactionOpen, isReaction } from '../utils/combatSession';
 import Icon from './Icon';
 import AppSelect from './AppSelect';
@@ -199,7 +199,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
           { id: target.id, sneak: !!extra.sneak, ...(step?.advantage ? { assist: step.advantage } : {}) } : target.id;
       }
       if (kind === 'attack') {
-        const { mode, cannotAct } = effectiveRollMode(hero, 'attack', step?.advantage ? 'adv' : 'normal');
+        const { mode, cannotAct } = effectiveRollMode(hero, 'attack', step?.advantage || hero.subclassEffects?.vow?.enemy === target.id ? 'adv' : 'normal');
         if (cannotAct) return toast('Tu personaje no puede atacar.', 'danger');
         // La crónica compartida anuncia el crítico al aprobarlo el DM.
         const roll = await requestDiceRoll({
@@ -209,7 +209,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
         });
         if (!roll) return;
         p.natural = mode === 'dis' ? Math.min(...roll.rolls) : Math.max(...roll.rolls);
-        const pool = p.natural === 1 ? null : damagePool(extra.formula, p.natural === 20);
+        const pool = p.natural === 1 ? null : damagePool(extra.formula, p.natural >= attackCriticalMinimum(hero, selected));
         setSneak(false);
         p.rolls = [];
         if (pool?.dice.length && pool.dice.length <= 30) {

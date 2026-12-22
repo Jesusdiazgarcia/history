@@ -1,4 +1,5 @@
 import { SKILLS } from '../data/skills.js';
+import { SUBCLASSES } from '../data/dndData';
 
 const SKILL_LABELS = new Map(SKILLS.map((skill) => [skill.key, skill.name]));
 const formatSkillName = (key) => SKILL_LABELS.get(key) || key;
@@ -43,6 +44,7 @@ export function auditBuilderState({
   background,
   originSelection,
   cls,
+  subclass,
   level = 1,
   pickedSkills = [],
   remaining = 0,
@@ -75,6 +77,21 @@ export function auditBuilderState({
       step: 3,
       text: 'El nivel inicial debe ser un número entero entre 1 y 20.',
       fix: 'Ajusta el nivel inicial en el paso 3 (Clase).',
+    });
+  }
+  if (level >= 3 && SUBCLASSES[cls?.name] && !SUBCLASSES[cls.name].includes(subclass)) {
+    issues.push({
+      step: 3,
+      text: 'Falta elegir la subclase de ' + cls.name + '.',
+      fix: 'Elige una especialización en el paso 3 (Clase).',
+    });
+  }
+  if (new Set(pickedSkills).size !== pickedSkills.length ||
+      (cls?.skills && pickedSkills.some(key => !cls.skills.includes(key)))) {
+    issues.push({
+      step: 3,
+      text: 'Hay habilidades repetidas o de otra clase en el borrador.',
+      fix: 'Vuelve a seleccionar tu clase y revisa las habilidades del paso 3.',
     });
   }
   if (pickedSkills.length !== skillLimit) {

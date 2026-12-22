@@ -14,10 +14,10 @@ function NodeButton({ node, selected, onSelect, isTrait }) {
       } ${selected ? 'progression-node--selected' : ''}`}
     >
       <span className="progression-node__level">
-        {isTrait ? 'Rasgo' : `Nv. ${node.level}`}
+        {node.pending ? 'Pendiente' : isTrait ? 'Rasgo' : `Nv. ${node.level}`}
       </span>
       <span className="progression-node__title">{node.title}</span>
-      <Icon name={node.unlocked ? 'check_circle' : 'lock'} size={14} />
+      <Icon name={node.pending ? 'help' : node.unlocked ? 'check_circle' : 'lock'} size={14} />
     </button>
   );
 }
@@ -39,7 +39,7 @@ export default function ProgressionTree({ hero }) {
           <span className="epic-heading text-title-md text-accent-gold">Árbol de habilidades</span>
         </span>
         <span className="text-label-sm text-text-secondary tabular-data">
-          {tree.unlocked}/{tree.total}
+          {tree.unlocked - tree.pendingCount}/{tree.total}
         </span>
       </summary>
 
@@ -75,7 +75,7 @@ export default function ProgressionTree({ hero }) {
               <p className="text-label-sm text-accent-gold">
                 {selected.level ? `${selected.className} · Nivel ${selected.level}` : selected.className}
                 {' · '}
-                {selected.unlocked ? 'Desbloqueado' : 'Bloqueado'}
+                {selected.pending ? 'Elección pendiente' : selected.unlocked ? 'Desbloqueado' : 'Bloqueado'}
               </p>
               <h3 className="text-body-md font-semibold text-text-primary">{selected.title}</h3>
             </div>
@@ -89,6 +89,14 @@ export default function ProgressionTree({ hero }) {
             </button>
           </div>
           <p className="mt-xs text-body-sm text-text-secondary">{selected.desc}</p>
+          {selected.pending && <button type="button" className="min-h-11 text-accent-gold underline"
+            onClick={() => {
+              const panel = document.getElementById('subclase-' + selected.className);
+              if (!panel) return;
+              panel.open = true;
+              panel.scrollIntoView({ block: 'start' });
+              panel.querySelector('input')?.focus({ preventScroll: true });
+            }}>Elegir subclase</button>}
         </aside>
       )}
 
@@ -115,7 +123,8 @@ export default function ProgressionTree({ hero }) {
             {branch.name}
             {branch.subclass ? ` · ${branch.subclass}` : ''}
             <span className="text-label-sm font-normal text-text-muted">
-              {' '}· Nv. {branch.level} · {branch.unlockedCount} desbloqueados
+              {' '}· Nv. {branch.level} · {branch.unlockedCount - branch.pendingCount} desbloqueados
+              {branch.pendingCount > 0 && ' · Elige la subclase al inicio de la ficha'}
             </span>
           </h3>
           <div className="progression-tree__nodes">

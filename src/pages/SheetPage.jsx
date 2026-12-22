@@ -17,6 +17,10 @@ import RuleHint from '../components/RuleHint';
 import RulesModal from '../components/RulesModal';
 import DiceTray from '../components/sheet/DiceTray';
 import LevelUpModal from '../components/sheet/LevelUpModal';
+import SubclassRecovery from '../components/sheet/SubclassRecovery';
+import ClassResources from '../components/sheet/ClassResources';
+import SubclassActions from '../components/sheet/SubclassActions';
+import { attackDamage } from '../utils/turnOptions';
 import LevelCelebration from '../components/sheet/LevelCelebration';
 import ExperienceBar from '../components/sheet/ExperienceBar';
 import { canAdvance, levelForm, previewLevel } from '../utils/levelUp';
@@ -35,7 +39,6 @@ import { resolvePortraitStates } from '../utils/portraitStates';
 import { useGame } from '../context/GameContext';
 import {
   ATTRS,
-  CLASS_RESOURCE_PRESETS,
   SKILLS,
 } from '../data/dndData';
 import {
@@ -56,6 +59,9 @@ import {
   profBonus,
   signed,
   skillTotal,
+  initiativeProfile,
+  attackCriticalMinimum,
+  feyCheckBonus,
   saveTotal,
   passivePerception,
   hpPct,
@@ -71,6 +77,7 @@ import {
   hitDiceCounts,
   hitDiceSpentByType,
   effectiveRollMode,
+  subclassDie,
   applyCharacterDamage,
   activeCharacterConditions,
   healCharacter,
@@ -218,7 +225,6 @@ export default function SheetPage() {
   const [formulaInput, setFormulaInput] = useState('2d6+4');
   const [spendForm, setSpendForm] = useState({ amount: 10, unit: 'po' });
   const [pendingSpend, setPendingSpend] = useState(null);
-  const [resourcePreset, setResourcePreset] = useState(CLASS_RESOURCE_PRESETS[0].name);
   const [levelUpForm, setLevelUpForm] = useState(null);
   const [promotion, setPromotion] = useState(null);
   const [delta, setDelta] = useState(8);
@@ -345,7 +351,7 @@ export default function SheetPage() {
     setRulesOpen(true);
   };
 
-  const desMod = mod(char.stats.des) + (char.initBonus || 0);
+  const desMod = initiativeProfile(char).bonus;
   const prof = profBonus(char.level);
   const badge = hpBadge(char);
   const capacity = carryingCapacity(char);
@@ -406,7 +412,7 @@ export default function SheetPage() {
     toast(`Daño ${name}${tag}: ${res.total} (${diceDetail})`, critical ? 'heal' : 'gold');
   };
 
-  const rollCheck = async (label, bonus, checkKind = 'ability', damageFormula = null, ability = null, skillKey = null) => {
+  const rollCheck = async (label, bonus, checkKind = 'ability', damageFormula = null, ability = null, skillKey = null, weapon = null) => {
     const { mode: effectiveMode, autoFail, cannotAct } = effectiveRollMode(
       char,
       checkKind,
@@ -428,22 +434,23 @@ export default function SheetPage() {
     if (!roll) return;
     const [r1, secondRoll] = roll.rolls;
     const r2 = effectiveMode === 'normal' ? r1 : secondRoll;
-    const d20 = effectiveMode === 'adv' ? Math.max(r1, r2) : effectiveMode === 'dis' ? Math.min(r1, r2) : r1;
+    const rolled = effectiveMode === 'adv' ? Math.max(r1, r2) : effectiveMode === 'dis' ? Math.min(r1, r2) : r1;
+    const d20 = subclassDie(char, rolled, checkKind, ability);
     const total = d20 + bonus;
     if (checkKind === 'attack') {
-      const weapon = attacks.find(item => item.name === label);
       playSound(attackSound(weapon || { name: label }));
     }
-    const isAttackCritical = checkKind === 'attack' && d20 === 20;
+    const isAttackCritical = checkKind === 'attack' && d20 >= attackCriticalMinimum(char, weapon);
     const isAttackFumble = checkKind === 'attack' && d20 === 1;
     announceMechanic(checkMechanic(checkKind));
     const modeTag = `${effectiveMode === 'adv' ? ' [Ventaja]' : effectiveMode === 'dis' ? ' [Desventaja]' : ''}${autoFail ? ' [Fallo automático]' : ''}`;
-    const rollDetail = effectiveMode === 'normal' ? `${d20}` : `${r1}/${r2}→${d20}`;
+    const rollDetail = (effectiveMode === 'normal' ? String(rolled) : `${r1}/${r2}→${rolled}`) +
+      (rolled !== d20 ? ' → 10 (Dragón)' : '');
     setExplainedRoll({
       label: `${label}${modeTag}`,
       equation: `d20: ${rollDetail} ${signed(bonus)} = ${total}`,
       outcome: isAttackCritical
-        ? '20 natural · crítico'
+        ? d20 + ' natural · crítico' + (d20 < 20 ? ' de Campeón' : '')
         : isAttackFumble
           ? '1 natural · pifia'
           : autoFail
@@ -499,16 +506,18 @@ export default function SheetPage() {
     if (!roll) return;
     const [first, secondRoll] = roll.rolls;
     const second = mode === 'normal' ? null : secondRoll;
-    const natural = second === null
+    const rolled = second === null
       ? first
       : mode === 'adv'
         ? Math.max(first, second)
         : Math.min(first, second);
+    const natural = subclassDie(char, rolled, checkKind, skill?.attr);
     const total = natural + bonus;
     const dc = Math.max(1, Number(guidedRoll.dc) || 10);
     const success = !autoFail && total >= dc;
     const label = guidedRoll.kind === 'skill' ? skill.name : `Salvación ${guidedRoll.ability.toUpperCase()}`;
-    const dice = second === null ? `${natural}` : `${first}/${second} → ${natural}`;
+    const dice = (second === null ? String(rolled) : `${first}/${second} → ${rolled}`) +
+      (natural !== rolled ? ' → 10 (Dragón)' : '');
     announceMechanic(checkMechanic(checkKind));
     setGuidedRollResult({ label, dice, bonus, total, dc, success, autoFail, mode });
     setExplainedRoll({
@@ -578,16 +587,18 @@ export default function SheetPage() {
       const lost = displayedCurrentHp - damageResult.current;
       const summary = [
         lost ? `−${lost} PG` : '',
+        damageResult.wardAbsorbed ? `Protección arcana absorbió ${damageResult.wardAbsorbed}` : '',
         damageResult.absorbed ? `−${damageResult.absorbed} PG temporales` : '',
         damageResult.dead ? 'El personaje ha muerto' : displayedCurrentHp === 0
           ? `Fallos contra muerte ${after.deathSaves.fail}/3` : '',
       ].filter(Boolean).join(' · ');
       triggerFlash('damage');
+      if (!damageResult.damage) return toast(summary, 'gold', undo);
       if (concSpell) announceMechanic('concentration');
       if (concSpell && damageResult.current === 0) {
         toast(`${summary} · Pierdes la concentración en ${concSpell}`, 'danger', undo);
       } else if (concSpell) {
-        const dc = Math.max(10, Math.floor(amount / 2));
+        const dc = Math.max(10, Math.floor(damageResult.damage / 2));
         const conSaveBonus = saveTotal(char, 'con');
         toast(`${summary} · Concentración CD ${dc}`, 'danger', [
           undo,
@@ -606,9 +617,10 @@ export default function SheetPage() {
               if (!roll) return;
               const [first, secondRoll] = roll.rolls;
               const second = mode === 'normal' ? null : secondRoll;
-              const finalDie = second === null
+              const rolled = second === null
                 ? first
                 : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
+              const finalDie = subclassDie(char, rolled, 'concentration');
               const total = finalDie + conSaveBonus;
               const ok = total >= dc;
               if (!roll.manual) {
@@ -993,26 +1005,6 @@ export default function SheetPage() {
     playSound('celebrate');
   };
 
-  const addClassResource = () => {
-    const preset = CLASS_RESOURCE_PRESETS.find((p) => p.name === resourcePreset) || CLASS_RESOURCE_PRESETS[0];
-    const max = preset.maxFn(char.level);
-    update((c) => ({
-      ...c,
-      resources: [...(c.resources || []), { name: preset.name, max, current: max, resetOn: preset.resetOn }],
-    }));
-    toast(`Recurso añadido: ${preset.name} (${max})`, 'gold');
-  };
-
-  const adjustResource = (idx, deltaRes) =>
-    update((c) => ({
-      ...c,
-      resources: (c.resources || []).map((r, i) =>
-        i === idx ? { ...r, current: Math.max(0, Math.min(r.max, r.current + deltaRes)) } : r,
-      ),
-    }));
-
-  const removeResource = (idx) =>
-    update((c) => ({ ...c, resources: (c.resources || []).filter((_, i) => i !== idx) }));
 
   const addExp = (amount) => update((c) => ({ ...c, exp: getCharExp(c) + amount }));
 
@@ -1128,6 +1120,7 @@ export default function SheetPage() {
 
   const attacks = (char.attacks || []).map((attack) => ({
     ...attack,
+    dmg: attackDamage(char, null, attack).formula,
     displayBonus: getAttackBonus(char, attack),
   }));
   const quickUseItems = (char.inventory || [])
@@ -1394,6 +1387,7 @@ export default function SheetPage() {
       </header>
 
       <main className="max-w-5xl mx-auto px-lg py-lg pb-36 page-enter">
+        <SubclassRecovery char={char} update={update} />
         {!readingMode && <PlayGuide topic="sheet"/>}
         {explainedRoll && (
           <aside
@@ -1543,7 +1537,7 @@ export default function SheetPage() {
                       <div className="flex shrink-0 gap-xs">
                         <button
                           type="button"
-                          onClick={() => rollCheck(attack.name, attack.displayBonus, 'attack', attack.dmg)}
+                          onClick={() => rollCheck(attack.name, attack.displayBonus, 'attack', attack.dmg, null, null, attack)}
                           className="min-h-11 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold"
                         >
                           Atacar +{attack.displayBonus}
@@ -1860,7 +1854,7 @@ export default function SheetPage() {
               </div>
               <div className="grid grid-cols-3 gap-sm">
                 {ATTRS.map((a) => {
-                  const bonus = mod(char.stats[a.key]);
+                  const bonus = mod(char.stats[a.key]) + feyCheckBonus(char, a.key);
                   const beneficial = bonus > 0;
                   return (
                     <div
@@ -1981,7 +1975,7 @@ export default function SheetPage() {
                 </div>
 
                 <button
-                  onClick={() => rollCheck('Iniciativa', desMod, 'ability', null, 'des')}
+                  onClick={() => rollCheck('Iniciativa', desMod, 'ability', null, 'des', 'initiative')}
                   className="roll-pill bg-surface-1 border-subtle rounded-lg p-md flex flex-col items-center justify-center gap-xs"
                 >
                   <span className="epic-heading text-label-sm text-text-secondary">Iniciativa</span>
@@ -2216,6 +2210,7 @@ export default function SheetPage() {
                 </div>
               </article>
 
+              <SubclassActions key={char.id} hero={char} />
               {/* Attacks */}
               <article className="min-w-0 bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
                 <div className="flex flex-wrap items-center justify-between gap-sm">
@@ -2274,7 +2269,7 @@ export default function SheetPage() {
                           <div className="mt-sm grid grid-cols-2 gap-xs">
                             <button
                               type="button"
-                              onClick={() => rollCheck(atk.name, atk.displayBonus, 'attack', atk.dmg)}
+                              onClick={() => rollCheck(atk.name, atk.displayBonus, 'attack', atk.dmg, null, null, atk)}
                               className="inline-flex min-h-11 items-center justify-center gap-xs rounded border border-accent-gold/45 bg-surface-1 px-xs text-label-sm font-semibold text-accent-gold"
                             >
                               Impacto {signed(atk.displayBonus)}
@@ -2694,72 +2689,7 @@ export default function SheetPage() {
               references={buildJournalKnownReferences(campaignState)}
             />
 
-            <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
-              <h2 className="epic-heading text-title-md text-accent-gold">Recursos de Clase</h2>
-              <div className="flex items-center gap-xs">
-                <select
-                  value={resourcePreset}
-                  onChange={(e) => setResourcePreset(e.target.value)}
-                  aria-label="Seleccionar recurso de clase"
-                  className="flex-1 min-w-0 px-xs py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-primary"
-                >
-                  {CLASS_RESOURCE_PRESETS.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={addClassResource}
-                  className="px-sm py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold hover:brightness-110 shrink-0"
-                >
-                  Añadir
-                </button>
-              </div>
-              {(char.resources || []).length > 0 && (
-                <div className="flex flex-col gap-xs">
-                  {(char.resources || []).map((res, idx) => (
-                    <div
-                      key={`${res.name}-${idx}`}
-                      className="flex items-center justify-between gap-sm p-xs rounded bg-surface-2 border-subtle text-body-sm"
-                    >
-                      <span className="truncate text-text-primary font-medium">{res.name}</span>
-                      <div className="flex items-center gap-1 tabular-data shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => adjustResource(idx, -1)}
-                          className="w-5 h-5 rounded bg-surface-1 border-subtle text-text-primary"
-                        >
-                          −
-                        </button>
-                        <span className="px-1 font-bold text-accent-gold text-label-sm">
-                          {res.current}/{res.max}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => adjustResource(idx, 1)}
-                          className="w-5 h-5 rounded bg-surface-1 border-subtle text-text-primary"
-                        >
-                          +
-                        </button>
-                        <span className="text-label-sm text-text-muted">
-                          {res.resetOn === 'short' ? 'DC' : 'DL'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => removeResource(idx)}
-                          aria-label={`Quitar ${res.name}`}
-                          className="w-5 h-5 text-text-muted hover:text-semantic-danger"
-                        >
-                          ×
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
+            <ClassResources char={char} update={update} />
 
             <details open className="bg-surface-1 border-subtle rounded-lg p-md group">
               <summary className="epic-heading text-title-md text-accent-gold cursor-pointer list-none flex items-center justify-between">

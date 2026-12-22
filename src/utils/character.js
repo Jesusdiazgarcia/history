@@ -449,10 +449,49 @@ export const formatCharacterSummary = (char) => {
 
 export const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
+// El nivel relevante es el de la rama, incluso en fichas multiclase antiguas.
+export function specializationLevel(char, owner, subclass) {
+  const names = owner.endsWith('o') ? [owner, owner.slice(0, -1) + 'a'] : [owner];
+  const line = char?.classLine || char?.shortClass || '';
+  const branch = parseClassLevels(!line.includes('/') && !/\d+\s*$/.test(line) ? line.trim() + ' ' + char?.level : line, names)
+    .find(c => c.subclass === subclass && c.level >= 3 && c.level <= 20);
+  return branch?.level || 0;
+}
+
+export function initiativeProfile(char) {
+  const wisdom = specializationLevel(char, 'Explorador', 'Acechador de las Sombras')
+    ? mod(char.stats?.sab ?? 10) : 0;
+  const advantage = Boolean(specializationLevel(char, 'Guerrero', 'Campeón') ||
+    specializationLevel(char, 'Pícaro', 'Asesino'));
+  return { bonus: mod(char?.stats?.des ?? 10) + (Number(char?.initBonus) || 0) + wisdom, wisdom, advantage };
+}
+
+export function attackCriticalMinimum(char, attack) {
+  if (!attack || attack.bonusSource === 'spell' || attack.spell || attack.kind === 'spell') return 20;
+  const level = specializationLevel(char, 'Guerrero', 'Campeón');
+  return level >= 15 ? 18 : level ? 19 : 20;
+}
+
+export const feyCheckBonus = (char, key) => key === 'car' && specializationLevel(char, 'Explorador', 'Errante Feérico')
+  ? Math.max(1, mod(char.stats.sab ?? 10)) : 0;
+
+export function subclassDie(char, die, kind, ability) {
+  const dragon = char?.subclassEffects?.stars?.form === 'Dragón' &&
+    specializationLevel(char, 'Druida', 'Círculo de las Estrellas');
+  if (dragon && (kind === 'concentration' || (kind === 'ability' && ['int', 'sab'].includes(ability)))) {
+    return Math.max(10, die);
+  }
+  return die;
+}
+
+export function bardInspirationDie(level) {
+  return level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6;
+}
+
 export const skillTotal = (char, skill) => {
   const base = mod(char.stats[skill.attr]);
   const prof = char.skills?.[skill.key] || 0;
-  return base + prof * profBonus(char.level);
+  return base + prof * profBonus(char.level) + feyCheckBonus(char, skill.attr);
 };
 
 export const saveTotal = (char, key) =>
@@ -460,7 +499,7 @@ export const saveTotal = (char, key) =>
 
 export const passiveSkill = (char, skillKey, attr) => {
   const prof = char.skills?.[skillKey] || 0;
-  return 10 + mod(char.stats[attr]) + prof * profBonus(char.level);
+  return 10 + mod(char.stats[attr]) + prof * profBonus(char.level) + feyCheckBonus(char, attr);
 };
 
 export const passivePerception = (char) => passiveSkill(char, 'percepcion', 'sab');
@@ -559,6 +598,9 @@ export const effectiveRollMode = (char, kind, requested = 'normal', ability = nu
   const conditions = Array.isArray(char?.conditions) ? char.conditions : [];
   const armorEffects = armorRuleEffects(char);
   let advantage = requested === 'adv';
+  if (kind === 'ability' && skillKey === 'atletismo' && ability === 'fue' &&
+      specializationLevel(char, 'Guerrero', 'Campeón')) advantage = true;
+  if (kind === 'ability' && skillKey === 'initiative' && initiativeProfile(char).advantage) advantage = true;
   let disadvantage = requested === 'dis';
   const cannotAct =
     kind === 'attack' &&
@@ -645,13 +687,17 @@ export function healCharacter(char, amount) {
 // deshacer también los golpes, las salvaciones o los lanzamientos posteriores.
 export function undoHpChange(current, before, after) {
   const fields = ['hp', 'deathSaves', 'dead', 'concentration', 'concentrationId'];
+  if (before.arcaneWard !== after.arcaneWard) fields.push('arcaneWard');
   if (before.conditions !== after.conditions) fields.push('conditions');
   if (fields.some(key => current[key] !== after[key])) return current;
   return { ...current, ...Object.fromEntries(fields.map(key => [key, before[key]])) };
 }
 
 export const applyCharacterDamage = (char, rawDamage, critical = false) => {
-  const damage = Math.max(0, Math.floor(Number(rawDamage) || 0));
+  const incoming = Math.max(0, Math.floor(Number(rawDamage) || 0));
+  const wardAbsorbed = char.arcaneWard > 0 && specializationLevel(char, 'Mago', 'Escuela de Abjuración')
+    ? Math.min(incoming, char.arcaneWard) : 0;
+  const damage = incoming - wardAbsorbed;
   const hp = char?.hp || { current: 0, max: 1, temp: 0 };
   const temp = Math.max(0, Number(hp.temp) || 0);
   const maxHp = effectiveMaxHp(char);
@@ -685,11 +731,13 @@ export const applyCharacterDamage = (char, rawDamage, critical = false) => {
   return {
     character: {
       ...(current === 0 ? endConcentration(char) : char),
+      ...(wardAbsorbed ? { arcaneWard: char.arcaneWard - wardAbsorbed } : {}),
       hp: { ...hp, current, temp: temp - absorbed },
       deathSaves,
       dead,
     },
     damage,
+    wardAbsorbed,
     absorbed,
     hpDamage,
     current,
@@ -912,15 +960,18 @@ export const computeArmorAc = (char) => {
     }
   }
   const classLine = String(char?.classLine || '').toLowerCase();
+  const hasScales = specializationLevel(char, 'Hechicero', 'Linaje Dracónido') ||
+    (!shieldBonus && specializationLevel(char, 'Bardo', 'Colegio de la Danza'));
   const isBarbarian = classLine.includes('bárbaro');
   const isMonk = classLine.includes('monje');
-  if (baseAc === null && !shieldBonus && !isBarbarian && !isMonk) return null;
+  if (baseAc === null && !shieldBonus && !isBarbarian && !isMonk && !hasScales) return null;
   const unarmoredBase = isBarbarian
     ? 10 + dex + mod(char?.stats?.con ?? 10)
     : isMonk && !shieldBonus
       ? 10 + dex + mod(char?.stats?.sab ?? 10)
       : 10 + dex;
-  return (baseAc ?? unarmoredBase) + shieldBonus;
+  const naturalAc = hasScales ? Math.max(unarmoredBase, 10 + dex + mod(char.stats?.car ?? 10)) : unarmoredBase;
+  return (baseAc ?? naturalAc) + shieldBonus;
 };
 
 export const hpPct = (char) =>
@@ -982,15 +1033,24 @@ export const carryingCapacity = (char) => Math.round((char?.stats?.fue || 10) * 
 
 export const jumpDistances = (char) => {
   const fue = Number(char?.stats?.fue) || 10;
+  const jump = specializationLevel(char, 'Pícaro', 'Ladrón') ? Math.max(fue, Number(char.stats?.des) || 0) : fue;
   return {
-    longJump: Math.round(fue * 0.3 * 10) / 10,
-    highJump: Math.max(0.3, Math.round((0.9 + mod(fue) * 0.3) * 10) / 10),
+    longJump: Math.round(jump * 0.3 * 10) / 10,
+    highJump: Math.max(0.3, Math.round((0.9 + mod(jump) * 0.3) * 10) / 10),
     pushDragKg: Math.round(fue * 13.6 * 10) / 10,
   };
 };
 
 export const applyRest = (char, type) => {
   if (char.dead || char.deathSaves?.dead) return char;
+  const darkness = char.subclassEffects?.darkness;
+  if (darkness && darkness.id === char.concentrationId) char = endConcentration(char);
+  char = {
+    ...char,
+    ...(char.featureTurn && { featureTurn: null }),
+    ...(char.subclassEffects && { subclassEffects: {} }),
+    ...(char.combatInspiration && { combatInspiration: null }),
+  };
   const ordinarySlots = characterSpellSlots(char);
   const pactSlots = characterPactSlots(char);
   if (type === 'short') {
@@ -1002,7 +1062,8 @@ export const applyRest = (char, type) => {
         t.maxUses && t.resetOn === 'short' ? { ...t, uses: t.maxUses } : t,
       ),
       resources: (char.resources || []).map((r) =>
-        r.resetOn === 'short' ? { ...r, current: r.max } : r,
+        r.recoverOne ? { ...r, current: Math.min(r.max, r.current + 1) }
+          : r.resetOn === 'short' ? { ...r, current: r.max } : r,
       ),
     };
   }
@@ -1011,6 +1072,8 @@ export const applyRest = (char, type) => {
   return {
     ...endConcentration(char),
     exhaustion: nextEx,
+    ...(char.arcaneWard != null ? { arcaneWard: null } : {}),
+    ...(char.portents ? { portents: null } : {}),
     hp: { ...char.hp, current: nextMax, temp: 0 },
     ...recoverHitDice(char),
     deathSaves: char.hp.current === 0
@@ -1047,9 +1110,15 @@ export const spellStats = (char) => {
   };
 };
 
-export const getAttackBonus = (character, attack) =>
-  attack?.bonusSource === 'spell'
-    ? spellStats(character).attack
-    : Number(attack?.bonus) || 0;
+export const isMeleeWeapon = attack => Boolean(attack?.name && !attack.ranged && attack.bonusSource !== 'spell' &&
+  !attack.spell && attack.kind !== 'spell' && !/^(arco|ballesta|honda|dardo|golpe sin armas)\b/i.test(attack.name));
+
+export function getAttackBonus(character, attack) {
+  if (attack?.bonusSource === 'spell') return spellStats(character).attack;
+  const weapon = character?.subclassEffects?.sacred;
+  const sacred = weapon && weapon.weapon === attack?.name && isMeleeWeapon(attack) &&
+    specializationLevel(character, 'Paladín', 'Juramento de Devoción');
+  return (Number(attack?.bonus) || 0) + (sacred ? Math.max(1, mod(character.stats.car ?? 10)) : 0);
+}
 
 export const CASTING_LABEL = { car: 'Carisma', sab: 'Sabiduría', int: 'Inteligencia' };

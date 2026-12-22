@@ -1,5 +1,6 @@
 import { damagePool, effectiveSpeedMeters, effectiveRollMode, parseClassLevels } from './character';
 import { measure } from './tactics';
+import { inspirationPool } from './classResources';
 
 export function actorState(hero, entry) {
   return { ...hero, conditions: [...new Set([...(hero?.conditions || []), ...(entry?.conditions || [])])] };
@@ -30,7 +31,7 @@ export function turnActions(hero, entry, { enemies, allies, spells, tradable }) 
     actions.push('other');
   }
   if (!entry.bonusActionUsed) {
-    if (allies && hero.resources?.some(r => /inspiraci/i.test(r.name) && r.current > 0)) actions.push('inspire');
+    if (allies && inspirationPool(hero)) actions.push('inspire');
     actions.push('bonus');
   }
   if (allies && tradable.length) actions.push('trade');
@@ -55,7 +56,7 @@ export function attackDamage(hero, entry, attack, sneak = false) {
   const extras = [];
   const enchanted = extraDamage(entry?.weaponBonuses?.[attack?.name]);
   if (enchanted) extras.push({label:'Arma encantada', formula:enchanted});
-  const rage = entry?.rage || entry?.effects?.some(e=>/^furia$/i.test(e.name) && !e.damage) || hero?.conditions?.includes('Furia');
+  const rage = entry?.rage || hero?.subclassEffects?.rage || entry?.effects?.some(e=>/^furia$/i.test(e.name) && !e.damage) || hero?.conditions?.includes('Furia');
   const barbarian = rage && parseClassLevels(hero?.classLine,['Bárbaro','Bárbara'])[0]?.level;
   if (barbarian && (attack?.ability==='fue' || /hacha|martillo|mandoble|maza|espada larga|alabarda/i.test(attack?.name)) &&
       attack?.bonusSource!=='spell' && !attack?.ranged) {
