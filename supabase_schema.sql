@@ -1,4 +1,6 @@
 -- Run this script in the Supabase SQL Editor.
+-- On an existing database that already uses supabase_improvements.sql, always re-run
+-- supabase_improvements.sql right after this file to preserve invite expiration/limits.
 create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
 
@@ -43,7 +45,9 @@ select
   ))
 from public.campaigns
 where state ? 'dmTopics' or state ? 'dmTools'
-on conflict (campaign_id) do nothing;
+on conflict (campaign_id) do update
+set state = excluded.state || campaign_private_state.state,
+    updated_at = now();
 
 -- Move the imported PDF library metadata to the owner-only state.
 insert into public.campaign_private_state (campaign_id, state)
@@ -51,10 +55,11 @@ select
   id,
   jsonb_build_object('pdfLibrary', state -> 'pdfLibrary')
 from public.campaigns
-where state ? 'pdfLibrary'
+where jsonb_typeof(state -> 'pdfLibrary') = 'array'
 on conflict (campaign_id) do update
 set state = case
-      when campaign_private_state.state ? 'pdfLibrary' then campaign_private_state.state
+      when jsonb_typeof(campaign_private_state.state -> 'pdfLibrary') = 'array'
+        then campaign_private_state.state
       else campaign_private_state.state || excluded.state
     end,
     updated_at = now();
@@ -77,13 +82,44 @@ set state = case
 end
 where state ? 'dmTopics' or state ? 'dmTools' or state ? 'pdfLibrary';
 
+-- Move the same legacy metadata out of historical owner snapshots.
+do $$
+begin
+  if to_regclass('public.campaign_snapshots') is not null then
+    update public.campaign_snapshots
+    set private_state = (
+          jsonb_strip_nulls(jsonb_build_object(
+            'dmTopics', case when state ? 'dmTopics' then state -> 'dmTopics' else null end,
+            'dmTools', case when state ? 'dmTools' then state -> 'dmTools' else null end
+          )) || case
+            when jsonb_typeof(private_state) = 'object' then private_state
+            else '{}'::jsonb
+          end
+        ) || case
+          when jsonb_typeof(private_state -> 'pdfLibrary') = 'array' then '{}'::jsonb
+          when jsonb_typeof(state -> 'pdfLibrary') = 'array'
+            then jsonb_build_object('pdfLibrary', state -> 'pdfLibrary')
+          else '{}'::jsonb
+        end,
+        state = (case
+          when jsonb_typeof(state) = 'object' then state
+          else '{}'::jsonb
+        end) - 'dmTopics' - 'dmTools' - 'pdfLibrary'
+    where state ? 'dmTopics' or state ? 'dmTools' or state ? 'pdfLibrary';
+  end if;
+end;
+$$;
+
 create or replace function public.strip_private_campaign_data()
 returns trigger
 language plpgsql
 set search_path = pg_catalog, public
 as $$
 begin
-  new.state := coalesce(new.state, '{}'::jsonb) - 'dmTopics' - 'dmTools' - 'pdfLibrary';
+  new.state := (case
+    when jsonb_typeof(new.state) = 'object' then new.state
+    else '{}'::jsonb
+  end) - 'dmTopics' - 'dmTools' - 'pdfLibrary';
   return new;
 end;
 $$;
@@ -162,7 +198,10 @@ begin
     p_campaign_id,
     left(trim(p_campaign_name), 100),
     coalesce(p_characters, '[]'::jsonb),
-    coalesce(p_state, '{}'::jsonb) - 'dmTopics' - 'dmTools' - 'pdfLibrary'
+    (case
+      when jsonb_typeof(p_state) = 'object' then p_state
+      else '{}'::jsonb
+    end) - 'dmTopics' - 'dmTools' - 'pdfLibrary'
   );
 
   insert into public.campaign_members (campaign_id, user_id, role)
@@ -181,7 +220,9 @@ begin
       when jsonb_typeof(p_private_state) = 'object' then p_private_state
       else '{}'::jsonb
     end) || case
-      when p_state ? 'pdfLibrary' then jsonb_build_object('pdfLibrary', p_state -> 'pdfLibrary')
+      when jsonb_typeof(p_state -> 'pdfLibrary') = 'array'
+        and jsonb_typeof(p_private_state -> 'pdfLibrary') is distinct from 'array'
+        then jsonb_build_object('pdfLibrary', p_state -> 'pdfLibrary')
       else '{}'::jsonb
     end
   );

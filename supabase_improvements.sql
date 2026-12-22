@@ -262,7 +262,10 @@ begin
     p_campaign_id,
     left(trim(p_campaign_name), 100),
     coalesce(p_characters, '[]'::jsonb),
-    coalesce(p_state, '{}'::jsonb) - 'dmTopics' - 'dmTools'
+    (case
+      when jsonb_typeof(p_state) = 'object' then p_state
+      else '{}'::jsonb
+    end) - 'dmTopics' - 'dmTools' - 'pdfLibrary'
   );
 
   insert into public.campaign_members (campaign_id, user_id, role)
@@ -282,8 +285,13 @@ begin
   insert into public.campaign_private_state (campaign_id, state)
   values (
     p_campaign_id,
-    case
+    (case
       when jsonb_typeof(p_private_state) = 'object' then p_private_state
+      else '{}'::jsonb
+    end) || case
+      when jsonb_typeof(p_state -> 'pdfLibrary') = 'array'
+        and jsonb_typeof(p_private_state -> 'pdfLibrary') is distinct from 'array'
+        then jsonb_build_object('pdfLibrary', p_state -> 'pdfLibrary')
       else '{}'::jsonb
     end
   );

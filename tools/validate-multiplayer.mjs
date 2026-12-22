@@ -45,6 +45,10 @@ async function edit(actor, change) {
   assert.equal(await update(actor,row), 1);
 }
 
+const deniedPrivateInsert = (actor, campaignId) => as(actor,
+  "insert into campaign_private_state (campaign_id,state) values ($1,'{}'::jsonb)", [campaignId])
+  .then(() => false, error => error.code === '42501');
+
 async function test(label, fn) {
   try {
     await fn();
@@ -78,10 +82,19 @@ async function validate() {
     assert.equal((await as(actor,'select * from campaigns')).length,0);
     await as(actor, 'select * from join_campaign_by_invite($1)',[invite]);
   }
-  await test('Reaplicar la migración mantiene la campaña y sus miembros', async () => {
+  await test('Reaplicar schema, improvements y combate conserva campaña, miembros y estado privado', async () => {
     const before = await read(dm);
-    await db.exec(await readFile(new URL('../supabase_combat.sql',import.meta.url),'utf8'));
+    const beforePrivate = await as(dm, "select state from campaign_private_state where campaign_id='test'");
+    for (const file of ['supabase_schema.sql','supabase_improvements.sql','supabase_combat.sql']) {
+      await db.exec(await readFile(new URL('../' + file, import.meta.url), 'utf8'));
+    }
     for (const actor of [dm,first,second]) assert.deepEqual(await read(actor),before);
+    assert.deepEqual(await as(dm, "select state from campaign_private_state where campaign_id='test'"), beforePrivate);
+    const [inserted] = (await db.query("insert into public.campaigns (id, state) values ('trigger-test', $1::jsonb) returning state",
+      [JSON.stringify({ ok: true, pdfLibrary: [{ id: 'x' }] })])).rows;
+    assert.equal(inserted.state.ok, true);
+    assert.equal(inserted.state.pdfLibrary, undefined);
+    await db.query("delete from public.campaigns where id='trigger-test'");
   });
   await test('Notas privadas del DM', async () => {
     assert.equal((await as(dm,'select * from campaign_private_state')).length,1);
@@ -90,24 +103,137 @@ async function validate() {
   await test('La biblioteca de PDF heredada se migra al estado privado', async () => {
     await db.exec('set session_replication_role = replica');
     await db.query("update campaigns set state = state || $1::jsonb where id='test'",
-      [JSON.stringify({ pdfLibrary: [{ id: 'imp', name: 'El alcalde es el traidor.pdf' }] })]);
+      [JSON.stringify({
+        pdfLibrary: [{ id: 'imp', name: 'El alcalde es el traidor.pdf' }],
+        playerInfo: { keep: 'si' },
+        dmTopics: { attendance: ['ada'], playerRecap: 'resumen', playerBoard: { sceneTitle: 'Sala' }, secret: 'no-publicar' },
+        dmTools: { quickNote: 'nota privada' },
+      })]);
     await db.exec('set session_replication_role = origin');
     assert.equal((await read(dm)).state.pdfLibrary[0].name, 'El alcalde es el traidor.pdf');
     await db.exec(await readFile(new URL('../supabase_schema.sql', import.meta.url), 'utf8'));
     const dmRow = await read(dm);
     const playerRow = await read(first);
     assert.equal(dmRow.state.pdfLibrary, undefined);
+    assert.equal(playerRow.state.pdfLibrary, undefined);
+    assert.equal(dmRow.state.playerInfo.keep, 'si');
+    assert.deepEqual(dmRow.state.playerInfo.attendance, ['ada']);
+    assert.equal(dmRow.state.playerInfo.playerRecap, 'resumen');
+    assert.equal(dmRow.state.playerInfo.playerBoard.sceneTitle, 'Sala');
+    assert.equal(dmRow.state.dmTopics, undefined);
+    assert.equal(dmRow.state.dmTools, undefined);
+    assert.ok(!JSON.stringify(dmRow.state).includes('no-publicar'));
+    assert.ok(!JSON.stringify(dmRow.state).includes('nota privada'));
     assert.ok(!JSON.stringify(playerRow.state).includes('alcalde'));
     const [priv] = await as(dm, "select state from campaign_private_state where campaign_id='test'");
     assert.equal(priv.state.pdfLibrary[0].name, 'El alcalde es el traidor.pdf');
     assert.equal(priv.state.dmTopics.secret, 'pista');
+    assert.equal(priv.state.dmTools.quickNote, 'nota privada');
     assert.equal((await as(first,'select * from campaign_private_state')).length,0);
+    assert.equal(await deniedPrivateInsert(first, 'test'), true);
     const row = await read(first);
+    row.state.keepAfterTrigger = 'ok';
     row.state.pdfLibrary = [{ id: 'nuevo', name: 'Secreto.pdf' }];
     assert.equal(await update(first, row), 1);
     const after = await read(first);
     assert.equal(after.state.pdfLibrary, undefined);
+    assert.equal(after.state.keepAfterTrigger, 'ok');
     assert.ok(!JSON.stringify(after.state).includes('Secreto.pdf'));
+    const migratedDm = await read(dm);
+    const migratedPrivate = await as(dm, "select state from campaign_private_state where campaign_id='test'");
+    await db.exec(await readFile(new URL('../supabase_schema.sql', import.meta.url), 'utf8'));
+    assert.deepEqual(await read(dm), migratedDm);
+    assert.deepEqual(await as(dm, "select state from campaign_private_state where campaign_id='test'"), migratedPrivate);
+  });
+  await test('La migración conserva la biblioteca privada existente y los snapshots históricos', async () => {
+    await db.exec('set session_replication_role = replica');
+    await db.query("insert into public.campaigns (id,name,state) values ('legacy-existing','Prueba',$1::jsonb)", [JSON.stringify({
+      foo: 'bar',
+      pdfLibrary: [{ id: 'viejo', name: 'Viejo.pdf' }],
+      dmTopics: { playerRecap: 'resumen-legacy', playerBoard: { sceneTitle: 'Sala' } },
+    })]);
+    await db.query("insert into public.campaign_private_state (campaign_id,state) values ('legacy-existing',$1::jsonb)", [JSON.stringify({
+      dmTopics: { secret: 'actual' }, pdfLibrary: [{ id: 'actual', name: 'Actual.pdf' }],
+    })]);
+    const [createdSnapshot] = (await db.query("insert into public.campaign_snapshots (campaign_id,state,private_state) values ('legacy-existing',$1::jsonb,$2::jsonb) returning id",
+      [JSON.stringify({ keep: 1, pdfLibrary: [{ id: 'snap-viejo', name: 'Snap viejo.pdf' }], dmTools: { quickNote: 'snap-tool' } }),
+        JSON.stringify({ dmTopics: { secret: 'snap' } })])).rows;
+    const [existingSnapshot] = (await db.query("insert into public.campaign_snapshots (campaign_id,state,private_state) values ('legacy-existing',$1::jsonb,$2::jsonb) returning id",
+      [JSON.stringify({ keep: 2, pdfLibrary: [{ id: 'snap-nuevo', name: 'Snap nuevo.pdf' }] }),
+        JSON.stringify({ pdfLibrary: [{ id: 'snap-actual', name: 'Snap actual.pdf' }] })])).rows;
+    await db.query("insert into public.campaigns (id,name,state) values ('legacy-null','Null',$1::jsonb)",
+      [JSON.stringify({ keep: 3, pdfLibrary: null })]);
+    const [testSnapshot] = (await db.query("insert into public.campaign_snapshots (campaign_id,state,private_state) values ('test',$1::jsonb,$2::jsonb) returning id",
+      [JSON.stringify({ keep: 9, pdfLibrary: [{ id: 'test-snap', name: 'Test.pdf' }] }),
+        JSON.stringify({ dmTopics: { secret: 'snap-test' } })])).rows;
+    await db.exec('set session_replication_role = origin');
+    await db.exec(await readFile(new URL('../supabase_schema.sql', import.meta.url), 'utf8'));
+    const [row] = (await db.query("select state from public.campaigns where id='legacy-existing'")).rows;
+    const [privRow] = (await db.query("select state from public.campaign_private_state where campaign_id='legacy-existing'")).rows;
+    const [snapshotRow] = (await db.query('select state, private_state from public.campaign_snapshots where id=$1', [createdSnapshot.id])).rows;
+    const [existingSnapshotRow] = (await db.query('select state, private_state from public.campaign_snapshots where id=$1', [existingSnapshot.id])).rows;
+    const [nullRow] = (await db.query("select state from public.campaigns where id='legacy-null'")).rows;
+    const nullPrivate = (await db.query("select state from public.campaign_private_state where campaign_id='legacy-null'")).rows;
+    assert.equal(row.state.pdfLibrary, undefined);
+    assert.equal(row.state.foo, 'bar');
+    assert.equal(row.state.playerInfo.playerRecap, 'resumen-legacy');
+    assert.equal(row.state.playerInfo.playerBoard.sceneTitle, 'Sala');
+    assert.equal(privRow.state.pdfLibrary[0].id, 'actual');
+    assert.equal(privRow.state.dmTopics.secret, 'actual');
+    assert.equal(snapshotRow.state.pdfLibrary, undefined);
+    assert.equal(snapshotRow.state.dmTools, undefined);
+    assert.equal(snapshotRow.state.keep, 1);
+    assert.equal(snapshotRow.private_state.pdfLibrary[0].id, 'snap-viejo');
+    assert.equal(snapshotRow.private_state.dmTopics.secret, 'snap');
+    assert.equal(snapshotRow.private_state.dmTools.quickNote, 'snap-tool');
+    assert.equal(existingSnapshotRow.state.pdfLibrary, undefined);
+    assert.equal(existingSnapshotRow.private_state.pdfLibrary[0].id, 'snap-actual');
+    assert.equal(nullRow.state.pdfLibrary, undefined);
+    assert.equal(nullRow.state.keep, 3);
+    assert.equal(nullPrivate.length, 0);
+    const [testSnapshotRow] = (await db.query('select state, private_state from public.campaign_snapshots where id=$1', [testSnapshot.id])).rows;
+    assert.equal(testSnapshotRow.state.pdfLibrary, undefined);
+    assert.equal(testSnapshotRow.private_state.pdfLibrary[0].id, 'test-snap');
+    assert.equal((await as(dm, 'select id from public.campaign_snapshots where id=$1', [testSnapshot.id])).length, 1);
+    assert.equal((await as(first, 'select id from public.campaign_snapshots where id=$1', [testSnapshot.id])).length, 0);
+    await db.query('delete from public.campaign_snapshots where id=$1', [testSnapshot.id]);
+    await db.query("delete from public.campaigns where id in ('legacy-existing','legacy-null')");
+  });
+  await test('Crear campaña mueve la biblioteca heredada y respeta la biblioteca privada', async () => {
+    const inv1 = crypto.randomUUID().replaceAll('-', '');
+    const inv2 = crypto.randomUUID().replaceAll('-', '');
+    const [created] = await as(dm, "select * from create_campaign_with_invite('rpc-legacy','RPC legacy',$1::jsonb,$2::jsonb,$3::jsonb,$4)",
+      [JSON.stringify([]), JSON.stringify({ keep: 'publico', pdfLibrary: [{ id: 'legado', name: 'Secreto RPC.pdf' }] }),
+        JSON.stringify({ dmTopics: { secret: 'rpc' } }), inv1]);
+    assert.equal(created.campaign_state.pdfLibrary, undefined);
+    assert.equal(created.campaign_state.keep, 'publico');
+    assert.ok(!JSON.stringify(created.campaign_state).includes('Secreto RPC'));
+    const [privLegacy] = await as(dm, "select state from campaign_private_state where campaign_id='rpc-legacy'");
+    assert.equal(privLegacy.state.pdfLibrary?.[0]?.id, 'legado');
+    assert.equal(privLegacy.state.dmTopics.secret, 'rpc');
+    await as(first, 'select * from join_campaign_by_invite($1)', [inv1]);
+    const [memberRow] = await as(first, "select state from campaigns where id='rpc-legacy'");
+    const [memberPriv] = await as(first, "select state from campaign_private_state where campaign_id='rpc-legacy'");
+    assert.equal(memberRow.state.pdfLibrary, undefined);
+    assert.ok(!JSON.stringify(memberRow.state).includes('Secreto RPC'));
+    assert.equal(memberPriv, undefined);
+    assert.equal(await deniedPrivateInsert(first, 'rpc-legacy'), true);
+    await as(dm, "select * from create_campaign_with_invite('rpc-existing','RPC existing',$1::jsonb,$2::jsonb,$3::jsonb,$4)",
+      [JSON.stringify([]), JSON.stringify({ pdfLibrary: [{ id: 'legado2', name: 'Viejo RPC.pdf' }] }),
+        JSON.stringify({ dmTopics: { secret: 'rpc2' }, pdfLibrary: [{ id: 'actual', name: 'Actual RPC.pdf' }] }), inv2]);
+    const [privExisting] = await as(dm, "select state from campaign_private_state where campaign_id='rpc-existing'");
+    assert.equal(privExisting.state.pdfLibrary[0].id, 'actual');
+    assert.equal(privExisting.state.dmTopics.secret, 'rpc2');
+    const inv3 = crypto.randomUUID().replaceAll('-', '');
+    await as(dm, "select * from create_campaign_with_invite('rpc-null-private','RPC null',$1::jsonb,$2::jsonb,$3::jsonb,$4)",
+      [JSON.stringify([]), JSON.stringify({ pdfLibrary: [{ id: 'sin-privado', name: 'Sin privado.pdf' }] }), 'null', inv3]);
+    const [privNull] = await as(dm, "select state from campaign_private_state where campaign_id='rpc-null-private'");
+    assert.equal(privNull.state.pdfLibrary[0].id, 'sin-privado');
+    const inv4 = crypto.randomUUID().replaceAll('-', '');
+    const [createdNullState] = await as(dm, "select * from create_campaign_with_invite('rpc-null-state','RPC null state',$1::jsonb,'null'::jsonb,'null'::jsonb,$2)",
+      [JSON.stringify([]), inv4]);
+    assert.deepEqual(createdNullState.campaign_state, {});
+    await db.query("delete from public.campaigns where id in ('rpc-legacy','rpc-existing','rpc-null-private','rpc-null-state')");
   });
   await test('Dos jugadores eligen ficha desde la misma versión y reintentan', async () => {
     const a = await read(first);
