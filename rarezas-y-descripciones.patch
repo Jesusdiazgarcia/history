@@ -1,0 +1,288 @@
+diff --git a/src/components/sheet/InventoryPanel.jsx b/src/components/sheet/InventoryPanel.jsx
+index e4056ee..a85cbaa 100644
+--- a/src/components/sheet/InventoryPanel.jsx
++++ b/src/components/sheet/InventoryPanel.jsx
+@@ -16,6 +16,7 @@ import { validateInventoryDraft } from '../../utils/economy';
+ import { EQUIPMENT_CATALOG } from '../../data/equipmentCatalog';
+ import { filterInventory, needsRemovalConfirm, removalMessage } from '../../utils/inventoryFilter';
+ import ConfirmDialog from '../ConfirmDialog';
++import { describeItem } from '../../data/itemInfo';
+ import CharacterLoadout from './CharacterLoadout';
+ import MechanicHelp from '../MechanicHelp';
+ 
+@@ -198,9 +199,10 @@ export default function InventoryPanel({
+         {visibleItems.map(({ item, index, category, visual }) => {
+           const equipable = item.equipped || canEquipItem(item);
+           const categoryMeta = getCategoryMeta(category);
++          const info = describeItem(item);
+           return (
+           <li key={`${item.name}-${index}`} className="py-xs">
+-            <details className="group rounded bg-surface-2/50">
++            <details className="group rounded border-l-4 bg-surface-2/50" style={{ borderLeftColor: visual.rarity.color }}>
+               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-sm rounded px-sm">
+                 <Icon
+                   name={item.equipped ? 'check_circle' : 'inventory_2'}
+@@ -221,9 +223,7 @@ export default function InventoryPanel({
+                       <span className="text-semantic-magic font-semibold">Sintonizado</span>
+                     )}
+                   </span>
+-                  {item.notes?.trim() && (
+-                    <span className="block truncate text-label-sm text-text-muted">{item.notes}</span>
+-                  )}
++                  <span className="block truncate text-label-sm text-text-muted">{info.effect}</span>
+                 </span>
+                 <span className="shrink-0 text-label-sm text-text-secondary">
+                   ×{item.quantity ?? 1}{item.maxUses ? ` · ${item.uses ?? item.maxUses}/${item.maxUses}` : ''}
+@@ -231,6 +231,22 @@ export default function InventoryPanel({
+                 <Icon name="expand_more" size={16} className="text-text-muted transition-transform group-open:rotate-180" />
+               </summary>
+               <div className="grid grid-cols-2 gap-xs p-sm sm:grid-cols-4">
++                <p className="col-span-2 text-body-sm text-text-secondary sm:col-span-4">
++                  {info.description} <strong className="text-text-primary">Qué aporta:</strong> {info.effect}
++                </p>
++                {updateItemMeta && (
++                  <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-4">
++                    Cambiar lo que aporta {item.name}
++                    <input
++                      type="text"
++                      maxLength={160}
++                      value={item.effect || ''}
++                      placeholder="Ej.: +1 a las salvaciones"
++                      onChange={(event) => updateItemMeta(index, { effect: event.target.value })}
++                      className="min-h-11 rounded bg-surface-1 px-xs text-body-sm text-text-primary"
++                    />
++                  </label>
++                )}
+                 {updateItemMeta && (
+                   <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-4">
+                     Notas de {item.name}
+diff --git a/src/data/itemInfo.js b/src/data/itemInfo.js
+new file mode 100644
+index 0000000..2a5bc6f
+--- /dev/null
++++ b/src/data/itemInfo.js
+@@ -0,0 +1,80 @@
++import { normalizeText } from '../utils/inventoryFilter.js';
++import { inferItemCategory, getCategoryMeta } from '../utils/inventoryVisual.js';
++
++// [descripción, qué aporta]
++const ITEM_INFO = {
++  'daga': ['Hoja corta y fácil de ocultar.', '1d4 perforante. Sutil, ligera, arrojadiza.'],
++  'espada corta': ['Hoja ágil para combate cercano.', '1d6 perforante. Sutil, ligera.'],
++  'espada larga': ['Hoja recta de guerrero.', '1d8 cortante; 1d10 a dos manos.'],
++  'gran hacha': ['Hacha pesada de doble filo.', '1d12 cortante. A dos manos.'],
++  'hacha grande': ['Hacha pesada de doble filo.', '1d12 cortante. A dos manos.'],
++  'estoque': ['Hoja fina hecha para estocadas.', '1d8 perforante. Sutil.'],
++  'maza': ['Cabeza de metal sobre un mango.', '1d6 contundente.'],
++  'baston': ['Vara de madera resistente.', '1d6 contundente; 1d8 a dos manos.'],
++  'hoz': ['Hoja curva de labranza.', '1d4 cortante. Ligera.'],
++  'lanza': ['Asta con punta afilada.', '1d6 perforante. Arrojadiza.'],
++  'jabalina': ['Lanza ligera para arrojar.', '1d6 perforante a distancia o cuerpo a cuerpo.'],
++  'dardo': ['Proyectil pequeño de mano.', '1d4 perforante. Arrojadizo, sutil.'],
++  'arco largo': ['Arco de gran alcance.', '1d8 perforante a distancia.'],
++  'ballesta ligera': ['Ballesta manejable.', '1d8 perforante a distancia. Requiere recarga.'],
++  'flecha': ['Munición para arco.', 'Permite disparar el arco.'],
++  'armadura acolchada': ['Capas de tela acolchada.', 'CA 11 + Des. Desventaja en Sigilo.'],
++  'armadura de cuero': ['Cuero endurecido y flexible.', 'CA 11 + Des.'],
++  'armadura de cuero tachonado': ['Cuero reforzado con remaches.', 'CA 12 + Des.'],
++  'camisa de malla': ['Anillas que se llevan bajo la ropa.', 'CA 13 + Des (máx. 2).'],
++  'cota de escamas': ['Placas solapadas sobre cuero.', 'CA 14 + Des (máx. 2). Desventaja en Sigilo.'],
++  'cota de malla': ['Anillas de metal entrelazadas.', 'CA 16. Desventaja en Sigilo.'],
++  'armadura de placas': ['Protección completa de acero.', 'CA 18. Desventaja en Sigilo.'],
++  'escudo': ['Se sujeta con un brazo.', '+2 a la CA.'],
++  'escudo de madera': ['Se sujeta con un brazo.', '+2 a la CA.'],
++  'escudo de templario': ['Se sujeta con un brazo.', '+2 a la CA.'],
++  'pocion de curacion': ['Frasco con un líquido rojo.', 'Recupera 2d4 + 2 PG.'],
++  'antidoto': ['Remedio contra venenos.', 'Ventaja contra el estado envenenado durante 1 hora.'],
++  'raciones': ['Comida seca para viajar.', 'Alimento para un día.'],
++  'antorcha': ['Palo con la punta inflamable.', 'Luz durante 1 hora.'],
++  'frasco de aceite': ['Aceite inflamable.', 'Alimenta lámparas; puede arrojarse.'],
++  'cuerda de canamo': ['15 metros de cuerda.', 'Sirve para trepar, atar o arrastrar.'],
++  'kit de sanador': ['Vendas y ungüentos.', 'Estabiliza a una criatura con 0 PG. 10 usos.'],
++  'herramientas de ladron': ['Ganzúas y utensilios finos.', 'Permite abrir cerraduras y desarmar trampas.'],
++  'mochila': ['Bolsa que se lleva a la espalda.', 'Guarda tu equipo.'],
++  'saco de dormir': ['Manta enrollable.', 'Descanso más cómodo al raso.'],
++  'palanca': ['Barra de hierro.', 'Ventaja al hacer palanca.'],
++  'yesquero': ['Pedernal, eslabón y yesca.', 'Enciende fuego.'],
++  'foco arcano': ['Objeto que canaliza magia.', 'Sustituye componentes sin coste.'],
++  'simbolo sagrado': ['Emblema de tu deidad.', 'Foco para conjuros divinos.'],
++  'componentes': ['Materiales y foco para magia.', 'Permite lanzar conjuros con componentes.'],
++  'componentes y foco arcano': ['Materiales y foco para magia.', 'Permite lanzar conjuros con componentes.'],
++  'grimorio': ['Libro de conjuros.', 'Guarda tus conjuros preparables.'],
++  'disfraz': ['Ropa y accesorios.', 'Ayuda a hacerte pasar por otra persona.'],
++  'kit de artista': ['Útiles para actuar.', 'Equipo para espectáculos.'],
++  'paquete de explorador': ['Conjunto de utensilios de aventura.', 'Reúne equipo básico en un solo bulto.'],
++  'paquete de sacerdote': ['Conjunto de utensilios de aventura.', 'Reúne equipo básico en un solo bulto.'],
++  'paquete de erudito': ['Conjunto de utensilios de aventura.', 'Reúne equipo básico en un solo bulto.'],
++  'paquete de dungeonero': ['Conjunto de utensilios de aventura.', 'Reúne equipo básico en un solo bulto.'],
++  'paquete de granuja': ['Conjunto de utensilios de aventura.', 'Reúne equipo básico en un solo bulto.'],
++  'ropa arcana': ['Ropa cómoda, sin armadura.', 'No aporta CA por sí sola.'],
++  'ropa de erudito': ['Ropa cómoda, sin armadura.', 'No aporta CA por sí sola.'],
++  'vestiduras de monje': ['Ropa cómoda, sin armadura.', 'No aporta CA por sí sola.'],
++  'ropa de explorador (sin armadura)': ['Ropa cómoda, sin armadura.', 'No aporta CA por sí sola.'],
++};
++
++const FALLBACK = {
++  weapon: ['Un arma.', 'Permite atacar; revisa su daño con el DM.'],
++  armor: ['Una protección para el cuerpo.', 'Mejora la defensa; revisa su CA con el DM.'],
++  shield: ['Un escudo.', '+2 a la CA.'],
++  consumable: ['Se gasta al usarlo.', 'Efecto por definir con el DM.'],
++};
++
++/** Descripción y aporte de un objeto. Lo que escriba el usuario en `effect` tiene prioridad. */
++export function describeItem(item) {
++  const name = normalizeText(item?.name)
++    .replace(/\s*\+[1-3]\b/, '')
++    .replace(/\s*\((x\d+|1 dia|equipada|\+2 ca)\)/, '');
++  const category = inferItemCategory(item);
++  const [description, base] = (Object.hasOwn(ITEM_INFO, name) && ITEM_INFO[name]) || FALLBACK[category]
++    || [`${getCategoryMeta(category).label}.`, 'Sin bonificación definida.'];
++  const bonus = String(item?.name || '').match(/\+([1-3])\b(?!\s*CA)/)?.[1];
++  const magic = !bonus ? '' : ['armor', 'shield'].includes(category) ? ` +${bonus} mágico a la CA.`
++    : category === 'weapon' ? ` +${bonus} mágico al ataque y al daño.` : '';
++  return { description, effect: item?.effect?.trim() || base + magic };
++}
+diff --git a/src/data/itemInfo.test.js b/src/data/itemInfo.test.js
+new file mode 100644
+index 0000000..c768483
+--- /dev/null
++++ b/src/data/itemInfo.test.js
+@@ -0,0 +1,18 @@
++import { describe, expect, it } from 'vitest';
++import { describeItem } from './itemInfo';
++import { EQUIPMENT_CATALOG } from './equipmentCatalog';
++import { STARTING_ITEM_PARTS } from './startingItems';
++
++describe('describeItem', () => {
++  it('cubre el catálogo y el equipo inicial', () => {
++    [...EQUIPMENT_CATALOG, ...Object.values(STARTING_ITEM_PARTS).flat()].forEach((item) => {
++      const info = describeItem(item);
++      expect(info.description, item.name).not.toMatch(/^(Un arma|Una protección|Se gasta|Equipo \/)/);
++      expect(info.effect).toBeTruthy();
++    });
++  });
++  it('suma el bono mágico y respeta lo escrito por el usuario', () => {
++    expect(describeItem({ name: 'Espada Larga +1' }).effect).toContain('+1 mágico');
++    expect(describeItem({ name: 'Anillo', effect: '+1 a salvaciones' }).effect).toBe('+1 a salvaciones');
++  });
++});
+diff --git a/src/index.css b/src/index.css
+index 888bc27..6104c8f 100644
+--- a/src/index.css
++++ b/src/index.css
+@@ -54,6 +54,24 @@
+   color-scheme: dark;
+ }
+ 
++:root {
++  --rarity-comun: #cbd5e1;
++  --rarity-pocoComun: #22c55e;
++  --rarity-raro: #60a5fa;
++  --rarity-muyRaro: #c084fc;
++  --rarity-legendario: #fbbf24;
++  --rarity-artefacto: #fb3b5c;
++}
++
++:root[data-theme="pergamino"] {
++  --rarity-comun: #4b5563;
++  --rarity-pocoComun: #166534;
++  --rarity-raro: #1d4ed8;
++  --rarity-muyRaro: #7e22ce;
++  --rarity-legendario: #9a5b00;
++  --rarity-artefacto: #b0102f;
++}
++
+ :root[data-theme="pergamino"] {
+   --bg-canvas: #f2ecdf;
+   --bg-surface-1: #fffaf0;
+diff --git a/src/pages/BuilderPage.jsx b/src/pages/BuilderPage.jsx
+index 27d8441..bc22f36 100644
+--- a/src/pages/BuilderPage.jsx
++++ b/src/pages/BuilderPage.jsx
+@@ -505,7 +505,7 @@ function Forge({ draftKey, onReset }) {
+       casting: isThirdCasterSubclass(cls.name, selectedSubclass) ? 'int' : cls.casting,
+       pactLevel,
+       coins: { pc: 0, pp: 0, pe: 0, po: 150, ppt: 0 },
+-      inventory: equipment.map((e) => ({ name: e.name, weight: e.weight, quantity: e.quantity ?? 1 })),
++      inventory: equipment.map((e) => ({ name: e.name, weight: e.weight, quantity: e.quantity ?? 1, rarity: 'comun' })),
+       resources: speciesOutcome.resources,
+       traits: [
+         { name: `Rasgos de ${lineage.name}`, desc: lineage.traits },
+diff --git a/src/pages/SheetPage.jsx b/src/pages/SheetPage.jsx
+index 644e13c..978daa9 100644
+--- a/src/pages/SheetPage.jsx
++++ b/src/pages/SheetPage.jsx
+@@ -892,7 +892,7 @@ export default function SheetPage() {
+       quantity,
+       ...(itemForm.category ? { category: itemForm.category } : {}),
+       ...(itemForm.slot ? { slot: itemForm.slot } : {}),
+-      ...(itemForm.rarity && itemForm.rarity !== 'comun' ? { rarity: itemForm.rarity } : {}),
++      rarity: itemForm.rarity || 'comun',
+       ...(itemForm.consumable || itemForm.category === 'consumable' ? { consumable: true } : {}),
+       ...(itemForm.notes?.trim() ? { notes: itemForm.notes.trim() } : {}),
+       ...(itemForm.maxUses ? { maxUses: itemForm.maxUses, uses: itemForm.maxUses } : {}),
+diff --git a/src/utils/importCharacter.js b/src/utils/importCharacter.js
+index 0bd3130..4796020 100644
+--- a/src/utils/importCharacter.js
++++ b/src/utils/importCharacter.js
+@@ -1,3 +1,4 @@
++import { RARITIES } from './inventoryVisual.js';
+ import { toMetricCharacter } from './character';
+ import { normalizePortraitFocus } from './portraitFocus';
+ 
+@@ -101,6 +102,8 @@ export function normalizeCharacter(raw, index = 0) {
+               name: item.name,
+               weight: isNumber(item.weight) ? item.weight : 0,
+               ...(autoEquipped ? { equipped: true } : {}),
++              ...(RARITIES[item.rarity] ? { rarity: item.rarity } : {}),
++              ...(typeof item.effect === 'string' && item.effect ? { effect: item.effect.slice(0, 160) } : {}),
+               ...(typeof item.notes === 'string' && item.notes ? { notes: item.notes.slice(0, 240) } : {}),
+             };
+           })
+diff --git a/src/utils/inventoryVisual.js b/src/utils/inventoryVisual.js
+index b476f21..75846c9 100644
+--- a/src/utils/inventoryVisual.js
++++ b/src/utils/inventoryVisual.js
+@@ -1,9 +1,10 @@
+ export const RARITIES = {
+-  comun: { id: 'comun', label: 'Común', color: '#94a3b8', icon: 'circle', rank: 0 },
+-  pocoComun: { id: 'pocoComun', label: 'Poco común', color: '#22c55e', icon: 'auto_awesome', rank: 1 },
+-  raro: { id: 'raro', label: 'Raro', color: '#60a5fa', icon: 'diamond', rank: 2 },
+-  muyRaro: { id: 'muyRaro', label: 'Muy raro', color: '#c084fc', icon: 'stars', rank: 3 },
+-  legendario: { id: 'legendario', label: 'Legendario', color: '#fbbf24', icon: 'workspace_premium', rank: 4 },
++  comun: { id: 'comun', label: 'Común', color: 'var(--rarity-comun)', icon: 'circle', rank: 0 },
++  pocoComun: { id: 'pocoComun', label: 'Poco común', color: 'var(--rarity-pocoComun)', icon: 'auto_awesome', rank: 1 },
++  raro: { id: 'raro', label: 'Raro', color: 'var(--rarity-raro)', icon: 'diamond', rank: 2 },
++  muyRaro: { id: 'muyRaro', label: 'Muy raro', color: 'var(--rarity-muyRaro)', icon: 'stars', rank: 3 },
++  legendario: { id: 'legendario', label: 'Legendario', color: 'var(--rarity-legendario)', icon: 'workspace_premium', rank: 4 },
++  artefacto: { id: 'artefacto', label: 'Artefacto', color: 'var(--rarity-artefacto)', icon: 'local_fire_department', rank: 5 },
+ };
+ 
+ export const EQUIPMENT_SLOTS = [
+@@ -134,6 +135,7 @@ export function itemRarity(item) {
+     if (key) return getRarity(key);
+   }
+   const name = String(item?.name || '');
++  if (/\bartefacto\b/i.test(name)) return RARITIES.artefacto;
+   if (/\blegendari[oa]\b/i.test(name)) return RARITIES.legendario;
+   if (/\bmuy rar[oa]\b|\+3\b/i.test(name)) return RARITIES.muyRaro;
+   if (/\brar[oa]\b|\+2\b/i.test(name)) return RARITIES.raro;
+diff --git a/src/utils/rarity.test.js b/src/utils/rarity.test.js
+new file mode 100644
+index 0000000..df19089
+--- /dev/null
++++ b/src/utils/rarity.test.js
+@@ -0,0 +1,13 @@
++import { describe, expect, it } from 'vitest';
++import { itemRarity, RARITIES, RARITY_OPTIONS } from './inventoryVisual';
++
++describe('rarezas', () => {
++  it('ofrece las seis, cada una con su color', () => {
++    expect(RARITY_OPTIONS).toHaveLength(6);
++    expect(new Set(Object.values(RARITIES).map((r) => r.color)).size).toBe(6);
++  });
++  it('todo objeto tiene rareza y reconoce los artefactos', () => {
++    expect(itemRarity({ name: 'Cuerda' }).id).toBe('comun');
++    expect(itemRarity({ name: 'Orbe', rarity: 'artefacto' }).rank).toBe(5);
++  });
++});

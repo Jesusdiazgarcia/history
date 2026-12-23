@@ -1,0 +1,311 @@
+diff --git a/src/data/startingItems.js b/src/data/startingItems.js
+new file mode 100644
+index 0000000..226cfc3
+--- /dev/null
++++ b/src/data/startingItems.js
+@@ -0,0 +1,83 @@
++// Entradas del equipo inicial que agrupan varios objetos. El peso es por unidad.
++export const STARTING_ITEM_PARTS = {
++  'Cota de Escamas + Escudo': [
++    { name: 'Cota de Escamas', weight: 20.4, note: 'CA 14 + DES (máx. 2)' },
++    { name: 'Escudo', weight: 2.7, note: '+2 a la CA' },
++  ],
++  'Cuero + Escudo de Madera': [
++    { name: 'Armadura de Cuero', weight: 4.5, note: 'CA 11 + DES' },
++    { name: 'Escudo de Madera', weight: 2.7, note: '+2 a la CA' },
++  ],
++  'Cota de Malla + Escudo': [
++    { name: 'Cota de Malla', weight: 24.9, note: 'CA 16' },
++    { name: 'Escudo', weight: 2.7, note: '+2 a la CA' },
++  ],
++  'Cota de Malla + Escudo de Templario': [
++    { name: 'Cota de Malla', weight: 24.9, note: 'CA 16' },
++    { name: 'Escudo de Templario', weight: 2.7, note: '+2 a la CA' },
++  ],
++  'Hacha Grande + Jabalinas (x4)': [
++    { name: 'Hacha Grande', weight: 3.2, note: '1d12 cortante' },
++    { name: 'Jabalina', weight: 0.9, note: '1d6 perforante, arrojadiza', quantity: 4 },
++  ],
++  'Estoque + Daga': [
++    { name: 'Estoque', weight: 0.9, note: '1d8 perforante' },
++    { name: 'Daga', weight: 0.5, note: '1d4 perforante' },
++  ],
++  'Dagas (x2) + Foco Arcano': [
++    { name: 'Daga', weight: 0.5, note: '1d4 perforante', quantity: 2 },
++    { name: 'Foco Arcano', weight: 0.5, note: 'Para lanzar conjuros' },
++  ],
++  'Maza + Símbolo Sagrado': [
++    { name: 'Maza', weight: 1.8, note: '1d6 contundente' },
++    { name: 'Símbolo Sagrado', weight: 0.5, note: 'Foco para conjuros' },
++  ],
++  'Bastón + Hoz': [
++    { name: 'Bastón', weight: 1.8, note: '1d6 contundente' },
++    { name: 'Hoz', weight: 0.9, note: '1d4 cortante' },
++  ],
++  'Arco Largo + Flechas (x20)': [
++    { name: 'Arco Largo', weight: 0.9, note: '1d8 perforante' },
++    { name: 'Flecha', weight: 0.05, note: 'Munición', quantity: 20 },
++  ],
++  'Espada Larga + Jabalinas (x5)': [
++    { name: 'Espada Larga', weight: 1.4, note: '1d8 cortante' },
++    { name: 'Jabalina', weight: 0.9, note: '1d6 perforante, arrojadiza', quantity: 5 },
++  ],
++  'Bastón + Daga': [
++    { name: 'Bastón', weight: 1.8, note: '1d6 contundente' },
++    { name: 'Daga', weight: 0.5, note: '1d4 perforante' },
++  ],
++  'Bastón + Dardos (x10)': [
++    { name: 'Bastón', weight: 1.8, note: '1d6 contundente' },
++    { name: 'Dardo', weight: 0.1, note: '1d4 perforante, arrojadizo', quantity: 10 },
++  ],
++  'Dagas (x2) + Ballesta Ligera': [
++    { name: 'Daga', weight: 0.5, note: '1d4 perforante', quantity: 2 },
++    { name: 'Ballesta Ligera', weight: 2.3, note: '1d8 perforante' },
++  ],
++  'Dagas (x2)': [
++    { name: 'Daga', weight: 0.5, note: '1d4 perforante', quantity: 2 },
++  ],
++  'Herramientas de Ladrón + Disfraz': [
++    { name: 'Herramientas de Ladrón', weight: 0.5, note: 'Ganzúas y espejo' },
++    { name: 'Disfraz', weight: 1.4, note: 'Para hacerte pasar por otro' },
++  ],
++  'Grimorio + componentes': [
++    { name: 'Grimorio', weight: 1.4, note: 'Tus conjuros escritos' },
++    { name: 'Componentes', weight: 0.9, note: 'Materiales para conjuros' },
++  ],
++};
++
++/** Convierte una entrada agrupada en objetos individuales; el resto queda igual. */
++export function splitStartingItem(item) {
++  const parts = Object.hasOwn(STARTING_ITEM_PARTS, item?.name) ? STARTING_ITEM_PARTS[item.name] : null;
++  if (!parts) return [item];
++  return parts.map(({ name, weight, quantity = 1 }, i) => ({
++    // Rareza, notas y sintonización se quedan solo en el primer objeto.
++    ...(i === 0 ? item : item.equipped ? { equipped: true } : {}),
++    name,
++    weight,
++    quantity: quantity * (Number(item.quantity) || 1),
++  }));
++}
+diff --git a/src/pages/BuilderPage.jsx b/src/pages/BuilderPage.jsx
+index 3ae9b41..27d8441 100644
+--- a/src/pages/BuilderPage.jsx
++++ b/src/pages/BuilderPage.jsx
+@@ -1,3 +1,4 @@
++import { STARTING_ITEM_PARTS } from '../data/startingItems';
+ import { useEffect, useMemo, useRef, useState } from 'react';
+ import { useNavigate } from 'react-router-dom';
+ import { useReturn } from '../utils/navigation';
+@@ -113,87 +114,93 @@ const GOLD = {
+ const EQUIPMENT = {
+   Bárbaro: [
+     { label: 'Defensa', name: 'Ropa de Explorador (sin armadura)', note: 'CA Resultante: 14 (10 + DES + CON)', weight: 0.9, ornate: true },
+-    { label: 'Arma Principal', name: 'Hacha Grande + Jabalinas (x4)', note: 'Impacto: +5 · Daño: 1d12+3', weight: 6.8, ornate: true },
++    { label: 'Armas y foco', name: 'Hacha Grande + Jabalinas (x4)', note: 'Impacto: +5 · Daño: 1d12+3', weight: 6.8, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
+     GOLD,
+   ],
+   Bardo: [
+     { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 5.9, ornate: true },
+-    { label: 'Arma Principal', name: 'Estoque + Daga', note: 'Impacto: +5 · Daño: 1d8+3', weight: 2.3, ornate: true },
++    { label: 'Armas y foco', name: 'Estoque + Daga', note: 'Impacto: +5 · Daño: 1d8+3', weight: 2.3, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Kit de Artista', note: 'Laúd, disfraz, velas, perfume.', weight: 5.4 },
+     { label: 'Foco', name: 'Componentes y foco arcano', note: 'Necesario para conjuros de bardo.', weight: 0.5 },
+     GOLD,
+   ],
+   Brujo: [
+     { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 5.9, ornate: true },
+-    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +5 · Daño: 1d4+3', weight: 1.4, ornate: true },
++    { label: 'Armas y foco', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +5 · Daño: 1d4+3', weight: 1.4, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 3.6 },
+     GOLD,
+   ],
+   Clérigo: [
+-    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.3, ornate: true },
+-    { label: 'Arma Principal', name: 'Maza + Símbolo Sagrado', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.7, ornate: true },
++    { label: 'Defensa', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.3, ornate: true },
++    { label: 'Armas y foco', name: 'Maza + Símbolo Sagrado', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.7, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Sacerdote', note: 'Vestiduras, incienso, raciones.', weight: 9.1 },
+     GOLD,
+   ],
+   Druida: [
+-    { label: 'Armadura y Escudo', name: 'Cuero + Escudo de Madera', note: 'CA Resultante: 14 (12 + 2 escudo)', weight: 8.2, ornate: true },
+-    { label: 'Arma Principal', name: 'Bastón + Hoz', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
++    { label: 'Defensa', name: 'Cuero + Escudo de Madera', note: 'CA Resultante: 14 (12 + 2 escudo)', weight: 8.2, ornate: true },
++    { label: 'Armas y foco', name: 'Bastón + Hoz', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
+     GOLD,
+   ],
+   Explorador: [
+-    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.8, ornate: true },
+-    { label: 'Arma Principal', name: 'Arco Largo + Flechas (x20)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 1.4, ornate: true },
++    { label: 'Defensa', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.8, ornate: true },
++    { label: 'Armas y foco', name: 'Arco Largo + Flechas (x20)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 1.4, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
+     GOLD,
+   ],
+   Guerrero: [
+-    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 29.5, ornate: true },
+-    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 5.9, ornate: true },
++    { label: 'Defensa', name: 'Cota de Malla + Escudo', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 29.5, ornate: true },
++    { label: 'Armas y foco', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 5.9, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
+     GOLD,
+   ],
+   Hechicero: [
+     { label: 'Armadura', name: 'Ropa Arcana', note: 'CA Resultante: 12 (10 + DES)', weight: 1.4, ornate: true },
+-    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +4 · Daño: 1d4+2', weight: 1.4, ornate: true },
++    { label: 'Armas y foco', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +4 · Daño: 1d4+2', weight: 1.4, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Dungeonero', note: 'Palanqueta, púas, cuerda, antorchas.', weight: 5.4 },
+     GOLD,
+   ],
+   Mago: [
+     { label: 'Armadura', name: 'Ropa de Erudito', note: 'CA Resultante: 12 (10 + DES)', weight: 1.4, ornate: true },
+-    { label: 'Arma Principal', name: 'Bastón + Daga', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
++    { label: 'Armas y foco', name: 'Bastón + Daga', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
+     { label: 'Grimorio', name: 'Grimorio + componentes', note: 'Tus conjuros escritos y foco arcano.', weight: 1.8 },
+     { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 3.6 },
+     GOLD,
+   ],
+   Monje: [
+     { label: 'Defensa', name: 'Vestiduras de Monje', note: 'CA Resultante: 15 (10 + DES + SAB)', weight: 1.4, ornate: true },
+-    { label: 'Arma Principal', name: 'Bastón + Dardos (x10)', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
++    { label: 'Armas y foco', name: 'Bastón + Dardos (x10)', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
+     GOLD,
+   ],
+   Paladín: [
+-    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo de Templario', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 27.7, ornate: true },
+-    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+2', weight: 5.9, ornate: true },
++    { label: 'Defensa', name: 'Cota de Malla + Escudo de Templario', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 27.7, ornate: true },
++    { label: 'Armas y foco', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+2', weight: 5.9, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
+     GOLD,
+   ],
+   Pícaro: [
+     { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 14', weight: 5.9, ornate: true },
+-    { label: 'Arma Principal', name: 'Dagas (x2) + Ballesta Ligera', note: 'Impacto: +5 · Daño: 1d4+3', weight: 3.2, ornate: true },
++    { label: 'Armas y foco', name: 'Dagas (x2) + Ballesta Ligera', note: 'Impacto: +5 · Daño: 1d4+3', weight: 3.2, ornate: true },
+     { label: 'Herramientas', name: 'Herramientas de Ladrón + Disfraz', note: 'Ganzúas, espejo, cuerdas.', weight: 1.8 },
+     { label: 'Paquete de Equipo', name: 'Paquete de Granuja', note: 'Mochila, cuerda, campana, yeso.', weight: 4.5 },
+     GOLD,
+   ],
+   default: [
+     { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 5.9, ornate: true },
+-    { label: 'Arma Principal', name: 'Dagas (x2)', note: 'Impacto: +4 · Daño: 1d4+2', weight: 0.9, ornate: true },
++    { label: 'Armas y foco', name: 'Dagas (x2)', note: 'Impacto: +4 · Daño: 1d4+2', weight: 0.9, ornate: true },
+     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
+     GOLD,
+   ],
+ };
+ 
++// Cada objeto se muestra y se guarda por separado.
++const startingEquipment = (className) => (EQUIPMENT[className] || EQUIPMENT.default).flatMap((entry) => {
++  const parts = STARTING_ITEM_PARTS[entry.name];
++  return parts ? parts.map((item) => ({ ...item, label: entry.label, ornate: entry.ornate })) : [entry];
++});
++
+ const buildSlots = (classDef, lvl, subclass) =>
+   isThirdCasterSubclass(classDef.name, subclass)
+     ? buildClassSlots('third', lvl)
+@@ -464,7 +471,7 @@ function Forge({ draftKey, onReset }) {
+ 
+     const { slots, pactSlots, pactLevel } = buildSlots(cls, level, selectedSubclass);
+ 
+-    const equipment = (EQUIPMENT[cls.name] || EQUIPMENT.default).filter((e) => e.weight > 0);
++    const equipment = startingEquipment(cls.name).filter((e) => e.weight > 0);
+ 
+     const saved = addCharacter({
+       id,
+@@ -498,7 +505,7 @@ function Forge({ draftKey, onReset }) {
+       casting: isThirdCasterSubclass(cls.name, selectedSubclass) ? 'int' : cls.casting,
+       pactLevel,
+       coins: { pc: 0, pp: 0, pe: 0, po: 150, ppt: 0 },
+-      inventory: equipment.map((e) => ({ name: e.name, weight: e.weight })),
++      inventory: equipment.map((e) => ({ name: e.name, weight: e.weight, quantity: e.quantity ?? 1 })),
+       resources: speciesOutcome.resources,
+       traits: [
+         { name: `Rasgos de ${lineage.name}`, desc: lineage.traits },
+@@ -514,7 +521,7 @@ function Forge({ draftKey, onReset }) {
+     navigate(`/hoja/${id}`, { replace: true });
+   };
+ 
+-  const equipment = EQUIPMENT[cls.name] || EQUIPMENT.default;
++  const equipment = startingEquipment(cls.name);
+ 
+   return (
+     <div
+@@ -1044,7 +1051,7 @@ function Forge({ draftKey, onReset }) {
+                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
+                   {equipment.map((item) => (
+                     <div
+-                      key={item.label}
++                      key={item.name}
+                       className={`p-md rounded-lg bg-surface-2 flex flex-col gap-xs ${
+                         item.ornate ? 'border-ornate' : 'border-subtle'
+                       }`}
+@@ -1056,7 +1063,9 @@ function Forge({ draftKey, onReset }) {
+                       >
+                         {item.label}
+                       </span>
+-                      <span className="text-body-md font-semibold text-text-primary">{item.name}</span>
++                      <span className="text-body-md font-semibold text-text-primary">
++                        {item.name}{item.quantity > 1 ? ` ×${item.quantity}` : ''}
++                      </span>
+                       <span className="text-body-sm text-text-secondary">{item.note}</span>
+                     </div>
+                   ))}
+diff --git a/src/utils/character.js b/src/utils/character.js
+index 0e65ad4..3679fe0 100644
+--- a/src/utils/character.js
++++ b/src/utils/character.js
+@@ -1,3 +1,4 @@
++import { STARTING_ITEM_PARTS, splitStartingItem } from '../data/startingItems.js';
+ import { SKILLS } from '../data/skills.js';
+ import { classifyItem } from './inventoryVisual.js';
+ 
+@@ -922,7 +923,15 @@ export const toMetricDistanceText = (text) => {
+     .replace(/(\d+(?:[.,]\d+)?)\s*(?:ft|feet|foot|pies|pie)\b/gi, (_, value) => `${toMeters(value)} m`);
+ };
+ 
+-export const toMetricCharacter = (char) => {
++// Fichas creadas antes de separar los objetos agrupados del equipo inicial.
++export const splitGroupedItems = (char) => {
++  if (!char?.inventory?.some((item) => Object.hasOwn(STARTING_ITEM_PARTS, item?.name))) return char;
++  return { ...char, inventory: char.inventory.flatMap(splitStartingItem) };
++};
++
++export const toMetricCharacter = (char) => splitGroupedItems(convertToMetric(char));
++
++const convertToMetric = (char) => {
+   if (char?.measurementSystem === 'metric') return char;
+   return {
+     ...char,
+diff --git a/src/utils/splitItems.test.js b/src/utils/splitItems.test.js
+new file mode 100644
+index 0000000..7db8f51
+--- /dev/null
++++ b/src/utils/splitItems.test.js
+@@ -0,0 +1,22 @@
++import { describe, expect, it } from 'vitest';
++import { STARTING_ITEM_PARTS } from '../data/startingItems';
++import { computeArmorAc, splitGroupedItems, toMetricCharacter } from './character';
++
++const sheet = (item) => ({ measurementSystem: 'metric', stats: { des: 10 }, inventory: [item] });
++
++describe('objetos agrupados del equipo inicial', () => {
++  it('separa armadura y escudo, y el escudo suma a la CA', () => {
++    const next = toMetricCharacter(sheet({ name: 'Cota de Malla + Escudo', weight: 29.5, equipped: true }));
++    expect(next.inventory.map((item) => item.name)).toEqual(['Cota de Malla', 'Escudo']);
++    expect(computeArmorAc(next)).toBe(18);
++  });
++  it('separa las armas y conserva las cantidades', () => {
++    const next = splitGroupedItems(sheet({ name: 'Espada Larga + Jabalinas (x5)', weight: 5.9 }));
++    expect(next.inventory.map(({ name, quantity }) => [name, quantity]))
++      .toEqual([['Espada Larga', 1], ['Jabalina', 5]]);
++    expect(splitGroupedItems(next)).toBe(next);
++  });
++  it('ningún objeto resultante sigue agrupado', () => {
++    Object.values(STARTING_ITEM_PARTS).flat().forEach(({ name }) => expect(name).not.toMatch(/\+|\(x/));
++  });
++});

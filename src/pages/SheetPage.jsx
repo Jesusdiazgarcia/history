@@ -1266,8 +1266,11 @@ export default function SheetPage() {
       setTrayOpen(window.matchMedia('(min-width: 960px)').matches);
     }
   };
+  const showMagic = hasGrimoire(char);
+  // La pestaña se recuerda entre fichas: sin magia, volvemos a Combate.
+  const activeTab = tab === 'magia' && !showMagic ? 'combate' : tab;
   const sheetSectionVisibility = (section) =>
-    tab === section ? 'flex' : 'hidden';
+    activeTab === section ? 'flex' : 'hidden';
   const spellSlots = characterSpellSlots(char);
   const pactSlots = characterPactSlots(char);
   const slotLevels = [
@@ -1476,20 +1479,20 @@ export default function SheetPage() {
         </div>
 
         <nav aria-label="Secciones de hoja" className="border-t border-outline/30 bg-surface-1/95">
-          <div className="mx-auto grid max-w-5xl grid-cols-4 gap-xs px-sm py-xs lg:px-lg">
+          <div className={`mx-auto grid max-w-5xl ${showMagic ? 'grid-cols-4' : 'grid-cols-3'} gap-xs px-sm py-xs lg:px-lg`}>
             {[
               ['atributos', 'Atributos'],
               ['combate', 'Combate'],
               ['magia', 'Magia'],
               ['equipo', 'Equipo'],
-            ].map(([key, label]) => (
+            ].filter(([key]) => key !== 'magia' || showMagic).map(([key, label]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
-                aria-pressed={tab === key}
+                aria-pressed={activeTab === key}
                 className={`min-h-11 rounded py-sm text-label-sm font-semibold transition-colors ${
-                  tab === key
+                  activeTab === key
                     ? 'bg-surface-2 text-accent-gold border border-accent-gold/40'
                     : 'text-text-secondary hover:text-text-primary'
                 }`}
@@ -1635,7 +1638,7 @@ export default function SheetPage() {
                   )}
                   {armorEffects.nonProficient && (
                     <span className="rounded-full border border-semantic-warning/40 bg-semantic-warning/10 px-sm py-xs text-label-sm font-semibold text-semantic-warning">
-                      Armadura sin competencia: desventaja en FUE/DES y no puedes lanzar conjuros
+                      Armadura sin competencia: desventaja en FUE/DES{showMagic && ' y no puedes lanzar conjuros'}
                     </span>
                   )}
                   {armorEffects.speedPenalty > 0 && (
@@ -1778,17 +1781,19 @@ export default function SheetPage() {
               </div>
             </details>
             <div className="mt-md flex flex-wrap gap-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setQuickTurnOpen(false);
-                  setTab('magia');
-                }}
-                className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 px-md text-label-sm text-semantic-magic"
-              >
-                <Icon name="auto_stories" size={16} />
-                Ver conjuros
-              </button>
+              {showMagic && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickTurnOpen(false);
+                    setTab('magia');
+                  }}
+                  className="inline-flex min-h-11 items-center gap-xs rounded bg-surface-2 px-md text-label-sm text-semantic-magic"
+                >
+                  <Icon name="auto_stories" size={16} />
+                  Ver conjuros
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => performRest('short')}
@@ -2454,89 +2459,91 @@ export default function SheetPage() {
             </section>
 
             {/* Spell slots */}
-            <section
-              className={`${sheetSectionVisibility('magia')} bg-surface-1 border-subtle rounded-lg p-lg flex-col gap-md`}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-sm">
-                <h2 className="epic-heading text-headline-lg text-accent-gold">Espacios de Conjuro</h2>
-                <div className="flex items-center gap-md text-body-sm">
-                  <span className="px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-text-secondary tabular-data">
-                    CD Salvación: <strong className="text-text-primary">{8 + prof + castingMod}</strong>
-                  </span>
-                  <button
-                    onClick={() => rollCheck('Ataque de Conjuro', prof + castingMod, 'attack', null, magicAbility)}
-                    className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border border-semantic-magic/50 text-text-primary font-semibold tabular-data"
-                  >
-                    <span>Ataque {signed(prof + castingMod)}</span>
-                    <Icon name="casino" size={14} className="text-semantic-magic" />
-                  </button>
+            {showMagic && (
+              <section
+                className={`${sheetSectionVisibility('magia')} bg-surface-1 border-subtle rounded-lg p-lg flex-col gap-md`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-sm">
+                  <h2 className="epic-heading text-headline-lg text-accent-gold">Espacios de Conjuro</h2>
+                  <div className="flex items-center gap-md text-body-sm">
+                    <span className="px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-text-secondary tabular-data">
+                      CD Salvación: <strong className="text-text-primary">{8 + prof + castingMod}</strong>
+                    </span>
+                    <button
+                      onClick={() => rollCheck('Ataque de Conjuro', prof + castingMod, 'attack', null, magicAbility)}
+                      className="roll-pill inline-flex items-center gap-xs px-sm py-xs rounded-full bg-surface-2 border border-semantic-magic/50 text-text-primary font-semibold tabular-data"
+                    >
+                      <span>Ataque {signed(prof + castingMod)}</span>
+                      <Icon name="casino" size={14} className="text-semantic-magic" />
+                    </button>
+                  </div>
                 </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-sm text-body-sm">
-                {hasGrimoire(char) && (
-                  <button
-                    onClick={() => navigate(`/grimorio/${char.id}`)}
-                    className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
-                  >
-                    <Icon name="auto_stories" size={14} />
-                    Abrir Grimorio
-                  </button>
-                )}
-                {char.concentration && (
-                  <span className="inline-flex items-center gap-xs px-sm py-xs rounded bg-semantic-magic/10 border border-semantic-magic/40 text-text-primary text-label-sm">
-                    Concentración: <strong>{char.concentration}</strong>
-                  </span>
-                )}
-              </div>
-
-              {slotLevels.length ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-md">
-                  {slotLevels.map((lvl) => {
-                    const arr = lvl === pactSlotKey ? pactSlots : spellSlots[lvl];
-                    const available = arr.filter(Boolean).length;
-                    const isPactTier = lvl === pactSlotKey;
-                      return (
-                        <div
-                          key={lvl}
-                          className={`bg-surface-2 rounded p-md flex flex-col gap-sm border ${
-                            isPactTier ? 'border-semantic-magic/40' : 'border-subtle'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="epic-heading text-label-lg text-text-primary">
-                              {tierLabel(lvl)}
-                            </span>
-                            <span className="text-label-sm text-text-secondary tabular-data">
-                              {available} / {arr.length}
-                            </span>
+  
+                <div className="flex flex-wrap items-center justify-between gap-sm text-body-sm">
+                  {hasGrimoire(char) && (
+                    <button
+                      onClick={() => navigate(`/grimorio/${char.id}`)}
+                      className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
+                    >
+                      <Icon name="auto_stories" size={14} />
+                      Abrir Grimorio
+                    </button>
+                  )}
+                  {char.concentration && (
+                    <span className="inline-flex items-center gap-xs px-sm py-xs rounded bg-semantic-magic/10 border border-semantic-magic/40 text-text-primary text-label-sm">
+                      Concentración: <strong>{char.concentration}</strong>
+                    </span>
+                  )}
+                </div>
+  
+                {slotLevels.length ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-md">
+                    {slotLevels.map((lvl) => {
+                      const arr = lvl === pactSlotKey ? pactSlots : spellSlots[lvl];
+                      const available = arr.filter(Boolean).length;
+                      const isPactTier = lvl === pactSlotKey;
+                        return (
+                          <div
+                            key={lvl}
+                            className={`bg-surface-2 rounded p-md flex flex-col gap-sm border ${
+                              isPactTier ? 'border-semantic-magic/40' : 'border-subtle'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="epic-heading text-label-lg text-text-primary">
+                                {tierLabel(lvl)}
+                              </span>
+                              <span className="text-label-sm text-text-secondary tabular-data">
+                                {available} / {arr.length}
+                              </span>
+                            </div>
+                          <div className="flex items-center gap-sm">
+                            {arr.map((filled, idx) => (
+                              <button
+                                key={idx}
+                                onClick={() => toggleSlot(lvl, idx)}
+                                aria-label={`Ranura ${isPactTier ? `de Pacto nivel ${pactLevel}` : `nivel ${lvl}`} #${idx + 1}${filled ? '' : ' (gastada)'}`}
+                                className={`w-6 h-6 border flex items-center justify-center transition-all hover:scale-110 hover:border-accent-gold ${
+                                  isPactTier ? 'rounded-full' : 'rounded'
+                                } ${
+                                  filled
+                                    ? 'border-semantic-magic bg-semantic-magic'
+                                    : 'border-outline/60 bg-surface-1'
+                                }`}
+                              />
+                            ))}
                           </div>
-                        <div className="flex items-center gap-sm">
-                          {arr.map((filled, idx) => (
-                            <button
-                              key={idx}
-                              onClick={() => toggleSlot(lvl, idx)}
-                              aria-label={`Ranura ${isPactTier ? `de Pacto nivel ${pactLevel}` : `nivel ${lvl}`} #${idx + 1}${filled ? '' : ' (gastada)'}`}
-                              className={`w-6 h-6 border flex items-center justify-center transition-all hover:scale-110 hover:border-accent-gold ${
-                                isPactTier ? 'rounded-full' : 'rounded'
-                              } ${
-                                filled
-                                  ? 'border-semantic-magic bg-semantic-magic'
-                                  : 'border-outline/60 bg-surface-1'
-                              }`}
-                            />
-                          ))}
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-body-sm text-text-secondary">
-                  Este personaje no lanza conjuros.
-                </p>
-              )}
-            </section>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="text-body-sm text-text-secondary">
+                    Este personaje no lanza conjuros.
+                  </p>
+                )}
+              </section>
+            )}
           </div>
 
           {/* ============ RIGHT: ECONOMÍA / INVENTARIO / RASGOS / NOTAS ============ */}
