@@ -33,7 +33,7 @@ import PersonalJournalPanel from '../components/PersonalJournalPanel';
 import { buildJournalKnownReferences } from '../utils/personalJournal';
 import PortraitStateOverlay from '../components/PortraitStateOverlay';
 import { appendDeed } from '../utils/deeds';
-import { equipmentChange } from '../utils/inventoryVisual';
+import { canEquipItem, equipmentChange } from '../utils/inventoryVisual';
 import { announceMechanic, checkMechanic } from '../utils/contextualLearning';
 import { resolvePortraitStates } from '../utils/portraitStates';
 import { useGame } from '../context/GameContext';
@@ -219,7 +219,7 @@ export default function SheetPage() {
   const [trayOpen, setTrayOpen] = useVisitState('trayOpen', () => window.matchMedia('(min-width: 960px)').matches);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingIndex, setEditingIndex] = useState(null);
-  const [itemForm, setItemForm] = useState({ name: '', weight: 1, quantity: 1 });
+  const [itemForm, setItemForm] = useState({ name: '', weight: 1, quantity: 1, category: '', slot: '', rarity: 'comun' });
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [equipPrompt, setEquipPrompt] = useState(null);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -886,16 +886,40 @@ export default function SheetPage() {
     if (!name) return;
     const weight = Math.max(0, Number(itemForm.weight) || 0);
     const quantity = Math.max(1, Math.floor(Number(itemForm.quantity) || 1));
-    update((c) => ({ ...c, inventory: [...(c.inventory || []), { name, weight, quantity }] }));
-    setItemForm({ name: '', weight: 1, quantity: 1 });
+    const newItem = {
+      name,
+      weight,
+      quantity,
+      ...(itemForm.category ? { category: itemForm.category } : {}),
+      ...(itemForm.slot ? { slot: itemForm.slot } : {}),
+      ...(itemForm.rarity && itemForm.rarity !== 'comun' ? { rarity: itemForm.rarity } : {}),
+      ...(itemForm.category === 'consumable' ? { consumable: true } : {}),
+    };
+    update((c) => ({ ...c, inventory: [...(c.inventory || []), newItem] }));
+    setItemForm({ name: '', weight: 1, quantity: 1, category: '', slot: '', rarity: 'comun' });
     toast(`Objeto añadido: ${name}`, 'gold');
+  };
+
+  const updateItemMeta = (index, patch) => {
+    update((c) => ({
+      ...c,
+      inventory: (c.inventory || []).map((item, i) => {
+        if (i !== index) return item;
+        const next = { ...item, ...patch };
+        if (patch.category === 'consumable') next.consumable = true;
+        if (patch.slot === '') delete next.slot;
+        if (patch.category === '') delete next.category;
+        return next;
+      }),
+    }));
   };
 
   const removeItem = (index) => {
     const removed = (char.inventory || [])[index];
     update((c) => ({ ...c, inventory: c.inventory.filter((_, i) => i !== index) }));
     if (removed) {
-      toast(`Objeto eliminado: ${removed.name}`, 'danger', {
+      const note = removed.attuned ? ' (estaba sintonizado)' : removed.equipped ? ' (estaba equipado)' : '';
+      toast(`Objeto eliminado: ${removed.name}${note}`, 'danger', {
         label: 'Deshacer',
         onClick: () => update((c) => {
           const list = [...(c.inventory || [])];
@@ -907,6 +931,12 @@ export default function SheetPage() {
   };
 
   const toggleEquip = (index, confirmed = false) => {
+    const targetItem = (char.inventory || [])[index];
+    if (!targetItem) return;
+    if (!targetItem.equipped && !canEquipItem(targetItem)) {
+      toast('Los consumibles no se equipan. Cambia su categoría o ranura si quieres equiparlo.', 'gold');
+      return;
+    }
     const change = equipmentChange(char.inventory || [], index);
     if (!change) return;
     const { next: nextInv, replaced } = change;
@@ -2785,6 +2815,7 @@ export default function SheetPage() {
               toggleConsumable={toggleConsumable}
               setItemWeight={setItemWeight}
               setItemQuantity={setItemQuantity}
+              updateItemMeta={updateItemMeta}
               removeItem={removeItem}
               itemForm={itemForm}
               setItemForm={setItemForm}

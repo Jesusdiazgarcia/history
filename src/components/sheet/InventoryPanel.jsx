@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import Icon from '../Icon';
+import AppSelect from '../AppSelect';
 import { coinsWeight } from '../../utils/character';
-import { itemVisual } from '../../utils/inventoryVisual';
+import {
+  CATEGORY_OPTIONS,
+  ITEM_CATEGORIES,
+  RARITY_OPTIONS,
+  SLOT_OPTIONS,
+  canEquipItem,
+  getCategoryMeta,
+  inferItemCategory,
+  itemVisual,
+} from '../../utils/inventoryVisual';
 import { validateInventoryDraft } from '../../utils/economy';
 import CharacterLoadout from './CharacterLoadout';
 import MechanicHelp from '../MechanicHelp';
@@ -16,6 +26,7 @@ export default function InventoryPanel({
   toggleConsumable,
   setItemWeight,
   setItemQuantity,
+  updateItemMeta,
   removeItem,
   itemForm,
   setItemForm,
@@ -27,6 +38,16 @@ export default function InventoryPanel({
 }) {
   const coinWeightKg = coinsWeight(char);
   const [formError, setFormError] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const inventoryItems = (char.inventory || []).map((item, index) => ({
+    item,
+    index,
+    category: inferItemCategory(item),
+    visual: itemVisual(item),
+  }));
+  const visibleItems = categoryFilter === 'all'
+    ? inventoryItems
+    : inventoryItems.filter((entry) => entry.category === categoryFilter);
   const handleAddSubmit = (event) => {
     event.preventDefault();
     const check = validateInventoryDraft(itemForm);
@@ -81,9 +102,43 @@ export default function InventoryPanel({
         </p>
       )}
       <CharacterLoadout char={char} toggleEquip={toggleEquip} />
+      <div className="flex flex-wrap gap-xs" role="group" aria-label="Filtrar inventario por categoría">
+        <button
+          type="button"
+          aria-pressed={categoryFilter === 'all'}
+          onClick={() => setCategoryFilter('all')}
+          className={`min-h-9 rounded-full border px-sm text-label-sm font-semibold ${
+            categoryFilter === 'all'
+              ? 'border-accent-gold bg-accent-gold/15 text-accent-gold'
+              : 'border-outline/30 bg-surface-2 text-text-secondary hover:text-text-primary'
+          }`}
+        >
+          Todas ({inventoryItems.length})
+        </button>
+        {ITEM_CATEGORIES.map((cat) => {
+          const count = inventoryItems.filter((entry) => entry.category === cat.id).length;
+          if (!count && categoryFilter !== cat.id) return null;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              aria-pressed={categoryFilter === cat.id}
+              onClick={() => setCategoryFilter(cat.id)}
+              className={`min-h-9 rounded-full border px-sm text-label-sm font-semibold ${
+                categoryFilter === cat.id
+                  ? 'border-accent-gold bg-accent-gold/15 text-accent-gold'
+                  : 'border-outline/30 bg-surface-2 text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              {cat.label} ({count})
+            </button>
+          );
+        })}
+      </div>
       <ul className="divide-y divide-outline/20 text-body-sm">
-        {(char.inventory || []).map((item, index) => {
-          const visual = itemVisual(item);
+        {visibleItems.map(({ item, index, category, visual }) => {
+          const equipable = item.equipped || canEquipItem(item);
+          const categoryMeta = getCategoryMeta(category);
           return (
           <li key={`${item.name}-${index}`} className="py-xs">
             <details className="group rounded bg-surface-2/50">
@@ -97,9 +152,15 @@ export default function InventoryPanel({
                   <span className={`block truncate ${item.equipped ? 'font-medium text-accent-gold' : 'text-text-primary'}`}>
                     {item.name}
                   </span>
-                  <span className="flex items-center gap-1 text-label-sm" style={{ color: visual.rarity.color }}>
-                    <Icon name={visual.rarity.icon} size={12} />
-                    {visual.rarity.label}
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-label-sm">
+                    <span className="inline-flex items-center gap-1" style={{ color: visual.rarity.color }}>
+                      <Icon name={visual.rarity.icon} size={12} />
+                      {visual.rarity.label}
+                    </span>
+                    <span className="text-text-muted">{categoryMeta.label}</span>
+                    {item.attuned && (
+                      <span className="text-semantic-magic font-semibold">Sintonizado</span>
+                    )}
                   </span>
                 </span>
                 <span className="shrink-0 text-label-sm text-text-secondary">
@@ -111,11 +172,41 @@ export default function InventoryPanel({
                 <button
                   type="button"
                   onClick={() => toggleEquip(index)}
+                  disabled={!equipable}
                   aria-pressed={Boolean(item.equipped)}
-                  className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-text-primary"
+                  title={!equipable ? 'Los consumibles no se equipan' : undefined}
+                  className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-text-primary disabled:opacity-40"
                 >
-                  {item.equipped ? 'Desequipar' : 'Equipar'}
+                  {item.equipped ? 'Desequipar' : equipable ? 'Equipar' : 'Consumible'}
                 </button>
+                {updateItemMeta && (
+                  <>
+                    <div className="col-span-2 sm:col-span-2">
+                      <AppSelect
+                        ariaLabel={`Categoría de ${item.name}`}
+                        value={item.category || ''}
+                        options={CATEGORY_OPTIONS}
+                        onChange={(nextCategory) => updateItemMeta(index, { category: nextCategory })}
+                      />
+                    </div>
+                    <div className="col-span-1 sm:col-span-1">
+                      <AppSelect
+                        ariaLabel={`Ranura de ${item.name}`}
+                        value={item.slot || ''}
+                        options={SLOT_OPTIONS}
+                        onChange={(nextSlot) => updateItemMeta(index, { slot: nextSlot })}
+                      />
+                    </div>
+                    <div className="col-span-1 sm:col-span-1">
+                      <AppSelect
+                        ariaLabel={`Rareza de ${item.name}`}
+                        value={item.rarity || visual.rarity.id}
+                        options={RARITY_OPTIONS}
+                        onChange={(nextRarity) => updateItemMeta(index, { rarity: nextRarity })}
+                      />
+                    </div>
+                  </>
+                )}
                 <label className="flex min-h-11 items-center gap-xs rounded bg-surface-1 px-xs text-label-sm text-text-secondary">
                   <input
                     type="checkbox"
@@ -207,9 +298,11 @@ export default function InventoryPanel({
           </li>
           );
         })}
-        {(char.inventory || []).length === 0 && (
+        {visibleItems.length === 0 && (
           <li className="py-sm text-label-sm text-text-muted">
-            Sin objetos. Añade el primero abajo.
+            {inventoryItems.length === 0
+              ? 'Sin objetos. Añade el primero abajo.'
+              : 'No hay objetos en esta categoría.'}
           </li>
         )}
       </ul>
@@ -247,6 +340,26 @@ export default function InventoryPanel({
           >
             Añadir
           </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-xs">
+          <AppSelect
+            ariaLabel="Categoría del nuevo objeto"
+            value={itemForm.category || ''}
+            options={CATEGORY_OPTIONS}
+            onChange={(category) => { setFormError(''); setItemForm({ ...itemForm, category }); }}
+          />
+          <AppSelect
+            ariaLabel="Ranura del nuevo objeto"
+            value={itemForm.slot || ''}
+            options={SLOT_OPTIONS}
+            onChange={(slot) => { setFormError(''); setItemForm({ ...itemForm, slot }); }}
+          />
+          <AppSelect
+            ariaLabel="Rareza del nuevo objeto"
+            value={itemForm.rarity || 'comun'}
+            options={RARITY_OPTIONS}
+            onChange={(rarity) => { setFormError(''); setItemForm({ ...itemForm, rarity }); }}
+          />
         </div>
         {formError && (
           <p role="alert" className="text-label-sm text-semantic-danger">
