@@ -1,3 +1,4 @@
+import { hasGrimoire } from '../utils/spellcasting';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useGame } from '../context/GameContext';
@@ -30,7 +31,9 @@ export default function AdventureNav({ children }) {
     ['/', 'Inicio', 'home'],
     ['/#personajes', 'Personajes', 'groups'],
     [myTurn && !onTable ? '/mesa#acciones' : '/mesa', myTurn && !onTable ? (save ? 'Salvación' : 'Tu turno') : 'Mesa', myTurn ? 'bolt' : 'casino'],
-    hero ? ['/grimorio/' + hero.id, 'Grimorio', 'auto_stories'] : ['/forja', 'Crear', 'person_add'],
+    !hero ? ['/forja', 'Crear', 'person_add']
+      : hasGrimoire(hero) ? ['/grimorio/' + hero.id, 'Grimorio', 'auto_stories']
+        : ['/hoja/' + hero.id, 'Ficha', 'person'],
   ];
   const tools = [['/dm', 'Campaña', 'shield_person'], ['/combate', 'Combate', 'swords']];
   const links = dm ? [main[0], tools[0], main[2], tools[1]] : main;
@@ -40,9 +43,9 @@ export default function AdventureNav({ children }) {
     ...(hero || dm ? [['/forja', 'Crear personaje', 'person_add']] : []),
     ['/#gestion', 'Gestión de campaña', 'inventory_2'],
     ['/aprender', 'Aprender a jugar', 'school'],
-  ];
+  ].filter(([path], i, all) => all.findIndex(([other]) => other === path) === i);
   const active = path => path === (pathname === '/' ? pathname + hash : pathname) ||
-    (path === '/#personajes' && pathname.startsWith('/hoja/') && !dm);
+    (path === '/#personajes' && pathname.startsWith('/hoja/') && !dm && main[3][0] !== pathname);
   const link = ([path, label, icon]) => (
     <Link key={path} to={path} aria-current={active(path) ? 'page' : undefined}
       className={path === '/mesa#acciones' ? 'turn-link' : ''}

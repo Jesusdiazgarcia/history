@@ -1,3 +1,4 @@
+import { hasGrimoire } from '../utils/spellcasting';
 import { ClassFrame, LifeFill } from '../components/GameArt';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -1320,16 +1321,16 @@ export default function RosterPage() {
                       onClick={(e) => {
                         e.stopPropagation();
                         navigate(
-                          Object.keys(hero.slots || {}).length ? `/grimorio/${hero.id}` : `/hoja/${hero.id}`,
+                          hasGrimoire(hero) ? `/grimorio/${hero.id}` : `/hoja/${hero.id}`,
                         );
                       }}
                       className="inline-flex min-h-11 items-center justify-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md py-sm text-label-lg text-text-secondary transition-[transform,border-color,color,background-color] duration-150 hover:border-accent-gold/50 hover:bg-surface-hover hover:text-accent-gold active:scale-[0.98]"
                     >
                       <Icon
-                        name={Object.keys(hero.slots || {}).length ? 'auto_stories' : 'inventory_2'}
+                        name={hasGrimoire(hero) ? 'auto_stories' : 'inventory_2'}
                         size={18}
                       />
-                      {Object.keys(hero.slots || {}).length ? 'Grimorio' : 'Equipo'}
+                      {hasGrimoire(hero) ? 'Grimorio' : 'Equipo'}
                     </button>
                   </div>
                 </div>

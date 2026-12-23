@@ -1,3 +1,4 @@
+import { hasGrimoire } from '../utils/spellcasting';
 import { ClassFrame, CardArt, LifeFill } from '../components/GameArt';
 import { attackSound, playSound } from '../utils/gameSound';
 import { announceRest } from '../utils/gameArt';
@@ -1414,12 +1415,14 @@ export default function SheetPage() {
                   >
                     <Icon name="swords" size={16} className="text-accent-gold" /> Combate
                   </button>
-                  <button
-                    onClick={() => navigate(`/grimorio/${char.id}`)}
-                    className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
-                  >
-                    <Icon name="auto_stories" size={16} className="text-semantic-magic" /> Grimorio
-                  </button>
+                  {hasGrimoire(char) && (
+                    <button
+                      onClick={() => navigate(`/grimorio/${char.id}`)}
+                      className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
+                    >
+                      <Icon name="auto_stories" size={16} className="text-semantic-magic" /> Grimorio
+                    </button>
+                  )}
                   <button
                     onClick={() => openRulesFor('')}
                     aria-label="Compendio de reglas 5e"
@@ -2471,13 +2474,15 @@ export default function SheetPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-sm text-body-sm">
-                <button
-                  onClick={() => navigate(`/grimorio/${char.id}`)}
-                  className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
-                >
-                  <Icon name="auto_stories" size={14} />
-                  Abrir Grimorio
-                </button>
+                {hasGrimoire(char) && (
+                  <button
+                    onClick={() => navigate(`/grimorio/${char.id}`)}
+                    className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
+                  >
+                    <Icon name="auto_stories" size={14} />
+                    Abrir Grimorio
+                  </button>
+                )}
                 {char.concentration && (
                   <span className="inline-flex items-center gap-xs px-sm py-xs rounded bg-semantic-magic/10 border border-semantic-magic/40 text-text-primary text-label-sm">
                     Concentración: <strong>{char.concentration}</strong>

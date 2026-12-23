@@ -4,6 +4,7 @@ import { advancementLine } from './progression';
 import {
   armorRuleEffects, characterPactSlots, characterSpellSlots, classSpellSlots, effectiveRollMode, isThirdCasterSubclass, parseClassLevels,
 } from './character';
+import { preparationLimits } from './levelDecisions';
 
 const classNames = CLASSES.map(({ name }) => name);
 
@@ -49,6 +50,35 @@ export const getSpellAccess = (character) => {
     granted: grantedSpells(character), styleSpells,
   };
 };
+
+/** Primer nivel de clase en el que el personaje podrá aprender o preparar el conjuro. */
+export const spellUnlock = (spell, character) => {
+  let best = null;
+  for (const entry of parseClassLevels(advancementLine(character?.classLine), classNames)) {
+    const third = isThirdCasterSubclass(entry.name, entry.subclass);
+    if (!spell.classes?.includes(third ? 'Mago' : entry.name)) continue;
+    for (let level = 1; level <= 20; level += 1) {
+      if (maxSlotLevel(classSpellSlots([{ ...entry, level }], CLASSES)) >= spell.level) {
+        if (!best || level < best.level) best = { className: entry.name, level };
+        break;
+      }
+    }
+  }
+  return best;
+};
+
+/** Tiene Grimorio quien posee ranuras (normales o de pacto) o conjuros concedidos o ya preparados. */
+export const hasGrimoire = (character) => {
+  if (!character) return false;
+  const { capacity, granted } = getSpellAccess(character);
+  const count = (list) => list?.size ?? list?.length ?? 0;
+  return capacity > 0 || count(granted) > 0 || count(character.preparedSpells) > 0;
+};
+
+export const spellLimits = (character) => preparationLimits(
+  parseClassLevels(advancementLine(character?.classLine), classNames),
+  { tome: [character?.invocations, character?.classChoices?.invocations].flat().includes('Pacto del grimorio') },
+);
 
 export const getCharacterSpellClasses = (character) => getSpellAccess(character).characterClasses;
 

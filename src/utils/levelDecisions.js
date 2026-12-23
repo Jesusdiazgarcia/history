@@ -96,6 +96,20 @@ const casterFor = (name, subclass) => {
   return { type: 'full', owner: name, prepared, cantrips };
 };
 
+/** Máximo de trucos y de conjuros preparados según las tablas de cada clase. */
+export const preparationLimits = (classLevels, { tome = false } = {}) => classLevels.reduce(
+  (limits, { name, level, subclass }) => {
+    const caster = casterFor(name, subclass);
+    if (!caster) return limits;
+    return {
+      cantrips: limits.cantrips + (caster.cantrips ? atLevel(caster.cantrips, level) : 0),
+      spells: limits.spells + atLevel(caster.prepared, level),
+    };
+  },
+  // El Libro de las sombras añade 3 trucos y 2 rituales.
+  tome ? { cantrips: 3, spells: 2 } : { cantrips: 0, spells: 0 },
+);
+
 const maxSpellLevel = (casterType, classLevel) => {
   const slots = buildClassSlots(casterType, classLevel);
   if (casterType === 'pact') return slots.pactSlots?.length ? slots.pactLevel : 0;

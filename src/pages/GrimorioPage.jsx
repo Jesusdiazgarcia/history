@@ -1,3 +1,5 @@
+import { normalizeText } from '../utils/inventoryFilter';
+import { hasGrimoire } from '../utils/spellcasting';
 import { CardArt } from '../components/GameArt';
 import { playSound } from '../utils/gameSound';
 import PlayGuide from '../components/PlayGuide';
@@ -18,7 +20,6 @@ import { portraitFocusStyle } from '../utils/portraitFocus';
 import {
   spellStats,
   castingAbility,
-  castingModifier,
   signed,
   CASTING_LABEL,
   toMetricDistanceText,
@@ -30,6 +31,8 @@ import {
 import {
   getSpellAccess,
   preparationBlockReason,
+  spellLimits,
+  spellUnlock,
   spellCastBlockReason,
 } from '../utils/spellcasting';
 import { spellCosts } from '../utils/combatSession';
@@ -280,6 +283,7 @@ export default function GrimorioPage() {
   const [filter, setFilter] = useVisitState('spellFilter', 'all');
   const [schoolFilter, setSchoolFilter] = useVisitState('schoolFilter', 'all');
   const [usage, setUsage] = useVisitState('spellUsage', 'any');
+  const [scope, setScope] = useVisitState('spellScope', 'mine');
   const [concOnly, setConcOnly] = useVisitState('concOnly', false);
   const [query, setQuery] = useVisitState('spellQuery', '');
   const [selectedId, setSelectedId] = useVisitState('selectedSpell', 2);
@@ -329,22 +333,22 @@ export default function GrimorioPage() {
   }, [detailOpen, homebrewOpen]);
 
   if (!char) return <Navigate to="/" replace />;
+  if (!hasGrimoire(char)) return <Navigate to={`/hoja/${char.id}`} replace />;
 
   const { dc, attack } = spellStats(char);
   const magicAbility = castingAbility(char);
-  const castingMod = castingModifier(char);
   const preparedIds = preparedIdsFor(char);
   const allSpells = [...SPELLS, ...customSpells];
   const spellAccess = getSpellAccess(char);
-  const isHalfCaster =
-    (char.classLine || '').includes('Paladín') || (char.classLine || '').includes('Explorador');
-  const suggestedPreparedMax = Math.max(
-    1,
-    Math.floor((Number(char.level) || 1) / (isHalfCaster ? 2 : 1)) + castingMod,
-  );
-  const preparedSpellCount = allSpells.filter(
-    (spell) => spell.level > 0 && !spellAccess.granted.has(spell.id) && preparedIds.includes(spell.id) && !preparationBlockReason(spell, spellAccess),
+  const limits = spellLimits(char);
+  const countPrepared = (cantrip) => allSpells.filter(
+    (spell) => (spell.level === 0) === cantrip && preparedIds.includes(spell.id) &&
+      !spellAccess.granted.has(spell.id) && !spellAccess.styleSpells.has(spell.id) &&
+      !preparationBlockReason(spell, spellAccess),
   ).length;
+  const preparedSpellCount = countPrepared(false);
+  const cantripCount = countPrepared(true);
+  const suggestedPreparedMax = limits.spells;
 
   const togglePrepared = (spell) => {
     if (spellAccess.granted.has(spell.id)) return;
@@ -359,6 +363,15 @@ export default function GrimorioPage() {
     if (reason) {
       toast(spellBlockMessage(reason), 'danger');
       return;
+    }
+    if (spell.level === 0 && cantripCount >= limits.cantrips && !spellAccess.styleSpells.has(spell.id)) {
+      // Los trucos de estilo de combate no cuentan contra este límite.
+      const styleClass = [['Guerrero bendito', 'Clérigo'], ['Guerrero druídico', 'Druida']]
+        .some(([style, owner]) => char.fightingStyles?.includes(style) && spell.classes?.includes(owner));
+      if (!styleClass) {
+        toast(`Ya tienes tus ${limits.cantrips} trucos. Quita uno antes de elegir otro.`, 'danger');
+        return;
+      }
     }
     if (spell.level > 0 && preparedSpellCount >= suggestedPreparedMax) {
       toast(
@@ -377,17 +390,26 @@ export default function GrimorioPage() {
 
   const schools = [...new Set(allSpells.map((s) => s.school))].sort((a, b) => a.localeCompare(b, 'es'));
 
+  // 'mine': lo que puede aprender hoy; 'next': lo que desbloqueará al subir; 'all': todo el compendio.
+  const inScope = (spell) => {
+    if (scope === 'all') return true;
+    const reason = preparationBlockReason(spell, spellAccess);
+    if (scope === 'next') return reason === 'level';
+    return !reason || preparedIds.includes(spell.id);
+  };
+
   const matching = allSpells.filter(
     (s) =>
+      inScope(s) &&
       (filter === 'all' ||
         (filter === 'prepared' ? preparedIds.includes(s.id) : String(s.level) === filter)) &&
       (schoolFilter === 'all' || s.school === schoolFilter) &&
       (!concOnly || s.conc) &&
-      s.name.toLowerCase().includes(query.trim().toLowerCase()),
-  );
+      normalizeText(s.name).includes(normalizeText(query)),
+  ).sort((a, b) => a.level - b.level || a.name.localeCompare(b.name, 'es'));
 
   const favorites = char.favoriteSpells || [];
-  const spellLevels = [...new Set(allSpells.map((s) => s.level))].sort((a, b) => a - b);
+  const spellLevels = [...new Set(allSpells.filter(inScope).map((s) => s.level))].sort((a, b) => a - b);
 
   const addHomebrewSpell = (e) => {
     e.preventDefault();
@@ -412,6 +434,7 @@ export default function GrimorioPage() {
       comp: 'V, S',
       dur: 'Instantáneo',
       conc: false,
+      ritual: false,
       desc: '',
       upcast: 'Sin mejora adicional.',
     });
@@ -704,7 +727,7 @@ export default function GrimorioPage() {
               <div className="flex items-center gap-xs flex-wrap">
                 {[
                   ['all', 'Todos'],
-                  ['prepared', `Preparados (${preparedSpellCount}/${suggestedPreparedMax})`],
+                  ['prepared', `Preparados (${preparedSpellCount}/${suggestedPreparedMax}) · Trucos (${cantripCount}/${limits.cantrips})`],
                   ...spellLevels.map((lvl) => [String(lvl), lvl === 0 ? 'Trucos' : `Nivel ${lvl}`]),
                 ].map(([key, label]) => (
                   <button
@@ -764,6 +787,23 @@ export default function GrimorioPage() {
                   <Icon name="add" size={14} />
                   Nuevo
                 </button>
+              </div>
+              <div className="flex flex-wrap gap-xs" role="group" aria-label="Qué conjuros mostrar">
+                {[['mine', 'Los de mi nivel'], ['next', 'Próximos niveles'], ['all', 'Todos']].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={scope === value}
+                    onClick={() => { setScope(value); setFilter('all'); }}
+                    className={`min-h-11 rounded border px-sm text-label-sm font-semibold ${
+                      scope === value
+                        ? 'bg-accent-gold/15 border-accent-gold text-accent-gold'
+                        : 'bg-surface-2 border-subtle text-text-secondary'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
               <input
                 ref={searchRef}
@@ -835,6 +875,11 @@ export default function GrimorioPage() {
                             }${spell.conc ? ' · Concentración' : ''}${spell.ritual ? ' · Ritual' : ''}`
                           : `${levelLabel(spell.level)} · ${spell.school} · ${spell.time}`}
                       </span>
+                      {scope === 'next' && spellUnlock(spell, char) && (
+                        <span className="block text-label-sm text-accent-gold">
+                          Se desbloquea: {spellUnlock(spell, char).className} nivel {spellUnlock(spell, char).level}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-xs shrink-0">
                       <button
