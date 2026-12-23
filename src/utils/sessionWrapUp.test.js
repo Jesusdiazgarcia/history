@@ -3,6 +3,7 @@ import {
   analyzeSessionWrapUp,
   buildSessionArchiveDraft,
   formatPublicSharePreview,
+  formatPublicShareText,
 } from './sessionWrapUp';
 
 describe('session archive draft', () => {
@@ -182,5 +183,26 @@ describe('session archive draft', () => {
     expect(analysis.rewards.reliableMovements).toBe(false);
     expect(analysis.rewards.accumulatedText).toMatch(/acumulado/i);
     expect(analysis.rewards.accumulatedText).toContain('200 PO');
+  });
+
+  it('formats public share text for WhatsApp plain text and Discord Markdown without leaking private fields', () => {
+    const publicPreview = {
+      sessionTitle: 'Sesión 3 · Las criptas',
+      summary: 'Resumen general.\n\n• Hallaron la puerta\n• Derrotaron al guardián',
+      rewards: '200 PX, 45 PO',
+      decisions: 'SECRETO DEL DM',
+      pending: 'PENDIENTE PRIVADO',
+      clues: 'PISTA OCULTA',
+    };
+    const plain = formatPublicShareText(publicPreview, 'plain');
+    const discord = formatPublicShareText(publicPreview, 'discord');
+    expect(plain).toBe(formatPublicSharePreview(publicPreview));
+    expect(discord).toContain('**Sesión 3 · Las criptas**');
+    expect(discord).toContain('- Hallaron la puerta');
+    expect(discord).toContain('**Recompensas confirmadas:** 200 PX, 45 PO');
+    for (const secret of ['SECRETO DEL DM', 'PENDIENTE PRIVADO', 'PISTA OCULTA']) {
+      expect(plain).not.toContain(secret);
+      expect(discord).not.toContain(secret);
+    }
   });
 });

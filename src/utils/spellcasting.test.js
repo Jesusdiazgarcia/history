@@ -93,6 +93,30 @@ describe('spell access and casting requirements', () => {
     })).toBeNull();
   });
 
+  it('reconoce los trucos de Guerrero bendito y Guerrero druídico como conjuros de su clase', () => {
+    const guide = spellNamed('Guía');
+    const druidism = spellNamed('Druidismo');
+    const paladin = getSpellAccess({
+      classLine: 'Semielfo · Paladín 2', level: 2, casting: 'car', slots: { 1: [true, true] },
+      fightingStyles: ['Guerrero bendito'], preparedSpells: [guide.id],
+    });
+    expect(preparationBlockReason(guide, paladin)).toBeNull();
+    expect(spellCastBlockReason({ ...paladin, spell: guide, preparedSpellIds: [guide.id] })).toBeNull();
+    const plainPaladin = getSpellAccess({
+      classLine: 'Semielfo · Paladín 2', level: 2, casting: 'car', slots: { 1: [true, true] },
+      fightingStyles: ['Defensa'], preparedSpells: [guide.id],
+    });
+    expect(preparationBlockReason(guide, plainPaladin)).toBe('class');
+    expect(spellCastBlockReason({ ...plainPaladin, spell: guide, preparedSpellIds: [guide.id] })).toBe('class');
+
+    const ranger = getSpellAccess({
+      classLine: 'Elfo · Explorador 2', level: 2, casting: 'sab', slots: { 1: [true, true] },
+      fightingStyles: ['Guerrero druídico'], preparedSpells: [druidism.id],
+    });
+    expect(preparationBlockReason(druidism, ranger)).toBeNull();
+    expect(spellCastBlockReason({ ...ranger, spell: druidism, preparedSpellIds: [druidism.id] })).toBeNull();
+  });
+
   it('allows an unprepared wizard ritual but requires other casters to prepare it', () => {
     const detectMagic = spellNamed('Detectar Magia');
     const wizard = getCharacterSpellClasses({ classLine: 'Mago 3' });

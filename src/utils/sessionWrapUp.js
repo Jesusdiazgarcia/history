@@ -172,6 +172,25 @@ export function formatPublicSharePreview(publicPreview) {
   return sections.join('\n\n');
 }
 
+export function formatPublicShareText(publicPreview, format = 'plain') {
+  if (format !== 'discord') return formatPublicSharePreview(publicPreview);
+  if (!publicPreview || typeof publicPreview !== 'object') return '';
+  const title = typeof publicPreview.sessionTitle === 'string' ? publicPreview.sessionTitle.trim() : '';
+  const summary = typeof publicPreview.summary === 'string' ? publicPreview.summary.trim() : '';
+  const rewards = typeof publicPreview.rewards === 'string' ? publicPreview.rewards.trim() : '';
+  const sections = [];
+  if (title) sections.push(`**${title}**`);
+  if (summary) {
+    const formattedSummary = summary
+      .split('\n')
+      .map((line) => line.replace(/^\s*•\s*/, '- '))
+      .join('\n');
+    sections.push(formattedSummary);
+  }
+  if (rewards) sections.push(`**Recompensas confirmadas:** ${rewards}`);
+  return sections.join('\n\n');
+}
+
 export function analyzeSessionWrapUp({ topics, characters, campaignState, sessionNumber }) {
   const safeTopics = topics && typeof topics === 'object' ? topics : {};
   const safeState = campaignState && typeof campaignState === 'object' ? campaignState : {};

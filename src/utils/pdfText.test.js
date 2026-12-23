@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { buildAdventureDmGuide, formatCampaignSections, groupStatBlocks } from './pdfText';
+import {
+  applySceneClassificationOverrides,
+  buildAdventureDmGuide,
+  formatCampaignSections,
+  groupStatBlocks,
+  sceneOverrideKey,
+} from './pdfText';
 import { reconcileDmTopics, splitDmTopics } from './dmTopicState';
 
 it('separa fichas con títulos partidos y conserva las instrucciones del encuentro', () => {
@@ -202,4 +208,31 @@ it('excluye borradores y notas del tablero compartido', () => {
   expect(privateTopics.director).toEqual(director);
   expect(publicTopics.director).toBeUndefined();
   expect(publicTopics.playerBoard.sceneText).toBe('Leído');
+});
+
+it('conserva la clasificación manual de escenas con una clave estable independiente del orden', () => {
+  const scene = {
+    id: 'scene-2-sec-3',
+    sectionId: 'sec-3',
+    title: 'La biblioteca',
+    narration: 'Polvo y tomos antiguos.',
+    passages: ['Polvo y tomos antiguos.'],
+    notes: [],
+  };
+  const key = sceneOverrideKey(scene);
+  const moved = { ...scene, id: 'scene-5-sec-8', sectionId: 'sec-8' };
+  expect(sceneOverrideKey(moved)).toBe(key);
+
+  const [asPrivate] = applySceneClassificationOverrides([moved], { [key]: 'private' });
+  expect(asPrivate).toMatchObject({
+    title: 'Notas privadas del DM',
+    privateTitle: 'La biblioteca',
+    privateOnly: true,
+    passages: [],
+    classificationOverride: 'private',
+  });
+  expect(asPrivate.notes).toContain('Polvo y tomos antiguos.');
+
+  const [asIgnored] = applySceneClassificationOverrides([moved], { [key]: 'ignore' });
+  expect(asIgnored.ignored).toBe(true);
 });

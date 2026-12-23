@@ -1,4 +1,4 @@
-import { characterPactSlots, characterSpellSlots, mod, profBonus, parseClassLevels } from './character';
+import { characterPactSlots, characterSpellSlots, effectiveSpeed, mod, profBonus, parseClassLevels } from './character';
 import { CLASSES, LINEAGES } from '../data/dndData';
 import { portraitClass } from './gameArt';
 
@@ -42,6 +42,9 @@ export function levelChanges(before, after, attributes) {
   const changes = [];
   if (before.ac != null && before.ac !== after.ac) {
     changes.push(['shield', 'Clase de armadura', before.ac + ' → ' + after.ac]);
+  }
+  if (before.classLine && after.classLine && effectiveSpeed(before) !== effectiveSpeed(after)) {
+    changes.push(['directions_walk', 'Velocidad', effectiveSpeed(before) + ' → ' + effectiveSpeed(after) + ' m']);
   }
   for (const resource of after.resources || []) {
     const previous = before.resources?.find(r => r.name === resource.name);

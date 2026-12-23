@@ -5,7 +5,9 @@ import {
   computeArmorAc,
   effectiveMaxHp,
   effectiveRollMode,
+  jackOfAllTradesBonus,
   mod,
+  paladinAuraBonus,
   parseClassLevels,
   profBonus,
   saveTotal,
@@ -131,6 +133,7 @@ export function buildCharacterStatBreakdown(char) {
   if (initiative.advantage) initiativeParts.push('Ventaja por subclase');
 
   // Salvaciones
+  const aura = paladinAuraBonus(char);
   const saves = ATTRS.map((attr) => {
     const baseMod = mod(Number(stats[attr.key]) || 10);
     const proficient = Boolean(char.savesProf?.[attr.key]);
@@ -142,12 +145,14 @@ export function buildCharacterStatBreakdown(char) {
       label: attr.label,
       baseMod,
       profBonusApplied: proficient ? prof : 0,
+      auraBonusApplied: aura,
       total,
       mode: rollInfo.mode,
       autoFail: rollInfo.autoFail,
-      formula: proficient
-        ? `${attr.label} ${signed(baseMod)} + Comp. +${prof} = ${signed(total)}`
-        : `${attr.label} ${signed(baseMod)} = ${signed(total)}`,
+      formula: [`${attr.label} ${signed(baseMod)}`,
+        proficient && `Comp. +${prof}`,
+        aura && `Aura de protección ${signed(aura)}`,
+      ].filter(Boolean).join(' + ') + ` = ${signed(total)}`,
     };
   });
 
@@ -158,7 +163,10 @@ export function buildCharacterStatBreakdown(char) {
     const mult = Number(char.skills?.[skill.key]) || 0;
     const profPart = mult * prof;
     const total = skillTotal(char, skill);
-    const extra = total - baseMod - profPart;
+    const fey = skill.attr === 'car' && specializationLevel(char, 'Explorador', 'Errante Feérico')
+      ? Math.max(1, mod(stats.sab ?? 10)) : 0;
+    const jack = mult === 0 ? jackOfAllTradesBonus(char) : 0;
+    const extra = total - baseMod - profPart - jack - fey;
     const rollInfo = effectiveRollMode(char, 'ability', 'normal', skill.attr, skill.key);
     const profLabel = mult >= 2 ? 'Pericia ×2' : mult === 1 ? 'Competente' : mult > 0 ? `×${mult}` : '';
     return {
@@ -172,7 +180,10 @@ export function buildCharacterStatBreakdown(char) {
       passive: 10 + total,
       mode: rollInfo.mode,
       formula: [`${attrMeta?.label || skill.attr.toUpperCase()} ${signed(baseMod)}`,
-        profLabel && `${profLabel} (${signed(profPart)})`, extra && `Errante feérico (${signed(extra)})`]
+        profLabel && `${profLabel} (${signed(profPart)})`,
+        jack && `Aprendiz de todo (${signed(jack)})`,
+        fey && `Errante feérico (${signed(fey)})`,
+        extra && `Otros (${signed(extra)})`]
         .filter(Boolean).join(' + ') + ' = ' + signed(total),
     };
   });

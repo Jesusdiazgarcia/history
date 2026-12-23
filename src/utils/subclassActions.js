@@ -35,14 +35,18 @@ function kit(hero, { name, level: n, subclass: sub }) {
   const car = stat('car'), sab = stat('sab'), int = stat('int'), des = stat('des');
   const pb = profBonus(hero.level);
   const dc = bonus => 8 + pb + bonus;
-  const rage = n >= 16 ? 4 : n >= 9 ? 3 : 2;
+  const rageDamage = n >= 16 ? 4 : n >= 9 ? 3 : 2;
   const bard = bardInspirationDie(n);
   const monk = n >= 17 ? 12 : n >= 11 ? 10 : n >= 5 ? 8 : 6;
   const psi = n >= 17 ? 12 : n >= 11 ? 10 : n >= 5 ? 8 : 6;
   const add = (title, hint, effect, dice = [], bonus = 0, pool = null, config = {}) => {
     const balance = pool && resourceBalance(hero, pool);
+    const options = { ...config };
+    if (options.variable) {
+      options.variable = Math.max(1, Math.min(options.variable, balance?.max ?? options.variable));
+    }
     actions.push({ key: sub + '/' + title, title, hint, effect, dice, bonus, pool, balance,
-      cost: pool ? 1 : 0, types: types[title], areaDamage: areaDamage.has(title), ...config });
+      cost: pool ? 1 : 0, types: types[title], areaDamage: areaDamage.has(title), ...options });
   };
   const note = text => passive.push(text);
   const spend = (title, hint, pool, cost = 1) => add(title, hint, 'use', [], 0, pool, { cost });
@@ -53,20 +57,20 @@ function kit(hero, { name, level: n, subclass: sub }) {
   const magic = () => note('Magia de mago · Ataque ' + signed(pb + int) + ' · CD ' + dc(int) + ' · Espacios según tu nivel de ' + name.toLowerCase() + '.');
   switch (sub) {
     case 'Senda del Berserker':
-      add('Frenesí', 'En furia, primer impacto con Fuerza de tu turno tras usar Ataque temerario.', 'damage', die(6, rage));
+      add('Frenesí', 'En furia, primer impacto con Fuerza de tu turno tras usar Ataque temerario.', 'damage', die(6, rageDamage), 0, null, { needsRage: true });
       break;
     case 'Senda del Fanático':
-      add('Furia divina', 'Primer impacto de tu turno en furia. Elige radiante o necrótico.', 'damage', [6], Math.floor(n / 2));
-      add('Guerrero de los dioses', 'Acción adicional para curarte.', 'heal', [12], 0, 'Guerrero de los dioses', { self: true, variable: 7 });
+      add('Furia divina', 'Primer impacto de tu turno en furia. Elige radiante o necrótico.', 'damage', [6], Math.floor(n / 2), null, { needsRage: true });
+      add('Guerrero de los dioses', 'Acción adicional para curarte. Gastas dados de tu reserva de d12.', 'heal', [12], 0, 'Guerrero de los dioses', { self: true, variable: 7 });
       break;
     case 'Senda del Árbol del Mundo':
-      add('Vitalidad del árbol', 'Al entrar en furia. Los PG temporales no se suman.', 'temp', [], n, 'Furia', { self: true, mode: 'rage', minutes: 10 });
-      add('Fuerza vital', 'Al inicio del turno en furia. Otro aliado a 3 m. Caduca al terminar la furia.', 'temp', die(6, rage), 0, null, { ally: true });
+      add('Vitalidad del árbol', 'Al entrar en furia. Los PG temporales no se suman.', 'temp', [], n, 'Furia', { self: true, mode: 'rage', minutes: 1 });
+      add('Fuerza vital', 'Al inicio del turno en furia. Otro aliado a 3 m. Caduca al terminar la furia.', 'temp', [6], rageDamage, null, { ally: true, needsRage: true });
       break;
     case 'Senda del Corazón Salvaje':
       for (const [animal, effect] of [['Oso', 'Resiste el daño salvo fuerza, necrótico, psíquico y radiante.'],
         ['Águila', 'Puedes correr y destrabarte al entrar en furia.'], ['Lobo', 'Ayuda a atacar a enemigos a 1,5 m de ti.']]) {
-        activate('Furia · ' + animal, effect, 'Furia', 'rage', 10);
+        activate('Furia · ' + animal, effect, 'Furia', 'rage', 1);
       }
       break;
     case 'Colegio del Conocimiento':
@@ -131,11 +135,11 @@ function kit(hero, { name, level: n, subclass: sub }) {
       break;
     case 'Errante Feérico':
       note('Pruebas de Carisma ' + signed(Math.max(1, sab)) + ' adicional.');
-      add('Golpes temibles', 'Daño psíquico con arma, una vez por criatura y turno.', 'damage', [n >= 11 ? 6 : 4]);
+      add('Golpes temibles', 'Daño psíquico con arma, una vez por criatura y turno.', 'damage', [n >= 11 ? 6 : 4], 0, null, { oncePerTarget: true });
       break;
     case 'Acechador de las Sombras':
       note('Iniciativa ' + signed(sab) + ' adicional por Sabiduría.');
-      add('Golpe aterrador', 'Daño psíquico al impactar con arma, una vez por turno.', 'damage', die(6, n >= 11 ? 3 : 2), 0, 'Golpe aterrador');
+      add('Golpe aterrador', 'Daño psíquico al impactar con arma, una vez por turno.', 'damage', n >= 11 ? [8, 8] : [6, 6], 0, 'Golpe aterrador');
       break;
     case 'Campeón':
       note('Crítico con arma o sin armas desde ' + attackCriticalMinimum(hero, {}) + '. Ventaja en iniciativa y Atletismo con Fuerza.');
@@ -248,6 +252,8 @@ export function grantedNames(hero) {
 
 const once = new Set(['Frenesí', 'Furia divina', 'Fuerza vital', 'Golpe psiónico', 'Mano dañina',
   'Azote de colosos', 'Golpe aterrador', 'Oleada de magia', 'Asesinar', 'Superviviente', 'Oleada posterior', 'Resplandor lunar']);
+const onceTargets = new Set(['Golpes temibles']);
+export const isRaging = (hero) => Boolean(hero?.conditions?.includes('Furia') || hero?.subclassEffects?.rage);
 export const benefitTypes = ['temp', 'heal', 'land', 'preserve', 'inspire'];
 
 export function tempDistribution(action, rolls, shares, allies) {
@@ -316,7 +322,7 @@ export function featureInputError(hero, action, input, enemies) {
   return '';
 }
 
-export function actionPlan(hero, action, { count = 1, critical = false, turn, round } = {}) {
+export function actionPlan(hero, action, { count = 1, critical = false, turn, round, enemy } = {}) {
   if (!action) return { error: 'La especialización ha cambiado.' };
   if (action.mode === 'darkness' && (hero.concentration || hero.conditions?.includes('Concentración')))
     return { error: 'Termina la concentración actual antes de lanzar Oscuridad.' };
@@ -325,8 +331,13 @@ export function actionPlan(hero, action, { count = 1, critical = false, turn, ro
   if (action.bloodied && effectiveCurrentHp(hero) * 2 > effectiveMaxHp(hero))
     return { error: 'Solo disponible con la mitad de PG o menos.' };
   if (action.title === 'Asesinar' && round > 1) return { error: 'Solo disponible en la primera ronda.' };
+  if (action.needsRage && !isRaging(hero))
+    return { error: 'Solo disponible mientras estás en furia.' };
   if (turn && hero.featureTurn?.id === turn && once.has(action.title) && hero.featureTurn.used.includes(action.key))
     return { error: 'Ya utilizaste el rasgo este turno.' };
+  if (turn && hero.featureTurn?.id === turn && onceTargets.has(action.title) &&
+      (hero.featureTurn?.targets?.[action.key] || []).includes(action.oncePerTarget ? (enemy || '*') : '*'))
+    return { error: 'Ya utilizaste el rasgo contra ese objetivo este turno.' };
   if (!Number.isInteger(count) || count < 1 || count > (action.variable || 1))
     return { error: 'Revisa la cantidad de dados.' };
   const cost = action.cost * count;
@@ -368,10 +379,31 @@ export function resolveSubclassAction(roster, actorId, input, enemies = []) {
   }
   const allocation = effect === 'share' ? tempDistribution(action, rolls, input.shares, roster) : null;
   if (allocation?.error) return { error: allocation.error };
+  const contextual = Number.isFinite(input.roll) || Number.isFinite(input.damage) ||
+    (action.title === 'Restaurar el equilibrio' && ['adv', 'dis'].includes(input.mode));
+  if (action.title === 'Torcer la suerte' && contextual && !['bonus', 'penalty'].includes(input.choice))
+    return { error: 'Elige si sumas o restas el resultado.' };
   let next = pool ? spendResource(hero, pool, plan.cost) : { ...hero };
   if (!next) return { error: 'Recursos insuficientes.' };
   const total = (sum(rolls) + bonus) * (action.multiplier || 1);
   const amount = Math.max(0, effect === 'land' ? sum(rolls.slice(0, rolls.length / 2)) : total);
+  let modifier = null;
+  if (contextual) {
+    const modifierValue = title === 'Campo protector' ? Math.max(1, amount) : amount;
+    if (action.title === 'Restaurar el equilibrio') {
+      modifier = { kind: 'mode', before: input.mode, after: 'normal', amount: 0, action: title };
+    } else if (Number.isFinite(input.roll)) {
+      const sign = action.title === 'Torcer la suerte' ? (input.choice === 'penalty' ? -1 : 1)
+        : effect === 'subtract' ? -1 : 1;
+      const delta = sign * modifierValue;
+      modifier = { kind: 'roll', before: input.roll, delta, after: input.roll + delta, amount: modifierValue, sign, action: title };
+    } else if (Number.isFinite(input.damage)) {
+      const before = Math.max(0, input.damage);
+      const reduction = title === 'Yo ilusorio' ? before : Math.min(before, Math.max(0, modifierValue));
+      modifier = { kind: 'damage', before, reduction, after: before - reduction, amount: modifierValue, action: title,
+        ...(title === 'Yo ilusorio' ? { negated: true } : {}) };
+    }
+  }
   const damage = effect === 'land' ? sum(rolls.slice(rolls.length / 2)) : effect === 'half' ? Math.floor(input.value / 2) : effect === 'damage' ? amount : 0;
   const notes = [title];
   if (pool) notes.push(pool + ' −' + plan.cost);
@@ -403,6 +435,9 @@ export function resolveSubclassAction(roster, actorId, input, enemies = []) {
   } else if (effect === 'surge') notes.push(rolls[0] === 20 ? '¡Oleada! Consulta la tabla de magia salvaje.' : 'Sin oleada · ' + rolls[0]);
   else if (effect === 'subtract') notes.push('Reduce en ' + amount);
   else if (effect === 'bonus') notes.push('Modificador ' + signed(total));
+  if (modifier?.kind === 'roll') notes.push('Tirada ' + modifier.before + ' → ' + modifier.after);
+  else if (modifier?.kind === 'damage') notes.push('Daño ' + modifier.before + ' → ' + modifier.after);
+  else if (modifier?.kind === 'mode') notes.push('Ventaja y desventaja anuladas');
   else if (effect === 'share') notes.push('Repartidos ' + (amount - allocation.left) + ' de ' + amount + ' PG temporales');
   else if (effect === 'use') notes.push(action.hint);
   const hits = [];
@@ -416,9 +451,19 @@ export function resolveSubclassAction(roster, actorId, input, enemies = []) {
       hits.push({ target: enemy, damage: adjustedDamage(enemy, raw, type) });
     }
   }
-  if (turn && once.has(title)) next.featureTurn = { id: turn, used: [
-    ...(hero.featureTurn?.id === turn ? hero.featureTurn.used : []), action.key,
-  ] };
+  if (turn && (once.has(title) || onceTargets.has(title))) {
+    const sameTurn = hero.featureTurn?.id === turn;
+    const targets = sameTurn ? { ...(hero.featureTurn.targets || {}) } : {};
+    if (onceTargets.has(title)) {
+      const targetKey = action.oncePerTarget ? (input.enemy || '*') : '*';
+      targets[action.key] = [...new Set([...(targets[action.key] || []), targetKey])];
+    }
+    next.featureTurn = { id: turn,
+      used: [...new Set([...(sameTurn ? hero.featureTurn.used : []),
+        ...(once.has(title) ? [action.key] : [])])],
+      ...(Object.keys(targets).length ? { targets } : {}),
+    };
+  }
   const updates = new Map([[actorId, next]]);
   for (const [id, share] of allocation?.chosen || []) {
     const before = updates.get(id) || roster.find(c => c.id === id);
@@ -450,6 +495,6 @@ export function resolveSubclassAction(roster, actorId, input, enemies = []) {
   const message = notes.join(' · ');
   updates.set(actorId, { ...updates.get(actorId), lastFeature: { id: input.id, message },
     featureHistory: [...(hero.featureHistory || []).slice(-31), input.id] });
-  return { characters: roster.map(c => updates.get(c.id) || c), message, damage, hits,
+  return { characters: roster.map(c => updates.get(c.id) || c), message, damage, hits, modifier,
     conditions: effect === 'condition' ? input.failed.map(id => ({ id, condition: action.condition })) : [] };
 }

@@ -7,6 +7,7 @@ import { afterSpellCast, grantedSpells, preparedIdsFor } from './subclassSpells'
 import { getSpellAccess, spellCastBlockReason } from './spellcasting';
 import { checkInfo, evaluateProposal, newSession, turnId, turnSpells, rollCheck, spend } from './combatSession';
 import { levelForm, previewLevel } from './levelUp';
+import { withLevelChoices } from './levelChoiceTestHelper';
 
 const hero = (branch, level = 3) => ({ id:'a', name:'A', level, classLine:branch + ' ' + level,
   stats:{ fue:12, des:14, con:12, int:16, sab:14, car:16 }, hp:{current:5, max:30, temp:0},
@@ -28,11 +29,13 @@ describe('Rasgos de subclase', () => {
       expect(kit.sub).toBe(sub);
       expect(kit.passive.length + kit.actions.length).toBeGreaterThan(0);
       for (const a of kit.actions) {
-        const plan = actionPlan(c, a);
+        if (a.needsRage) expect(actionPlan(c, a).error, a.title).toBeTruthy();
+        const state = a.needsRage ? { ...c, conditions: ['Furia'] } : c;
+        const plan = actionPlan(state, a);
         expect(plan.error, a.title).toBeUndefined();
         const payload = { rolls:plan.dice.map(() => 1), targets:['b'], link:'B', weapon:'Espada',
           enemy:'ogre', failed:['ogre'], value:8, shares:{b:1} };
-        const result = resolve(c, a.title, payload, [ally]);
+        const result = resolve(state, a.title, payload, [ally]);
         expect(result.error, a.title).toBeUndefined();
         expect(result.message).not.toMatch(/NaN|undefined/);
         if (a.pool) expect(result.characters[0].resources.find(r => r.name === a.pool)?.current).toBe(a.balance.max - plan.cost);
@@ -97,7 +100,8 @@ describe('Rasgos de subclase', () => {
     expect(checkInfo({kind:'initiative'},c)).toMatchObject({bonus:4,mode:'adv'});
     expect(skillTotal(hero('Explorador (Errante Feérico)'),{key:'engaño',attr:'car'})).toBe(5);
     const bard = hero('Bardo',2);
-    const level3 = previewLevel({...bard, exp:900},{ ...levelForm(bard), subclass:'Colegio de la Danza' }).next;
+    const target = { ...bard, exp: 900 };
+    const level3 = previewLevel(target, withLevelChoices(target, { ...levelForm(target), subclass:'Colegio de la Danza' })).next;
     expect(level3.ac).toBe(15);
     expect(computeArmorAc({...level3,inventory:[{name:'Escudo',equipped:true,slot:'off'}]})).toBe(14);
   });

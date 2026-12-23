@@ -244,7 +244,7 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
       return { error:'Revisa los objetivos del conjuro' };
     const targets = entries.filter(e=>ids.includes(e.id) && !e.lair && e.side !== 'scenery');
     if (targets.length !== ids.length) return { error:'Cambió un objetivo del conjuro' };
-    const save = ability ? { ability, dc: spellStats(hero).dc } : null;
+    const save = ability ? { ability, dc: spellStats(hero, spell).dc } : null;
     return { ...result, spell, level, cost, targets, save, label: spell.name + (level > spell.level ? ' · nivel ' + level : ''), manual: true };
   }
   if (p.kind === 'trade' && p.gold != null) {

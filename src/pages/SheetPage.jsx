@@ -52,6 +52,8 @@ import {
 } from './sheet/sheetData';
 import { portraitFocusStyle } from '../utils/portraitFocus';
 import { suggestActionChecks } from '../utils/actionGuidance';
+import { actionPlan, resolveSubclassAction, subclassKits } from '../utils/subclassActions';
+import { modifierOptionsFor } from '../utils/subclassReactions';
 import { consumeInventoryItem, undoInventoryItemUse } from '../utils/inventoryUsage';
 import { COIN_OPTIONS, previewCoinTransaction } from '../utils/economy';
 import {
@@ -237,7 +239,10 @@ export default function SheetPage() {
     mode: 'normal',
   });
   const [guidedRollResult, setGuidedRollResult] = useState(null);
+  const [guidedBalance, setGuidedBalance] = useState(false);
   const [explainedRoll, setExplainedRoll] = useState(null);
+  const [sheetAdjustment, setSheetAdjustment] = useState(null);
+  const [modifierBusy, setModifierBusy] = useState(false);
   const [actionDescription, setActionDescription] = useState('');
   const [flash, setFlash] = useState(null);
   const [form, setForm] = useState({
@@ -357,6 +362,10 @@ export default function SheetPage() {
   const capacity = carryingCapacity(char);
   const weight = inventoryWeight(char);
   const portraitStates = resolvePortraitStates(char);
+  const sheetModifierOptions = sheetAdjustment && !sheetAdjustment.applied?.length
+    ? modifierOptionsFor(char, sheetAdjustment.context) : [];
+  const guidedBalanceAction = subclassKits(char).flatMap(k => k.actions)
+    .find(a => a.title === 'Restaurar el equilibrio' && (a.balance?.current || 0) >= 1);
 
   const recordDeed = (heroId, deed) => updateCampaignState((current) => ({
     deedsByCharacter: appendDeed(current.deedsByCharacter, heroId, deed),
@@ -446,6 +455,13 @@ export default function SheetPage() {
     const modeTag = `${effectiveMode === 'adv' ? ' [Ventaja]' : effectiveMode === 'dis' ? ' [Desventaja]' : ''}${autoFail ? ' [Fallo automático]' : ''}`;
     const rollDetail = (effectiveMode === 'normal' ? String(rolled) : `${r1}/${r2}→${rolled}`) +
       (rolled !== d20 ? ' → 10 (Dragón)' : '');
+    setSheetAdjustment({
+      context: {
+        kind: checkKind === 'ability' ? 'ability' : checkKind,
+        self: true, mode: effectiveMode, allowUnconfirmedMiss: checkKind === 'attack',
+        critical: isAttackCritical, fumble: isAttackFumble,
+      }, total, label, natural: d20, guided: false, applied: [],
+    });
     setExplainedRoll({
       label: `${label}${modeTag}`,
       equation: `d20: ${rollDetail} ${signed(bonus)} = ${total}`,
@@ -491,19 +507,36 @@ export default function SheetPage() {
       ? skillTotal(char, skill)
       : saveTotal(char, guidedRoll.ability);
     const checkKind = guidedRoll.kind === 'skill' ? 'ability' : 'save';
-    const { mode, autoFail } = effectiveRollMode(
+    const { mode: rolledMode, autoFail } = effectiveRollMode(
       char,
       checkKind,
       guidedRoll.mode,
       guidedRoll.kind === 'save' ? guidedRoll.ability : skill.attr,
       guidedRoll.kind === 'skill' ? skill.key : null,
     );
+    let mode = rolledMode;
+    let balanceOutcome = null;
+    if (guidedBalance && guidedRoll.mode !== 'normal' && guidedBalanceAction) {
+      balanceOutcome = resolveSubclassAction([char], char.id, {
+        id: crypto.randomUUID(), key: guidedBalanceAction.key, rolls: [], mode: guidedRoll.mode,
+      }, []);
+      if (balanceOutcome.error) {
+        toast(balanceOutcome.error, 'danger');
+        return;
+      }
+      mode = 'normal';
+    }
     const roll = await requestDiceRoll({
       title: guidedRoll.kind === 'skill' ? skill.name : `Salvación ${guidedRoll.ability.toUpperCase()}`,
       mode,
       dice: mode === 'normal' ? [20] : [20, 20],
     });
     if (!roll) return;
+    if (balanceOutcome) {
+      const updated = balanceOutcome.characters.find(entry => entry.id === char.id);
+      update(current => current === char ? updated : current);
+      setGuidedBalance(false);
+    }
     const [first, secondRoll] = roll.rolls;
     const second = mode === 'normal' ? null : secondRoll;
     const rolled = second === null
@@ -520,6 +553,10 @@ export default function SheetPage() {
       (natural !== rolled ? ' → 10 (Dragón)' : '');
     announceMechanic(checkMechanic(checkKind));
     setGuidedRollResult({ label, dice, bonus, total, dc, success, autoFail, mode });
+    setSheetAdjustment({
+      context: { kind: checkKind, self: true, mode },
+      total, label, natural, guided: true, dc, applied: [],
+    });
     setExplainedRoll({
       label,
       equation: `d20: ${dice} ${signed(bonus)} = ${total}`,
@@ -535,6 +572,49 @@ export default function SheetPage() {
       });
     }
     toast(`${label}: ${total} vs CD ${dc} · ${success ? 'Éxito' : 'Fallo'}${autoFail ? ' automático' : ''}`, success ? 'heal' : 'danger');
+  };
+
+  const applySheetRollModifier = async (option) => {
+    if (!sheetAdjustment || modifierBusy) return;
+    const { action } = option;
+    const plan = actionPlan(char, action, { count: 1 });
+    if (plan.error) {
+      toast(plan.error, 'danger');
+      return;
+    }
+    setModifierBusy(true);
+    try {
+      const diceRoll = plan.dice.length
+        ? await requestDiceRoll({ title: action.title, dice: plan.dice })
+        : { rolls: [] };
+      if (!diceRoll) return;
+      const result = resolveSubclassAction([char], char.id, {
+        id: crypto.randomUUID(), key: action.key, rolls: diceRoll.rolls,
+        roll: sheetAdjustment.total, mode: sheetAdjustment.context.mode,
+      }, []);
+      if (result.error) {
+        toast(result.error, 'danger');
+        return;
+      }
+      const updated = result.characters.find(entry => entry.id === char.id);
+      update(current => current === char ? updated : current);
+      const modifier = result.modifier;
+      if (!modifier) return;
+      const newTotal = modifier.after;
+      setSheetAdjustment(previous => previous ? {
+        ...previous, total: newTotal, applied: [...(previous.applied || []), action.title],
+      } : previous);
+      if (sheetAdjustment.guided) {
+        setGuidedRollResult(previous => previous ? {
+          ...previous, total: newTotal, success: !previous.autoFail && newTotal >= previous.dc,
+        } : previous);
+      }
+      addLog({ kind: 'normal', label: `${sheetAdjustment.label} · ${action.title}`,
+        total: newTotal, detail: `${signed(modifier.delta)} desde ${modifier.before}` });
+      toast(`${action.title}: ${signed(modifier.delta)} → ${newTotal}`, 'gold');
+    } finally {
+      setModifierBusy(false);
+    }
   };
 
   const rollDie = async (sides) => {
@@ -1420,6 +1500,34 @@ export default function SheetPage() {
             </div>
           </aside>
         )}
+        {sheetAdjustment && sheetModifierOptions.length > 0 && (
+          <aside role="status" aria-live="polite"
+            className="mb-md rounded-lg border border-accent-gold/40 bg-surface-1 p-md">
+            <div className="flex flex-wrap items-center justify-between gap-xs">
+              <div>
+                <h2 className="text-label-lg font-semibold text-text-primary">
+                  Modificador para {sheetAdjustment.label}
+                </h2>
+                <p className="mt-xs text-label-sm text-text-secondary">
+                  Total actual: {sheetAdjustment.total}. Aplica un rasgo al resultado de esta tirada.
+                </p>
+              </div>
+              <button type="button" onClick={() => setSheetAdjustment(null)}
+                className="min-h-11 rounded px-sm text-label-sm text-text-secondary hover:text-text-primary">
+                Descartar
+              </button>
+            </div>
+            <div className="mt-sm flex flex-wrap items-center gap-xs">
+              {sheetModifierOptions.map(option => (
+                <button key={option.actionKey + option.heroId} type="button" disabled={modifierBusy}
+                  onClick={() => applySheetRollModifier(option)}
+                  className="min-h-11 rounded border border-accent-gold/40 bg-surface-2 px-sm text-label-sm text-accent-gold disabled:opacity-50">
+                  {option.action.title}{option.balance ? ' · ' + option.balance.current + '/' + option.balance.max : ''}
+                </button>
+              ))}
+            </div>
+          </aside>
+        )}
         {quickTurnOpen && (
           <section
             aria-labelledby="quick-turn-title"
@@ -1825,6 +1933,12 @@ export default function SheetPage() {
                   }}
                 />
               </label>
+              {guidedRoll.mode !== 'normal' && guidedBalanceAction && (
+                <label className="flex min-h-11 items-center gap-xs text-label-sm text-text-secondary sm:col-span-2">
+                  <input type="checkbox" checked={guidedBalance} onChange={event => setGuidedBalance(event.target.checked)} />
+                  Restaurar el equilibrio · anula ventaja o desventaja ({guidedBalanceAction.balance.current}/{guidedBalanceAction.balance.max})
+                </label>
+              )}
               <button type="submit" className="min-h-11 rounded bg-accent-gold px-md font-semibold text-on-accent-gold sm:col-span-2">
                 Tirar y comparar con la CD
               </button>

@@ -6,6 +6,7 @@ import { buildProgressionTree } from './progressionTree';
 import { applyRest, computeArmorAc } from './character';
 import { chooseSubclass, levelForm, previewLevel, subclassChoices } from './levelUp';
 import { addResource, resourceOptions } from './classResources';
+import { withLevelChoices } from './levelChoiceTestHelper';
 
 const hero = {
   id: 'sorc', classLine: 'Humana · Hechicero 2', level: 2, exp: 900, hitDice: '2d6',
@@ -26,7 +27,7 @@ describe('Progresión por clase', () => {
       let c = { ...hero, classLine: name + ' 2', hitDice: '2d' + die, milestones: 18 };
       for (let level = 3; level <= 20; level++) {
         const form = { ...levelForm(c), subclass: level === 3 ? subclass : '', asiMode: 'none' };
-        const result = previewLevel(c, form, true);
+        const result = previewLevel(c, withLevelChoices(c, form, true), true);
         expect(result.error, subclass + ' ' + level).toBe('');
         c = result.next;
         expect(c.classLine).toBe(name + ' (' + subclass + ') ' + level);
@@ -43,7 +44,7 @@ describe('Progresión por clase', () => {
   it('mantiene las especializaciones anteriores al catálogo de 2024 al subir de nivel', () => {
     for (const line of ['Bárbaro (Senda del Guerrero Totémico)', 'Clérigo (Dominio de la Tempestad)', 'Brujo (El Filo Maldito)']) {
       const c = { ...hero, classLine: line + ' 3', level: 3, exp: 2700 };
-      expect(previewLevel(c, { ...levelForm(c), asiMode: 'none' }).next.classLine).toBe(line + ' 4');
+      expect(previewLevel(c, withLevelChoices(c, { ...levelForm(c), asiMode: 'none' })).next.classLine).toBe(line + ' 4');
     }
   });
 
@@ -87,7 +88,7 @@ describe('Progresión por clase', () => {
     expect(corrected.hp.max).toBe(old.hp.max + 3);
     expect(chooseSubclass(corrected, 'Hechicero', 'Linaje Dracónido', true)).toBe(corrected);
     expect(chooseSubclass(old, 'Hechicero', 'Magia Salvaje').classLine).toBe('Hechicero (Magia Salvaje) 3');
-    const current = previewLevel(hero, { ...levelForm(hero), subclass: 'Linaje Dracónido' }).next;
+    const current = previewLevel(hero, withLevelChoices(hero, { ...levelForm(hero), subclass: 'Linaje Dracónido' })).next;
     expect(subclassChoices(current)).toHaveLength(0);
     expect(subclassChoices({ ...old, classLine: 'Hechicero (Origen casero) 3' })).toHaveLength(0);
     const warrior = { ...old, classLine: 'Guerrero 3', slots: {}, casting: null };
@@ -107,13 +108,13 @@ describe('Progresión por clase', () => {
     expect(addResource(tracked, points)).toBe(tracked);
     const multi = addResource({ ...tracked, classLine: 'Hechicero 2 / Paladín 1', level: 3, exp: 2700 }, hands);
     multi.resources[0].current = 1;
-    const { next } = previewLevel(multi, { ...levelForm(multi), subclass: 'Magia Salvaje' });
+    const { next } = previewLevel(multi, withLevelChoices(multi, { ...levelForm(multi), subclass: 'Magia Salvaje' }));
     expect(next.resources).toMatchObject([{ max: 3, current: 2 }, { max: 5, current: 5 }]);
     expect(multi.resources[0].current).toBe(1);
     const manual = { name: 'Reserva casera', max: 3, current: 1 };
     const legacy = { ...hero, resources: [...multi.resources, manual] };
     expect(resourceOptions(legacy).unrelated).toEqual([multi.resources[1]]);
-    expect(previewLevel(legacy, { ...levelForm(legacy), subclass: 'Magia Salvaje' }).next.resources.slice(1))
+    expect(previewLevel(legacy, withLevelChoices(legacy, { ...levelForm(legacy), subclass: 'Magia Salvaje' })).next.resources.slice(1))
       .toEqual([multi.resources[1], manual]);
   });
 
@@ -157,7 +158,7 @@ describe('Progresión por clase', () => {
       expect(previewLevel(c, form).next).toBeNull();
       expect(previewLevel(c, { ...form, subclass: 'Falsa' }).next).toBeNull();
       for (const subclass of options) {
-        const confirmed = { ...form, subclass };
+        const confirmed = withLevelChoices(c, { ...form, subclass });
         const { next } = previewLevel(c, confirmed);
         expect(next.classLine).toBe(name + ' (' + subclass + ') 3');
         expect(previewLevel(next, confirmed).next).toBeFalsy();
@@ -166,16 +167,16 @@ describe('Progresión por clase', () => {
   });
 
   it('aplica la resistencia dracónica al elegirla y al subir Hechicero, sin duplicarla con otra clase', () => {
-    const { next } = previewLevel(hero, { ...levelForm(hero), subclass: 'Linaje Dracónido' });
+    const { next } = previewLevel(hero, withLevelChoices(hero, { ...levelForm(hero), subclass: 'Linaje Dracónido' }));
     expect(next.hp).toEqual({ current: 18, max: 23, temp: 1 });
     expect(next.ac).toBe(15);
-    expect(previewLevel({ ...hero, ac: 19 }, { ...levelForm(hero), subclass: 'Linaje Dracónido' }).next.ac).toBe(19);
+    expect(previewLevel({ ...hero, ac: 19 }, withLevelChoices({ ...hero, ac: 19 }, { ...levelForm(hero), subclass: 'Linaje Dracónido' })).next.ac).toBe(19);
     const armored = { ...next, inventory: [{ name: 'Armadura de cuero', equipped: true, slot: 'body' }] };
     expect(computeArmorAc(armored)).toBe(13);
     expect(computeArmorAc(next)).toBe(15);
     const lvl3 = { ...next, exp: 2700 };
-    expect(previewLevel(lvl3, { ...levelForm(lvl3), asiMode: 'none' }).gain).toBe(7);
-    expect(previewLevel(lvl3, levelForm(lvl3, 'Paladín')).gain).toBe(8);
+    expect(previewLevel(lvl3, withLevelChoices(lvl3, { ...levelForm(lvl3), asiMode: 'none' })).gain).toBe(7);
+    expect(previewLevel(lvl3, withLevelChoices(lvl3, levelForm(lvl3, 'Paladín'))).gain).toBe(8);
     expect(hero.hp.max).toBe(14);
   });
 });

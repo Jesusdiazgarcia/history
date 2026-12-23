@@ -4,6 +4,7 @@ import { focusByClass } from '../../utils/guide';
 import Icon from '../Icon';
 import AppSelect from '../AppSelect';
 import SubclassOptions from './SubclassOptions';
+import LevelDecisions from './LevelDecisions';
 import { ATTRS, CLASSES } from '../../data/dndData';
 import { mod, signed } from '../../utils/character';
 import { levelChanges } from '../../utils/progression';
@@ -65,7 +66,7 @@ export default function LevelUpModal({ preview, onClose, onConfirm, char, form, 
     return () => element.close();
   }, []);
 
-  const { choices, choice, promotion, after, subclasses, asi, feats, fixedGain, gain, conBonus, error } = preview;
+  const { choices, choice, promotion, after, subclasses, asi, feats, fixedGain, gain, conBonus, error, decisions } = preview;
   const { className, classLevel, die, abilities } = promotion || {};
   const art = CLASSES.find(c => c.name === className)?.art;
   const changes = after ? levelChanges(char, after, ATTRS) : [];
@@ -118,9 +119,13 @@ export default function LevelUpModal({ preview, onClose, onConfirm, char, form, 
           </section>
 
           {subclasses && <SubclassOptions name={className} value={form.subclass}
-            onChange={subclass => setForm(f => ({ ...f, subclass }))} />}
+            onChange={subclass => setForm(f => ({ ...f, subclass,
+              fightingStyles: [], maneuvers: [], invocations: [], metamagic: [], expertise: [],
+              classFeatureChoices: {}, cantrips: [], spells: [], tomeCantrips: [], tomeRituals: [], replacements: {} }))} />}
 
           {asi && <Improvement char={char} form={form} setForm={setForm} feats={feats} />}
+
+          <LevelDecisions decisions={decisions} form={form} setForm={setForm} />
 
           <section aria-live="polite" className="level-unlocks">
             <h3 className="epic-heading text-title-md text-accent-gold">

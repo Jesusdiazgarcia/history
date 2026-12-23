@@ -1,4 +1,4 @@
-import { CLASSES } from '../data/dndData';
+import { CLASSES, SPELLS } from '../data/dndData';
 import { grantedSpells } from './subclassSpells';
 import { advancementLine } from './progression';
 import {
@@ -30,7 +30,24 @@ export const getSpellAccess = (character) => {
     ? 'down'
     : effectiveRollMode(character, 'attack').cannotAct ? 'incapacitated'
       : armorRuleEffects(character).nonProficient ? 'armor' : null;
-  return { characterClasses: new Set(classLimits.keys()), classLimits, capacity, castingBlock, granted: grantedSpells(character) };
+  const prepared = new Set((character?.preparedSpells || []).map(Number).filter(Number.isInteger));
+  const styles = Array.isArray(character?.fightingStyles) ? character.fightingStyles : [];
+  const styleSpells = new Set();
+  if (prepared.size) {
+    for (const spell of SPELLS) {
+      if (!prepared.has(spell.id) || spell.level !== 0) continue;
+      if (classLimits.has('Paladín') && styles.includes('Guerrero bendito') && spell.classes?.includes('Clérigo')) {
+        styleSpells.add(spell.id);
+      }
+      if (classLimits.has('Explorador') && styles.includes('Guerrero druídico') && spell.classes?.includes('Druida')) {
+        styleSpells.add(spell.id);
+      }
+    }
+  }
+  return {
+    characterClasses: new Set(classLimits.keys()), classLimits, capacity, castingBlock,
+    granted: grantedSpells(character), styleSpells,
+  };
 };
 
 export const getCharacterSpellClasses = (character) => getSpellAccess(character).characterClasses;
@@ -39,8 +56,9 @@ export const isSpellAvailableToCharacter = (spell, characterClasses) =>
   Boolean(spell?.custom) ||
   (Array.isArray(spell?.classes) && spell.classes.some((className) => characterClasses.has(className)));
 
-export const preparationBlockReason = (spell, { characterClasses, classLimits, capacity, granted }) => {
+export const preparationBlockReason = (spell, { characterClasses, classLimits, capacity, granted, styleSpells }) => {
   if (!spell.custom && granted?.has(spell.id)) return null;
+  if (styleSpells?.has(spell.id)) return null;
   if (!isSpellAvailableToCharacter(spell, characterClasses)) return 'class';
   if (!spell.level) return null;
   const allowed = spell.custom
@@ -56,15 +74,17 @@ export const spellCastBlockReason = ({
   capacity,
   preparedSpellIds = [],
   granted,
+  styleSpells,
   availableLevels = [],
   targetLevel = spell?.level,
   ritual = false,
   castingBlock = null,
 }) => {
+  const styleSpell = Boolean(spell && styleSpells?.has(spell.id));
   if (classLimits) {
-    const reason = preparationBlockReason(spell, { characterClasses, classLimits, capacity, granted });
+    const reason = preparationBlockReason(spell, { characterClasses, classLimits, capacity, granted, styleSpells });
     if (reason) return reason;
-  } else if (!isSpellAvailableToCharacter(spell, characterClasses)) return 'class';
+  } else if (!styleSpell && !isSpellAvailableToCharacter(spell, characterClasses)) return 'class';
 
   if (castingBlock) return castingBlock;
   const prepared = preparedSpellIds.includes(spell.id) || (!spell.custom && granted?.has(spell.id));

@@ -3,6 +3,7 @@ import { CLASSES, DEFAULT_CHARACTERS, SUBCLASSES } from '../data/dndData';
 import { levelChoices, levelForm, previewLevel } from './levelUp';
 import { buildProgressionTree } from './progressionTree';
 import { getSpellAccess } from './spellcasting';
+import { withLevelChoices } from './levelChoiceTestHelper';
 
 const hero = {
   id: 'test', level: 3, classLine: 'Humana · Guerrero 3', exp: 2700,
@@ -10,7 +11,7 @@ const hero = {
   stats: { fue: 11, des: 14, con: 15, int: 14, sab: 12, car: 16 },
 };
 const plan = (c, name, changes = {}, milestones = false) =>
-  previewLevel(c, { ...levelForm(c, name), ...changes }, milestones);
+  previewLevel(c, withLevelChoices(c, { ...levelForm(c, name), ...changes }, milestones), milestones);
 
 describe('Asistente de nivel', () => {
   it('ofrece una vez cada clase y comprueba las actuales y la nueva solo al añadir otra', () => {

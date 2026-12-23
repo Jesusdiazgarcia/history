@@ -2,10 +2,11 @@ import { addResource, resourceOptions } from '../../utils/classResources';
 import Icon from '../Icon';
 
 export default function ClassResources({ char, update }) {
-  const { available, unrelated, sneakDice, dice } = resourceOptions(char);
+  const { available, eligible, unrelated, sneakDice, dice } = resourceOptions(char);
   const resources = char.resources || [];
   if (!available.length && !resources.length && !sneakDice) return null;
   const label = name => dice[name] ? name + ' · d' + dice[name] : name;
+  const tracked = res => eligible.some(p => p.name === res.name || (p.legacy && p.legacy === res.name));
 
   const adjust = (index, delta) => update(c => ({
     ...c,
@@ -28,8 +29,8 @@ export default function ClassResources({ char, update }) {
         <span className="px-1 font-bold text-accent-gold">{res.current}/{res.max}</span>
         <button type="button" aria-label={'Recuperar ' + res.name} onClick={() => adjust(index, 1)}
           disabled={res.current >= res.max} className="size-11 rounded bg-surface-1 disabled:opacity-50">+</button>
-        <button type="button" onClick={() => remove(index)} aria-label={'Quitar ' + res.name}
-          className="size-11 text-text-secondary hover:text-semantic-danger">×</button>
+        {!tracked(res) && <button type="button" onClick={() => remove(index)} aria-label={'Quitar ' + res.name}
+          className="size-11 text-text-secondary hover:text-semantic-danger">×</button>}
       </div>
     </div>
   );

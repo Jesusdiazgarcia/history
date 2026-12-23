@@ -1,6 +1,7 @@
 import PlayGuide from '../components/PlayGuide';
 import SubclassActions from '../components/sheet/SubclassActions';
-import { advanceFeatures } from '../utils/subclassActions';
+import { actionPlan, advanceFeatures, resolveSubclassAction } from '../utils/subclassActions';
+import { attackStillHits, modifierOptionsFor } from '../utils/subclassReactions';
 import { attackSound, hasCoinReward, playSound } from '../utils/gameSound';
 import { explainCheck } from '../utils/guide';
 import Camp from '../components/Camp';
@@ -186,6 +187,9 @@ export default function CombatPage() {
     damage: '',
   });
   const [quickCheckResult, setQuickCheckResult] = useState(null);
+  const [quickCheckContext, setQuickCheckContext] = useState(null);
+  const [quickRestoreHero, setQuickRestoreHero] = useState('');
+  const [quickModifierBusy, setQuickModifierBusy] = useState(false);
   const [favoriteChecksByCampaign, setFavoriteChecksByCampaign] = useState(() => ({
     [campaignId]: loadCombatFavorites(campaignId),
   }));
@@ -362,6 +366,46 @@ export default function CombatPage() {
   const quickActorId = presentCharacters.some((character) => character.id === quickCheckForm.actorId)
     ? quickCheckForm.actorId
     : presentCharacters[0]?.id || '';
+  const quickRestoreOptions = useMemo(() => {
+    if (quickCheckForm.mode === 'normal') return [];
+    const requested = quickCheckForm.mode === 'advantage' ? 'adv' : 'dis';
+    return presentCharacters.flatMap(hero => {
+      const entry = encounter.entries.find(item => item.kind === 'hero' && item.charId === hero.id);
+      if (!entry || entry.reactionUsed) return [];
+      const option = modifierOptionsFor(hero, { kind: 'ability', self: false, mode: requested, beforeRoll: true })
+        .find(item => item.action.title === 'Restaurar el equilibrio');
+      return option ? [{ heroId: hero.id, heroName: hero.name, actionKey: option.action.key, balance: option.balance }] : [];
+    });
+  }, [quickCheckForm.mode, presentCharacters, encounter.entries]);
+  const quickModifierOptions = useMemo(() => {
+    if (!quickCheckContext) return [];
+    const options = [];
+    for (const hero of presentCharacters) {
+      const entry = encounter.entries.find(item => item.kind === 'hero' && item.charId === hero.id);
+      if (!entry) continue;
+      const self = hero.id === quickCheckContext.heroId;
+      let candidates = [];
+      if (quickCheckContext.kind === 'attack') {
+        if (quickCheckContext.success) continue;
+        candidates = modifierOptionsFor(hero, {
+          kind: 'attack', self, missed: true, mode: quickCheckContext.mode,
+          critical: quickCheckContext.critical, fumble: quickCheckContext.natural === 1,
+        }).filter(option => self || ['Golpe guiado', 'Torcer la suerte'].includes(option.action.title));
+      } else {
+        candidates = modifierOptionsFor(hero, {
+          kind: quickCheckContext.kind, self, mode: quickCheckContext.mode,
+          succeeded: quickCheckContext.success,
+        }).filter(option => self ? option.action.title === 'Suerte del Oscuro' : option.action.title === 'Torcer la suerte');
+      }
+      for (const option of candidates) {
+        if (option.needsReaction && entry.reactionUsed) continue;
+        if (quickCheckContext.applied.some(item => item.heroId === hero.id && item.actionKey === option.actionKey)) continue;
+        options.push({ ...option, heroName: hero.name,
+          choices: option.action.title === 'Torcer la suerte' ? ['bonus'] : option.choices });
+      }
+    }
+    return options;
+  }, [quickCheckContext, presentCharacters, encounter.entries]);
   const requestedCharacters = partyCheck?.request
     ? presentCharacters.filter((character) => (partyCheck.request.characterIds || []).includes(character.id))
     : [];
@@ -612,8 +656,16 @@ export default function CombatPage() {
     toast(`Acción deshecha: ${operation.label}`, 'gold');
   };
 
+  const focusPendingImpact = () => {
+    const target = document.querySelector('[data-pending-impact="true"]');
+    if (!target) return;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.focus({ preventScroll: true });
+  };
+  const pendingImpactEntries = encounter.entries.filter((entry) => Boolean(entry.pendingImpact));
   const blockedByReaction = () => {
-    if (encounter.entries.some(e=>e.pendingImpact)) {
+    if (pendingImpactEntries.length > 0) {
+      focusPendingImpact();
       toast('Resuelve el impacto pendiente antes de cambiar el turno.', 'gold');
       return true;
     }
@@ -1094,12 +1146,28 @@ export default function CombatPage() {
       })}));
       const hasShield = !critical && total < targetArmorClass+5 && turnSpells(targetHero,targetEntry,SPELLS).some(sp=>sp.id===8);
       const defensive = targetHero.traits?.some(t=>/esquiva asombrosa|parada|represalia/i.test(t.name));
+      const hasSubclassReaction = encounter.entries.some(entry => {
+        if (entry.kind !== 'hero') return false;
+        const hero = heroById[entry.charId];
+        if (!hero) return false;
+        const self = entry.charId === targetHero.id;
+        const options = [
+          ...modifierOptionsFor(hero, { kind: 'attack', self: false, succeeded: true, mode: 'normal' })
+            .filter(option => ['Palabras cortantes', 'Torcer la suerte'].includes(option.action.title)),
+          ...modifierOptionsFor(hero, { kind: 'damage', self, incomingAttack: true }),
+        ];
+        return options.some(option => (!option.needsReaction || !entry.reactionUsed) &&
+          option.action.balance?.current >= Math.max(1, option.action.cost || 1));
+      });
       const requestId = hit && dmgRes?.total>0 && !targetEntry.pendingImpact && (hasShield || defensive) &&
         offerReaction([targetEntry],'hit','Impacto '+total+' · '+dmgRes.total+' de daño. '+(hasShield ? 'Puedes lanzar Escudo.' : '¿Usar tu reacción defensiva?'));
-      if (requestId) {
+      if (hit && dmgRes?.total>0 && !targetEntry.pendingImpact && (requestId || hasSubclassReaction)) {
         setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id===targetEntry.id ? {...e,
-          pendingImpact:{requestId,damage:dmgRes.total,critical,total,ac:targetArmorClass,sourceId:attackerEntry?.id}} : e)}));
-        toast('Esperando la reacción de '+targetHero.name+'. El daño está pendiente.', 'gold');
+          pendingImpact:{ impactId: requestId || crypto.randomUUID(), requestId: requestId || null, damage: dmgRes.total, critical, total, ac: targetArmorClass,
+            sourceId: attackerEntry?.id, natural: d20, targetCharId: targetHero.id,
+            attackerName, attackName: atkName, modifiers: [] } } : e)}));
+        toast(requestId ? 'Esperando la reacción de '+targetHero.name+'. El daño está pendiente.' :
+          'Puedes aplicar una reacción de subclase antes de resolver el daño.', 'gold');
         return;
       }
       if (hit && dmgRes) changeHp(targetEntry, -dmgRes.total, false, critical, attackerEntry?.id || null);
@@ -1572,10 +1640,34 @@ export default function CombatPage() {
         : selectedAttack ? getAttackBonus(hero, selectedAttack) : mod(hero.stats[form.ability]);
     const requestedMode = form.mode === 'advantage' ? 'adv' : form.mode === 'disadvantage' ? 'dis' : 'normal';
     const checkKind = attack ? 'attack' : form.kind === 'skill' ? 'ability' : 'save';
+    const restoreOption = quickRestoreHero && requestedMode !== 'normal'
+      ? modifierOptionsFor(
+        presentCharacters.find(character => character.id === quickRestoreHero),
+        { kind: checkKind, self: quickRestoreHero === hero.id, mode: requestedMode, beforeRoll: true },
+      ).find(item => item.action.title === 'Restaurar el equilibrio')
+      : null;
+    const restoreHero = restoreOption ? presentCharacters.find(character => character.id === quickRestoreHero) : null;
+    const restoreEntry = restoreHero
+      ? encounter.entries.find(item => item.kind === 'hero' && item.charId === restoreHero.id)
+      : null;
+    if (restoreHero && restoreEntry?.reactionUsed) {
+      toast('Ese personaje ya gastó su reacción.', 'gold');
+      return;
+    }
+    let restoreOutcome = null;
+    if (restoreOption && restoreHero) {
+      restoreOutcome = resolveSubclassAction([restoreHero], restoreHero.id, {
+        id: crypto.randomUUID(), key: restoreOption.action.key, rolls: [], mode: requestedMode,
+      }, []);
+      if (restoreOutcome.error) {
+        toast(restoreOutcome.error, 'danger');
+        return;
+      }
+    }
     const { mode: actorMode, autoFail, cannotAct } = effectiveRollMode(
       hero,
       checkKind,
-      requestedMode,
+      restoreOutcome ? 'normal' : requestedMode,
       form.kind === 'save' ? form.ability : form.kind === 'skill' ? skill.attr : null,
       form.kind === 'skill' ? skill.key : null,
     );
@@ -1604,6 +1696,10 @@ export default function CombatPage() {
         if (nearby) hasAdvantage = true;
         else hasDisadvantage = true;
       }
+    }
+    if (restoreOutcome) {
+      hasAdvantage = false;
+      hasDisadvantage = false;
     }
     const mode = hasAdvantage === hasDisadvantage ? 'normal' : hasAdvantage ? 'adv' : 'dis';
     const attacker = encounter.entries.find(e=>e.charId===hero.id);
@@ -1677,9 +1773,28 @@ export default function CombatPage() {
       damage: damage ? adjustedDamage(target,damage.total,selectedAttack?.type) : null,
     };
     setQuickCheckResult(result);
+    setQuickCheckContext({
+      heroId: hero.id, kind: attack ? 'attack' : form.kind === 'skill' ? 'ability' : 'save',
+      label: result.label, natural, dice: result.dice, mode, bonus, total, dc, success, critical, autoFail,
+      targetId: target?.id || '', targetName: result.targetName, damageFormula,
+      damageType: selectedAttack?.type || null, criticalHit: critical,
+      damageApplied: attack && success && result.damage ? result.damage : null,
+      applied: [],
+    });
     if (attack) playSound(attackSound(selectedAttack));
     if (critical && natural !== 20) announceCritical();
     const operationId = recordUndo(attack ? 'ataque rápido' : 'prueba rápida');
+    if (restoreOutcome && restoreHero) {
+      const updated = restoreOutcome.characters.find(entry => entry.id === restoreHero.id);
+      updateCharacter(restoreHero.id, current => current === restoreHero ? updated : current);
+      if (restoreEntry) {
+        setEncounter(prev => ({ ...prev, entries: prev.entries.map(item =>
+          item.id === restoreEntry.id ? { ...item, reactionUsed: true } : item) }));
+      }
+      addCombatLog(`${restoreHero.name} · Restaurar el equilibrio: ventaja y desventaja anuladas`);
+      toast('Restaurar el equilibrio · ventaja y desventaja anuladas', 'gold');
+      setQuickRestoreHero('');
+    }
     if (attack && success && attackPool.sneak && attacker) {
       setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id===attacker.id?{...e,sneakUsed:true}:e)}));
       setQuickCheckForm(current=>({...current,sneak:false}));
@@ -1692,6 +1807,74 @@ export default function CombatPage() {
       `${hero.name}: ${result.label} ${total} vs ${dc} · ${success ? 'Éxito' : 'Fallo'}${mode !== 'normal' ? ` · ${mode === 'adv' ? 'Ventaja' : 'Desventaja'}` : ''}${attack && damage ? ` · ${result.damage} daño` : ''}`,
       success ? 'heal' : 'danger',
     );
+  };
+
+  const applyQuickCheckModifier = async (option, choice = '') => {
+    const ctx = quickCheckContext;
+    if (!ctx || quickModifierBusy) return;
+    const modifierHero = characters.find(character => character.id === option.heroId);
+    const entry = encounter.entries.find(item => item.kind === 'hero' && item.charId === option.heroId);
+    if (!modifierHero || !entry) return;
+    if (option.needsReaction && entry.reactionUsed) return toast('Ese personaje ya gastó su reacción.', 'gold');
+    const plan = actionPlan(modifierHero, option.action, { count: 1 });
+    if (plan.error) return toast(plan.error, 'danger');
+    const chosen = choice || (option.choices.includes('bonus') ? 'bonus' : '');
+    setQuickModifierBusy(true);
+    try {
+      const diceRoll = plan.dice.length
+        ? await requestDiceRoll({ title: modifierHero.name + ' · ' + option.action.title, dice: plan.dice })
+        : { rolls: [] };
+      if (!diceRoll) return;
+      const outcome = resolveSubclassAction([modifierHero], modifierHero.id, {
+        id: crypto.randomUUID(), key: option.action.key, rolls: diceRoll.rolls,
+        choice: chosen, roll: ctx.total, mode: ctx.mode,
+      }, []);
+      if (outcome.error) return toast(outcome.error, 'danger');
+      const modifier = outcome.modifier;
+      if (!modifier) return;
+      const newTotal = modifier.after;
+      const nowSuccess = ctx.kind === 'attack'
+        ? attackStillHits(ctx.natural, newTotal, ctx.dc, ctx.criticalHit)
+        : !ctx.autoFail && newTotal >= ctx.dc;
+      let nowDamage = ctx.damageApplied;
+      let hitTarget = null;
+      const operationId = crypto.randomUUID();
+      if (ctx.kind === 'attack' && nowSuccess && !ctx.success) {
+        const pool = damagePool(ctx.damageFormula, ctx.critical);
+        let damageRoll = null;
+        if (pool?.dice.length) {
+          damageRoll = await requestDiceRoll({ title: 'Daño: ' + ctx.label, damage: pool,
+            impact: `Impacto ${newTotal} vs CA ${ctx.dc}` });
+          if (!damageRoll) return;
+        }
+        const damage = rollDamageFormula(ctx.damageFormula, ctx.critical, damageRoll?.rolls || null) ||
+          parseAndRollFormula(ctx.damageFormula, ctx.critical, damageRoll?.rolls || null);
+        hitTarget = encounter.entries.find(item => item.id === ctx.targetId) || null;
+        if (damage && hitTarget) nowDamage = adjustedDamage(hitTarget, damage.total, ctx.damageType);
+      }
+      recordUndo('modificador · ' + option.action.title);
+      const updated = outcome.characters.find(character => character.id === modifierHero.id);
+      updateCharacter(modifierHero.id, current => current === modifierHero ? updated : current);
+      if (option.needsReaction) {
+        setEncounter(prev => ({ ...prev, entries: prev.entries.map(item =>
+          item.id === entry.id ? { ...item, reactionUsed: true } : item) }));
+      }
+      if (ctx.kind === 'attack' && nowSuccess && !ctx.success && hitTarget && nowDamage) {
+        const attackerEntry = encounter.entries.find(item => item.charId === ctx.heroId);
+        changeHp(hitTarget, -nowDamage, false, ctx.critical, attackerEntry?.id, null,
+          { heroId: ctx.heroId, operationId });
+      }
+      const appliedEntry = { heroId: option.heroId, actionKey: option.actionKey, action: option.action.title };
+      setQuickCheckResult(previous => previous ? { ...previous, total: newTotal, success: nowSuccess,
+        damage: nowDamage ?? previous.damage } : previous);
+      setQuickCheckContext(previous => previous ? { ...previous, total: newTotal, success: nowSuccess,
+        damageApplied: nowDamage ?? previous.damageApplied, applied: [...previous.applied, appliedEntry] } : previous);
+      const resultLabel = ctx.kind === 'attack' ? (nowSuccess ? 'Impacto' : 'Fallo') : (nowSuccess ? 'Éxito' : 'Fallo');
+      addCombatLog(`${modifierHero.name} · ${option.action.title}: tirada ${modifier.before} ${signed(modifier.delta)} = ${newTotal} · ${resultLabel}`);
+      toast(`${option.action.title}: ${signed(modifier.delta)} → ${newTotal} · ${resultLabel}`, nowSuccess ? 'heal' : 'gold');
+    } finally {
+      setQuickModifierBusy(false);
+    }
   };
 
   const startGroupCheck = (event) => {
@@ -3518,6 +3701,24 @@ export default function CombatPage() {
               )}
               {activeEntry && (
                 <>
+                  {!playerView && pendingImpactEntries.length > 0 && (
+                    <div
+                      role="alert"
+                      className="flex flex-wrap items-center justify-between gap-xs rounded border border-semantic-warning/50 bg-semantic-warning/10 p-sm text-label-sm"
+                    >
+                      <span className="text-text-primary">
+                        <strong>Cambio de turno bloqueado:</strong> impacto pendiente en{' '}
+                        {pendingImpactEntries.map(nameOf).join(', ')}. Resuélvelo para avanzar.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={focusPendingImpact}
+                        className="min-h-11 rounded border border-semantic-warning/50 bg-surface-1 px-sm font-semibold text-accent-gold hover:bg-surface-2"
+                      >
+                        Ir al impacto pendiente
+                      </button>
+                    </div>
+                  )}
                   <div className="rounded bg-surface-2 border-subtle p-sm" aria-live="polite">
                     <strong className="block text-label-sm text-accent-gold mb-xs">Antes de pasar turno</strong>
                     {activeTurnReminders.length ? (
@@ -3776,6 +3977,23 @@ export default function CombatPage() {
                       <option value="normal">Normal</option><option value="advantage">Ventaja</option><option value="disadvantage">Desventaja</option>
                     </select>
                   </label>
+                  {quickRestoreOptions.length > 0 && (
+                    <label className="col-span-2 flex flex-col gap-xs text-label-sm text-text-secondary">
+                      Restaurar el equilibrio (antes de tirar)
+                      <AppSelect
+                        value={quickRestoreOptions.some(option => option.heroId === quickRestoreHero) ? quickRestoreHero : ''}
+                        ariaLabel="Personaje que usa Restaurar el equilibrio"
+                        options={[
+                          { value: '', label: 'No usar' },
+                          ...quickRestoreOptions.map(option => ({
+                            value: option.heroId,
+                            label: `${option.heroName} · ${option.balance.current}/${option.balance.max}`,
+                          })),
+                        ]}
+                        onChange={setQuickRestoreHero}
+                      />
+                    </label>
+                  )}
                   <button type="submit" className="col-span-2 py-sm rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Tirar y resolver</button>
                 </form>
                 <form
@@ -3828,6 +4046,16 @@ export default function CombatPage() {
                     <strong>{quickCheckResult.actorName}: {quickCheckResult.label}</strong>
                     <p>d20 [{quickCheckResult.dice.join(', ')}] {signed(quickCheckResult.bonus)} = {quickCheckResult.total} vs {quickCheckResult.dc} · {quickCheckResult.success ? 'Éxito' : 'Fallo'}</p>
                     {quickCheckResult.targetName && <p>Objetivo: {quickCheckResult.targetName}{quickCheckResult.damage !== null ? ` · Daño aplicado: ${quickCheckResult.damage}` : ''}</p>}
+                    {quickModifierOptions.length > 0 && <div className="mt-sm flex flex-wrap items-center gap-xs">
+                      <span className="text-label-sm text-text-secondary">Aplicar modificador:</span>
+                      {quickModifierOptions.map(option => (
+                        <button key={option.heroId + option.actionKey} type="button" disabled={quickModifierBusy}
+                          onClick={() => applyQuickCheckModifier(option, option.choices[0] || '')}
+                          className="min-h-11 rounded border border-accent-gold/40 bg-surface-2 px-sm text-label-sm text-accent-gold disabled:opacity-50">
+                          {option.heroName} · {option.action.title}{option.choices[0] === 'bonus' ? ' +' : ''}{option.balance ? ' · ' + option.balance.current + '/' + option.balance.max : ''}
+                        </button>
+                      ))}
+                    </div>}
                     {guideLevel !== 'advanced' && <p>{explainCheck(quickCheckResult)}</p>}
                   </div>
                 )}

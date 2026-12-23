@@ -662,3 +662,54 @@ export function buildAdventureDmGuide(adventureText, statsText, previous = null,
   attachReading(guide.scenes, adventure.sections);
   return guide;
 }
+
+const normalizeOverridePart = (value) => String(value || '')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase()
+  .replace(/[^a-z0-9]+/g, ' ')
+  .trim();
+
+export function sceneOverrideKey(scene) {
+  if (!scene || typeof scene !== 'object') return '';
+  const heading = normalizeOverridePart(scene.privateTitle || scene.title || '');
+  const sample = normalizeOverridePart(
+    scene.passages?.[0] || scene.narration || scene.notes?.[0] || '',
+  ).slice(0, 40);
+  if (heading && sample) return `${heading}|${sample}`;
+  return heading || sample || String(scene.id || '');
+}
+
+export function applySceneClassificationOverrides(scenes, overrides = {}) {
+  if (!Array.isArray(scenes) || !overrides || typeof overrides !== 'object') return Array.isArray(scenes) ? scenes : [];
+  return scenes.map((scene) => {
+    const key = sceneOverrideKey(scene);
+    const mode = overrides[key] || (scene.sectionId && overrides[scene.sectionId]);
+    if (!['public', 'private', 'ignore'].includes(mode)) return scene;
+    if (mode === 'ignore') {
+      return { ...scene, ignored: true, classificationOverride: 'ignore' };
+    }
+    if (mode === 'private') {
+      const mergedNotes = [...(scene.passages || []), ...(scene.notes || [])];
+      const realTitle = scene.privateTitle || scene.title;
+      return {
+        ...scene,
+        title: 'Notas privadas del DM',
+        ...(realTitle && realTitle !== 'Notas privadas del DM' ? { privateTitle: realTitle } : {}),
+        narration: '',
+        passages: [],
+        notes: mergedNotes,
+        privateOnly: true,
+        ignored: false,
+        classificationOverride: 'private',
+      };
+    }
+    return {
+      ...scene,
+      ...(scene.privateOnly && scene.privateTitle ? { title: scene.privateTitle } : {}),
+      privateOnly: false,
+      ignored: false,
+      classificationOverride: 'public',
+    };
+  });
+}

@@ -340,7 +340,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
         {selected.conc && hero.concentration && <p>Al aprobar se reemplazará la concentración en {hero.concentration}.</p>}
         <div className="flex flex-wrap gap-xs">{table.combatants.filter(t=>!t.scenery).map(t => <button key={t.id} aria-pressed={affected.includes(t.id)}
           onClick={() => setAffected(ids => ids.includes(t.id) ? ids.filter(id => id !== t.id) : [...ids, t.id])}>{t.name}</button>)}</div>
-        <small>{save ? 'Al aprobar se solicitará '+save.toUpperCase()+' contra CD '+spellStats(hero).dc+' a los objetivos marcados. El DM aplica el efecto.' : 'El DM resuelve el efecto.'}</small>
+        <small>{save ? 'Al aprobar se solicitará '+save.toUpperCase()+' contra CD '+spellStats(hero, selected).dc+' a los objetivos marcados. El DM aplica el efecto.' : 'El DM resuelve el efecto.'}</small>
       </details></>}
       {selected?.money && <label>Oro disponible · {hero.coins.po} PO<input type="number" min="1" max={hero.coins.po} value={gold} onChange={e => setGold(Number(e.target.value))}/></label>}
       {reason && prompt !== reason && <p role="status">{reason}</p>}

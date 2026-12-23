@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterStoryIndex, moveReading, storyIndex, storyPages } from '../utils/campaignReading';
+import { sceneOverrideKey } from '../utils/pdfText';
 import Icon from './Icon';
 
 function StoryIndex({ source, index, go, director, bookId }) {
@@ -22,12 +23,18 @@ function StoryIndex({ source, index, go, director, bookId }) {
               const label = sub && query && targetTitle && targetTitle !== entry.title
                 ? targetTitle + ' · ' + entry.title
                 : entry.title;
+              const override = director?.sectionOverrides?.[bookId]?.[sceneOverrideKey(target)];
               return (
                 <button type="button" key={entry.id || target.id + '-' + (entry.part ?? 'scene')}
                   className={sub ? 'is-subsection' : ''}
                   aria-current={!sub && index === entry.index ? 'step' : undefined}
                   onClick={() => go(target, entry.part, entry.match)}>
-                  <span>{!sub && director.drafts?.[bookId + '/' + target.id]?.optional && '◇ '}{label}</span>
+                  <span>
+                    {!sub && override === 'private' && '🔒 '}
+                    {!sub && override === 'ignore' && '○ '}
+                    {!sub && director.drafts?.[bookId + '/' + target.id]?.optional && '◇ '}
+                    {label}
+                  </span>
                   {entry.page && <small>p. {entry.page}</small>}
                 </button>
               );
@@ -61,6 +68,20 @@ export default function CampaignReader({ source, book, index, director, onSave }
   const uncertain = report?.uncertain?.includes(current?.page);
   const lastPage = page + 1 >= pages.length;
   const title = scene.privateTitle || scene.title;
+  const overrideKey = sceneOverrideKey(scene);
+  const currentOverride = director?.sectionOverrides?.[book.id]?.[overrideKey] || '';
+  const setSceneOverride = (nextMode) => {
+    const bookMap = { ...(director?.sectionOverrides?.[book.id] || {}) };
+    if (!nextMode || currentOverride === nextMode) delete bookMap[overrideKey];
+    else bookMap[overrideKey] = nextMode;
+    onSave({
+      ...director,
+      sectionOverrides: {
+        ...(director?.sectionOverrides || {}),
+        [book.id]: bookMap,
+      },
+    });
+  };
   const highlight = location && location.sceneId === scene.id && location.part === page ? location : null;
   const text = current?.text || 'La guía no contiene texto para esta escena.';
   const renderPassage = () => {
@@ -134,6 +155,30 @@ export default function CampaignReader({ source, book, index, director, onSave }
             Ver PDF · pág. {current.page}
           </a>}
         </div>}
+        <div role="group" aria-label="Clasificación manual de esta escena" className="my-xs flex flex-wrap gap-xs">
+          {[
+            ['public', 'Pública'],
+            ['private', 'Solo DM'],
+            ['ignore', 'Ignorar'],
+          ].map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={currentOverride === value}
+              onClick={() => setSceneOverride(value)}
+              className={`min-h-11 rounded border px-sm text-label-sm font-semibold ${
+                currentOverride === value
+                  ? 'border-accent-gold bg-accent-gold/15 text-accent-gold'
+                  : 'border-outline/35 bg-surface-2 text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {currentOverride === 'ignore' && (
+          <p className="text-label-sm text-text-muted">Escena marcada como ignorada en el índice. Pulsa «Ignorar» de nuevo para restaurarla.</p>
+        )}
         <p>{renderPassage()}</p>
       </div>
       {pages.length > 1 && <details className="campaign-reader__jump" ref={jump}

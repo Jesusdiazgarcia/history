@@ -488,18 +488,37 @@ export function bardInspirationDie(level) {
   return level >= 15 ? 12 : level >= 10 ? 10 : level >= 5 ? 8 : 6;
 }
 
-export const skillTotal = (char, skill) => {
-  const base = mod(char.stats[skill.attr]);
-  const prof = char.skills?.[skill.key] || 0;
-  return base + prof * profBonus(char.level) + feyCheckBonus(char, skill.attr);
+export const jackOfAllTradesBonus = (char) => {
+  const bard = parseClassLevels(String(char?.classLine || char?.shortClass || ''), ['Bardo', 'Barda'])[0];
+  return bard && bard.level >= 2 ? Math.floor(profBonus(char.level) / 2) : 0;
 };
 
-export const saveTotal = (char, key) =>
-  mod(char.stats[key]) + (char.savesProf?.[key] ? profBonus(char.level) : 0);
+export const skillTotal = (char, skill) => {
+  const base = mod(char.stats[skill.attr]);
+  const prof = Number(char.skills?.[skill.key]) || 0;
+  const jack = prof === 0 ? jackOfAllTradesBonus(char) : 0;
+  return base + prof * profBonus(char.level) + jack + feyCheckBonus(char, skill.attr);
+};
+
+export const paladinAuraBonus = (char) => {
+  const paladin = parseClassLevels(String(char?.classLine || char?.shortClass || ''), ['Paladín', 'Paladina'])[0];
+  if (!paladin || paladin.level < 6 || char?.dead || char?.deathSaves?.dead) return 0;
+  if (effectiveRollMode(char, 'attack').cannotAct) return 0;
+  return Math.max(1, mod(char?.stats?.car ?? 10));
+};
+
+export const auraSaveBonus = (char, allies = []) => {
+  const bonuses = [paladinAuraBonus(char), ...(allies || []).map(paladinAuraBonus)];
+  return Math.max(0, ...bonuses);
+};
+
+export const saveTotal = (char, key, allies = []) =>
+  mod(char.stats[key]) + (char.savesProf?.[key] ? profBonus(char.level) : 0) + auraSaveBonus(char, allies);
 
 export const passiveSkill = (char, skillKey, attr) => {
-  const prof = char.skills?.[skillKey] || 0;
-  return 10 + mod(char.stats[attr]) + prof * profBonus(char.level) + feyCheckBonus(char, attr);
+  const prof = Number(char.skills?.[skillKey]) || 0;
+  const jack = prof === 0 ? jackOfAllTradesBonus(char) : 0;
+  return 10 + mod(char.stats[attr]) + prof * profBonus(char.level) + jack + feyCheckBonus(char, attr);
 };
 
 export const passivePerception = (char) => passiveSkill(char, 'percepcion', 'sab');
@@ -935,12 +954,28 @@ export const toMetricCharacter = (char) => {
   };
 };
 
+export const classSpeedBonus = (char) => {
+  const line = String(char?.classLine || char?.shortClass || '');
+  const equipped = equippedArmorItems(char);
+  const armor = equipped.find((entry) => entry.armor)?.armor || null;
+  const shield = equipped.some((entry) => entry.shield);
+  const classLevel = (names) => parseClassLevels(line, names)[0]?.level || 0;
+  let bonus = 0;
+  if (classLevel(['Bárbaro', 'Bárbara']) >= 5 && armor?.category !== 'heavy') bonus += 3;
+  if (classLevel(['Explorador', 'Exploradora']) >= 6 && armor?.category !== 'heavy') bonus += 3;
+  const monk = classLevel(['Monje']);
+  if (monk >= 2 && !armor && !shield) {
+    bonus += monk >= 18 ? 9 : monk >= 14 ? 7.5 : monk >= 10 ? 6 : monk >= 6 ? 4.5 : 3;
+  }
+  return bonus;
+};
+
 export const effectiveSpeed = (char) => {
   const ex = char?.exhaustion || 0;
   if (ex >= 5) return 0;
   if (['Agarrado', 'Restringido', 'Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente']
     .some((condition) => char?.conditions?.includes(condition))) return 0;
-  const base = Math.max(0, (Number(char?.speed) || 9) - armorRuleEffects(char).speedPenalty);
+  const base = Math.max(0, (Number(char?.speed) || 9) + classSpeedBonus(char) - armorRuleEffects(char).speedPenalty);
   return ex >= 2 ? base / 2 : base;
 };
 
@@ -960,17 +995,16 @@ export const computeArmorAc = (char) => {
     }
   }
   const classLine = String(char?.classLine || '').toLowerCase();
-  const hasScales = specializationLevel(char, 'Hechicero', 'Linaje Dracónido') ||
-    (!shieldBonus && specializationLevel(char, 'Bardo', 'Colegio de la Danza'));
+  const hasScales = Boolean(specializationLevel(char, 'Hechicero', 'Linaje Dracónido') ||
+    (!shieldBonus && specializationLevel(char, 'Bardo', 'Colegio de la Danza')));
   const isBarbarian = classLine.includes('bárbaro');
   const isMonk = classLine.includes('monje');
   if (baseAc === null && !shieldBonus && !isBarbarian && !isMonk && !hasScales) return null;
-  const unarmoredBase = isBarbarian
-    ? 10 + dex + mod(char?.stats?.con ?? 10)
-    : isMonk && !shieldBonus
-      ? 10 + dex + mod(char?.stats?.sab ?? 10)
-      : 10 + dex;
-  const naturalAc = hasScales ? Math.max(unarmoredBase, 10 + dex + mod(char.stats?.car ?? 10)) : unarmoredBase;
+  const candidates = [];
+  if (isBarbarian) candidates.push(10 + dex + mod(char?.stats?.con ?? 10));
+  if (isMonk && !shieldBonus) candidates.push(10 + dex + mod(char?.stats?.sab ?? 10));
+  if (hasScales) candidates.push(10 + dex + mod(char.stats?.car ?? 10));
+  const naturalAc = candidates.length ? Math.max(...candidates) : 10 + dex;
   return (baseAc ?? naturalAc) + shieldBonus;
 };
 
@@ -1092,29 +1126,44 @@ export const applyRest = (char, type) => {
 
 
 
+const CLASS_CASTING_ABILITY = {
+  Bardo: 'car', Brujo: 'car', Clérigo: 'sab', Druida: 'sab', Explorador: 'sab',
+  Hechicero: 'car', Mago: 'int', Paladín: 'car',
+};
+
 export const castingAbility = (char) =>
   ['car', 'sab', 'int'].includes(char?.casting) ? char.casting : 'car';
 
-export const castingModifier = (char) => {
-  const raw = char?.stats?.[castingAbility(char)];
+export const castingAbilityForSpell = (char, spell) => {
+  const spellClasses = Array.isArray(spell?.classes) ? spell.classes : [];
+  if (!spellClasses.length) return castingAbility(char);
+  const known = parseClassLevels(String(char?.classLine || char?.shortClass || ''), Object.keys(CLASS_CASTING_ABILITY));
+  const owner = known.find(entry => spellClasses.includes(entry.name))
+    || known.find(entry => entry.name === 'Guerrero' && entry.subclass === 'Caballero Arcano' && spellClasses.includes('Mago'))
+    || known.find(entry => entry.name === 'Pícaro' && entry.subclass === 'Bribón Arcano' && spellClasses.includes('Mago'));
+  if (!owner) return castingAbility(char);
+  return CLASS_CASTING_ABILITY[owner.name] || (['Guerrero', 'Pícaro'].includes(owner.name) ? 'int' : castingAbility(char));
+};
+
+export const castingModifier = (char, spell = null) => {
+  const ability = spell ? castingAbilityForSpell(char, spell) : castingAbility(char);
+  const raw = char?.stats?.[ability];
   const score = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
   return mod(Number.isFinite(score) ? score : 10);
 };
 
-export const spellStats = (char) => {
+export const spellStats = (char, spell = null) => {
   const bonus = profBonus(Number(char?.level) || 1);
-  const value = castingModifier(char);
-  return {
-    dc: 8 + bonus + value,
-    attack: bonus + value,
-  };
+  const value = castingModifier(char, spell);
+  const stats = { dc: 8 + bonus + value, attack: bonus + value };
+  return spell ? { ...stats, ability: castingAbilityForSpell(char, spell) } : stats;
 };
 
 export const isMeleeWeapon = attack => Boolean(attack?.name && !attack.ranged && attack.bonusSource !== 'spell' &&
   !attack.spell && attack.kind !== 'spell' && !/^(arco|ballesta|honda|dardo|golpe sin armas)\b/i.test(attack.name));
 
-export function getAttackBonus(character, attack) {
-  if (attack?.bonusSource === 'spell') return spellStats(character).attack;
+export function getAttackBonus(character, attack, spell = null) {
+  if (attack?.bonusSource === 'spell') return spellStats(character, spell).attack;
   const weapon = character?.subclassEffects?.sacred;
   const sacred = weapon && weapon.weapon === attack?.name && isMeleeWeapon(attack) &&
     specializationLevel(character, 'Paladín', 'Juramento de Devoción');

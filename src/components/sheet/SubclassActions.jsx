@@ -29,6 +29,8 @@ export default function SubclassActions({ hero, encounter, beforeApply, applyDam
   const allies = characters.filter(c => (!member || c.id === hero.id) && (!action?.ally || c.id !== hero.id) &&
     !c.dead && !c.deathSaves?.dead && (!encounter || encounter.entries.some(e => e.charId === c.id)));
   const needsTarget = action && !action.self && benefitTypes.includes(action.effect);
+  const rollApplies = ['Golpe guiado', 'Ataque de precisión', 'Torcer la suerte', 'Suerte del Oscuro', 'Palabras cortantes'].includes(action?.title);
+  const damageApplies = ['Campo protector', 'Bastión de la ley', 'Palabras cortantes', 'Yo ilusorio'].includes(action?.title);
   const multiple = action?.targets > 1 || action?.effect === 'preserve';
   const allocation = action?.effect === 'share' && form.rolls ? tempDistribution(action, form.rolls, form.shares, allies) : null;
   const stale = allocation && (form.turn !== turn || form.actor !== hero || form.campaign !== activeCampaign?.id);
@@ -62,7 +64,15 @@ export default function SubclassActions({ hero, encounter, beforeApply, applyDam
         return;
       }
       const id = crypto.randomUUID();
-      const result = resolveSubclassAction(characters, hero.id, { ...form, id, turn, round, rolls: roll.rolls }, enemies);
+      const rollValue = form.roll === '' || form.roll == null ? undefined : Number(form.roll);
+      const damageValue = form.damage === '' || form.damage == null ? undefined : Number(form.damage);
+      const result = resolveSubclassAction(characters, hero.id, {
+        ...form, id, turn, round, rolls: roll.rolls,
+        ...(Number.isFinite(rollValue) ? { roll: rollValue } : {}),
+        ...(Number.isFinite(damageValue) ? { damage: damageValue } : {}),
+        ...(form.choice ? { choice: form.choice } : {}),
+        ...(form.mechanismMode ? { mode: form.mechanismMode } : {}),
+      }, enemies);
       if (result.error) return toast(result.error, 'danger');
       const affectsOthers = result.characters.some((c, i) => c.id !== hero.id && c !== characters[i]);
       if (member && (affectsOthers || target)) return toast('El DM debe resolver este objetivo.', 'gold');
@@ -104,7 +114,7 @@ export default function SubclassActions({ hero, encounter, beforeApply, applyDam
               {k.actions.map(a => (
                 <button key={a.key} type="button" disabled={busy} aria-pressed={a === action}
                   className={`min-h-11 rounded border px-sm text-left ${a === action ? 'border-accent-gold text-accent-gold' : 'border-outline/40 bg-surface-2'}`}
-                  onClick={() => select(a === action ? null : { key: a.key, count: 1, targets: [], failed: [], critical: false, enemy: '' })}>
+                  onClick={() => select(a === action ? null : { key: a.key, count: 1, targets: [], failed: [], critical: false, enemy: '', roll: '', damage: '', choice: '', mechanismMode: '' })}>
                   {a.title}{a.balance && <span className="ml-xs text-accent-gold">{a.balance.current}/{a.balance.max}</span>}
                 </button>
               ))}
@@ -152,6 +162,18 @@ export default function SubclassActions({ hero, encounter, beforeApply, applyDam
               Todos se salvaron. Solo gastar el uso.
             </label>}
           </>}
+          {action.title === 'Torcer la suerte' && <AppSelect ariaLabel="Efecto de Torcer la suerte" value={form.choice || ''}
+            options={[{ value: '', label: 'Elegir suma o resta' }, { value: 'bonus', label: 'Sumar el resultado' }, { value: 'penalty', label: 'Restar el resultado' }]}
+            onChange={choice => patch({ choice })} />}
+          {action.title === 'Restaurar el equilibrio' && <AppSelect ariaLabel="Modo a anular" value={form.mechanismMode || ''}
+            options={[{ value: '', label: 'Elegir ventaja o desventaja a anular' }, { value: 'adv', label: 'Anular ventaja' }, { value: 'dis', label: 'Anular desventaja' }]}
+            onChange={mechanismMode => patch({ mechanismMode })} />}
+          {rollApplies && <label className="block">Resultado de la tirada objetivo (opcional)
+            <input className="block w-full min-h-11 rounded bg-surface-1 px-sm" type="number" step="any" value={form.roll ?? ''}
+              onChange={e => patch({ roll: e.target.value === '' ? '' : e.target.valueAsNumber })} /></label>}
+          {damageApplies && <label className="block">Daño pendiente del objetivo (opcional)
+            <input className="block w-full min-h-11 rounded bg-surface-1 px-sm" type="number" min="0" max="9999" value={form.damage ?? ''}
+              onChange={e => patch({ damage: e.target.value === '' ? '' : e.target.valueAsNumber })} /></label>}
           {action.variable && <AppSelect ariaLabel="Cantidad de dados" value={form.count}
             options={Array.from({ length: action.variable }, (_, i) => ({ value: i + 1, label: (i + 1) + ' × d' + action.dice[0] }))}
             onChange={count => patch({ count: Number(count) })} />}

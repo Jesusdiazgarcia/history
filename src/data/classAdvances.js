@@ -209,6 +209,57 @@ export const subclassIntro = {
   'Camino de los Elementos': 'Canaliza los elementos para alargar el alcance de tus golpes y desplazar enemigos.',
 };
 
+const subclassFeatures = {
+  'Senda del Berserker': { 6: [['Mente indomable', 'Terminas encantamiento o miedo al entrar en furia; la furia no se interrumpe por ellos.']], 10: [['Represalia', 'Reacción: atacas con arma cuerpo a cuerpo o golpe sin armas a quien te dañe y esté a tu alcance.']] },
+  'Senda del Corazón Salvaje': { 6: [['Aspecto salvaje', 'Elige un espíritu animal para obtener visión en la oscuridad o velocidades de trepar o nadar.']], 10: [['Oráculo salvaje', 'Lanzas Comunión con la naturaleza como ritual.']] },
+  'Senda del Árbol del Mundo': { 6: [['Ramas del árbol', 'Reacción en furia: si un enemigo empieza su turno a 9 m, puede ser teletransportado a tu lado si falla Fuerza.']], 10: [['Raíces golpeadoras', 'Tus armas versátiles o pesadas tienen 3 m más de alcance y puedes aplicar otra maestría al impactar.']] },
+  'Senda del Fanático': { 6: [['Foco fanático', 'Una vez por furia puedes repetir una salvación fallida con un bono igual al daño de furia.']], 10: [['Presencia fervorosa', 'Acción adicional: hasta diez aliados a 18 m ganan ventaja en ataques y salvaciones hasta tu siguiente turno.']] },
+  'Colegio del Conocimiento': { 6: [['Descubrimientos mágicos', 'Aprendes dos conjuros de las listas de clérigo, druida o mago y siempre los tienes preparados.']] },
+  'Colegio del Valor': { 6: [['Ataque adicional', 'Puedes atacar dos veces al usar la acción de Atacar; puedes sustituir uno por un truco.']] },
+  'Colegio de la Danza': { 6: [['Movimiento inspirador y juego de pies', 'Usa inspiración para moverte al reaccionar y sumar el dado a la iniciativa de tus aliados.']] },
+  'Colegio del Glamour': { 6: [['Manto de majestad', 'Siempre tienes Orden preparada y puedes lanzarla sin espacio como acción adicional durante 1 minuto.']] },
+  'El Infernal': { 6: [['Suerte del Oscuro', 'Suma 1d10 a una prueba de característica o salvación; usos por descanso largo.']], 10: [['Resistencia infernal', 'Eliges un tipo de daño (salvo fuerza) tras cada descanso corto o largo y obtienes resistencia a él.']] },
+  'El Celestial': { 6: [['Alma radiante', 'Resistencia a radiante y fuego; sumas Carisma al daño de un conjuro de fuego o radiante.']], 10: [['Resiliencia celestial', 'Ganas PG temporales al usar Astucia mágica o descansar y puedes darlos a hasta cinco aliados.']] },
+  'El Archifey': { 6: [['Paso brumoso de huida', 'Puedes lanzar Paso brumoso como reacción al recibir daño y obtener nuevas opciones.']], 10: [['Defensas seductoras', 'Inmunidad a encantamiento y reacción para reducir daño y devolver daño psíquico.']] },
+  'El Gran Antiguo': { 6: [['Combatiente clarividente', 'Tras crear el vínculo telepático, el objetivo puede tener desventaja contra ti y tú ventaja contra él.']], 10: [['Maleficio sobrenatural', 'Siempre tienes Hex preparado y refuerzas la desventaja de la salvación elegida.']] },
+  'Dominio de la Vida': { 6: [['Sanador bendito', 'Cuando lanzas un conjuro de curación, tú también recuperas PG.']] },
+  'Dominio de la Luz': { 6: [['Destello protector mejorado', 'Al usar Destello protector, el objetivo también gana PG temporales.']] },
+  'Dominio del Engaño': { 6: [['Trasposición embaucadora', 'Puedes intercambiarte con tu duplicado y reforzar su presencia ilusoria.']] },
+  'Dominio de la Guerra': { 6: [['Bendición del dios de la guerra', 'Gastas Canalizar Divinidad para lanzar Escudo de la fe o Arma espiritual sin espacio y sin concentración durante 1 minuto.']] },
+  'Círculo de la Tierra': { 6: [['Recuperación natural', 'Una vez por descanso largo recuperas espacios de conjuro equivalentes a la mitad de tu nivel de druida.']], 10: [['Amparo de la naturaleza', 'Eres inmune a envenenado y resistes un tipo de daño según tu tierra.']] },
+  'Círculo de la Luna': { 6: [['Forma circular mejorada', 'Tus ataques en Forma salvaje pueden causar daño radiante y sumas Sabiduría a salvaciones de Constitución.']], 10: [['Paso de luz lunar', 'Acción adicional: te teletransportas hasta 9 m y ganas ventaja en tu siguiente ataque; usos por Sabiduría o espacio de nivel 2+.']] },
+  'Círculo del Mar': { 6: [['Afinidad acuática', 'Tu oleaje aumenta a 3 m de radio y ganas velocidad de nadar igual a tu velocidad.']], 10: [['Tormenta encarnada', 'Con tu oleaje activo ganas velocidad de vuelo igual a tu velocidad y resistencia a frío, relámpago y trueno.']] },
+  'Círculo de las Estrellas': { 6: [['Presagio cósmico', 'Reacción: sumas o restas 1d6 a una tirada cercana; usos por descanso largo.']], 10: [['Constelaciones centelleantes', 'Mejoran las formas Arquero y Cáliz y puedes cambiar de constelación al inicio del turno.']] },
+  Cazador: { 7: [['Tácticas defensivas', 'Eliges entre ventaja en ataques de oportunidad contra ti o desventaja en ataques posteriores tras recibir un impacto.']] },
+  'Señor de las Bestias': { 7: [['Entrenamiento excepcional', 'Tu compañero puede usar su acción adicional para Atacar, Dashear, Destrabarse o Ayudar.']] },
+  'Errante Feérico': { 7: [['Retorcer encanto', 'Reacción para volver un encantamiento o miedo contra el lanzador.']] },
+  'Acechador de las Sombras': { 7: [['Mente férrea', 'Ganas competencia en salvaciones de Sabiduría o compensas con otra salvación.']] },
+  Campeón: { 7: [['Estilo de combate adicional', 'Eliges otro estilo de combate.']], 10: [['Guerrero heroico', 'Al iniciar tu turno sin inspiración heroica, la obtienes.']] },
+  'Maestro de Batalla': { 7: [['Conocer al enemigo', 'Estudio al rival para conocer sus capacidades y resistencias.']], 10: [['Superioridad de combate mejorada', 'Tus dados de superioridad aumentan a d10 y eliges más maniobras.']] },
+  'Caballero Arcano': { 7: [['Magia de guerra', 'Tras lanzar un truco, puedes atacar con un arma como acción adicional.']], 10: [['Golpe arcano', 'Tus impactos con arma dan desventaja en la siguiente salvación contra tu conjuro.']] },
+  'Guerrero Psiónico': { 7: [['Adepto telequinético', 'Saltas con poder psiónico y desplazas o derribas tras un Golpe psiónico.']], 10: [['Mente protegida', 'Ganas resistencia al daño psíquico y puedes terminar encantamiento o miedo con un dado psiónico.']] },
+  'Linaje Dracónido': { 6: [['Afinidad elemental', 'Sumas Carisma al daño de un conjuro de tu tipo dracónico y obtienes resistencia a ese daño.']] },
+  'Magia Salvaje': { 6: [['Torcer la suerte', 'Reacción: gastas 1 punto de hechicería para sumar o restar 1d4 a una tirada d20 cercana.']] },
+  'Hechicería Aberrante': { 6: [['Hechicería psiónica y defensas psíquicas', 'Pagas conjuros psiónicos con puntos sin componentes y obtienes resistencia psíquica y ventaja contra encantamiento o miedo.']] },
+  'Hechicería Mecánica': { 6: [['Bastión de la ley', 'Creas una protección con dados de d8 por puntos de hechicería gastados.']] },
+  'Escuela de Evocación': { 6: [['Esculpir conjuros', 'Proteges criaturas de tus conjuros de evocación para que no reciban daño.']], 10: [['Evocación potenciada', 'Sumas Inteligencia a una tirada de daño de tus conjuros de evocación.']] },
+  'Escuela de Abjuración': { 6: [['Protección proyectada', 'Tu Protección arcana puede proteger a otro aliado.']], 10: [['Rompeconjuros', 'Puedes disipar o romper efectos mágicos con tu protección arcana.']] },
+  'Escuela de Adivinación': { 6: [['Adivinación experta', 'Al lanzar un conjuro de adivinación de nivel 2 o superior recuperas un espacio de nivel inferior.']], 10: [['El tercer ojo', 'Obtienes visión en la oscuridad o visión etérea mejorada hasta un descanso.']] },
+  'Escuela de Ilusión': { 6: [['Criaturas fantasmales', 'Siempre tienes Invocar bestia e Invocar feérico preparados y puedes lanzarlos como ilusión sin espacio una vez por descanso largo.']], 10: [['Yo ilusorio', 'Reacción: conviertes un impacto en fallo usando una ilusión de ti mismo; usos por descanso corto o largo.']] },
+  'Camino de la Mano Abierta': { 6: [['Plenitud corporal', 'Acción adicional: recuperas puntos de concentración iguales a tu nivel de monje una vez por descanso largo.']] },
+  'Camino de la Sombra': { 6: [['Paso sombrío', 'Acción adicional: te teletransportas entre áreas de oscuridad a 18 m.']] },
+  'Camino de la Misericordia': { 6: [['Toque del médico', 'Tus manos sanadora y dañina pueden aplicar también veneno o curar condiciones.']] },
+  'Camino de los Elementos': { 6: [['Estallido elemental', 'Gastas 2 puntos de concentración para crear un estallido de 6 m con daño elemental.']] },
+  'Juramento de Devoción': { 7: [['Aura de devoción', 'Tú y tus aliados en tu aura de protección sois inmunes a encantamiento.']] },
+  'Juramento de Venganza': { 7: [['Vengador implacable', 'Tras un ataque de oportunidad puedes moverte hasta la mitad de tu velocidad sin provocar ataques.']] },
+  'Juramento de los Antiguos': { 7: [['Aura de amparo', 'Tú y tus aliados en tu aura tenéis resistencia al daño de conjuros.']] },
+  'Juramento de Gloria': { 7: [['Aura de alacridad', 'Tu velocidad y la de tus aliados aumenta mientras estén en tu aura.']] },
+  Ladrón: { 9: [['Sigilo supremo', 'Puedes moverte en sigilo sin perder velocidad y esconderte con más facilidad.']] },
+  Asesino: { 9: [['Experiencia en infiltración', 'Puedes crear identidades falsas y copiar rutinas ajenas.']] },
+  'Bribón Arcano': { 9: [['Emboscada mágica', 'Tus objetivos tienen desventaja en salvaciones contra conjuros si estás oculto.']] },
+  'Cuchillo del Alma': { 9: [['Hojas del alma', 'Puedes añadir un dado psiónico a un ataque fallido y teletransportarte con una hoja.']] },
+};
+
 export function classAdvances(name, level, previousClasses = [], chosenSubclass) {
   const benefits = [];
   const subclass = chosenSubclass || previousClasses.find(entry => entry.name === name)?.subclass;
@@ -246,7 +297,21 @@ export function classAdvances(name, level, previousClasses = [], chosenSubclass)
   }
   if (name === 'Brujo' && level === 1) benefits.push(['Magia de pacto', 'Recuperas los espacios de pacto al terminar un descanso corto o largo.']);
   if (subclassLevels[name]?.includes(level)) {
-    benefits.push([subclass || 'Rasgo de subclase', 'Consulta el rasgo de tu subclase para el nivel ' + level + ' de ' + name + '.']);
+    const details = subclass && subclassFeatures[subclass]?.[level];
+    if (details) benefits.push(...details);
+    else benefits.push([subclass || 'Rasgo de subclase', 'Consulta el rasgo de tu subclase para el nivel ' + level + ' de ' + name + '.']);
+  }
+  if (name === 'Mago' && level === 1) {
+    benefits.push(['Adepto de rituales', 'Puedes lanzar como ritual cualquier conjuro de mago marcado como ritual aunque no esté preparado.']);
+  }
+  if (name === 'Monje' && level === 2) {
+    benefits.push(['Metabolismo asombroso', 'Al tirar iniciativa puedes recuperar todos tus puntos de concentración y curarte una vez por descanso largo.']);
+  }
+  if (name === 'Hechicero' && [2, 10, 17].includes(level)) {
+    benefits.push(['Metamagia', 'Elige ' + (level === 2 ? 'dos opciones de metamagia' : 'dos opciones nuevas de metamagia') + ' para modificar tus conjuros.']);
+  }
+  if (name === 'Explorador' && [5, 9, 13, 17].includes(level)) {
+    benefits.push(['Enemigo predilecto', 'Tus usos gratuitos de Marca del cazador aumentan a ' + (2 + Math.floor((level - 1) / 4)) + ' por descanso largo.']);
   }
   if (name === 'Brujo' && [11, 13, 15, 17].includes(level)) {
     benefits.push(['Arcano místico', 'Elige un conjuro de brujo de nivel ' + (level + 1) / 2 + ' para lanzar mediante este rasgo.']);

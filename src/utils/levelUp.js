@@ -8,6 +8,7 @@ import {
 import { advancementLine, classInfo, draconicHp, levelHitPoints } from './progression';
 import { scaleResources } from './classResources';
 import { rewardProgress } from './encounterRewards';
+import { applyLevelDecisions, levelDecisionPlan } from './levelDecisions';
 
 const names = CLASSES.map(cls => cls.name);
 const prerequisites = {
@@ -54,9 +55,14 @@ export function chooseSubclass(char, name, subclass, applyMissingBonus = false) 
   const { line } = classInfo(char);
   const updated = setClassSubclass(line, name, subclass);
   const classLine = advancementLine(updated, char.classLine || char.shortClass);
+  const changing = Boolean(pending.subclass && pending.subclass !== subclass);
   const next = {
     ...char, classLine,
     levelHistory: [...(char.levelHistory || []), name + ' ' + pending.level + ' · ' + subclass],
+    ...(changing ? {
+      subclassEffects: {}, combatInspiration: null, arcaneWard: null, portents: null,
+      lastFeature: null, featureTurn: null,
+    } : {}),
   };
   if (isThirdCasterSubclass(name, subclass)) {
     const { slots } = classSpellSlots(parseClassLevels(updated, names), CLASSES);
@@ -67,9 +73,8 @@ export function chooseSubclass(char, name, subclass, applyMissingBonus = false) 
   if (extra && (!pending.subclass || applyMissingBonus)) {
     next.hp = { ...char.hp, max: char.hp.max + extra };
     next.hp.current = Math.min(effectiveMaxHp(next), char.hp.current + extra);
-    next.ac = subclassAc(char, next, name);
   }
-  if (subclass === 'Colegio de la Danza') next.ac = subclassAc(char, next, name);
+  next.ac = subclassAc(char, next, name);
   return next;
 }
 
@@ -90,6 +95,8 @@ export function levelForm(char, name = levelChoices(char)[0]?.name) {
     name, heroId: char.id, fromLevel: Number(char.level), fromLine: char.classLine,
     hpMode: 'avg', rolledDie: null, asiMode: '', subclass: '', featId: '',
     attr1: first?.key, attr2: available.find(a => a.key !== first?.key)?.key,
+    fightingStyles: [], maneuvers: [], invocations: [], metamagic: [], expertise: [],
+    classFeatureChoices: {}, cantrips: [], spells: [], tomeCantrips: [], tomeRituals: [], replacements: {},
   };
 }
 
@@ -117,6 +124,11 @@ export function previewLevel(char, form, milestones = false) {
   const existing = classes.find(c => c.name === name)?.subclass;
   const subclasses = classLevel === 3 && !existing ? SUBCLASSES[name] : null;
   const subclass = subclasses?.includes(form.subclass) ? form.subclass : '';
+  const resolvedSubclass = subclass || existing || '';
+  let updatedLine = incrementClassLevel(line, name, names);
+  if (subclass) updatedLine = setClassSubclass(updatedLine, name, subclass);
+  const updated = parseClassLevels(updatedLine, names);
+  const classLine = advancementLine(updatedLine, char.classLine || char.shortClass);
   const asi = asiLevelsForClass(name).includes(classLevel);
   const feats = FEATS.filter(ft => !char.traits?.some(t =>
     t.name === 'Dote: ' + ft.name || t.name === ft.name || (ft.id === 'duro' && t.name?.includes('Duro'))));
@@ -144,6 +156,11 @@ export function previewLevel(char, form, milestones = false) {
   if (rolled && (!Number.isInteger(form.rolledDie) || form.rolledDie < 1 || form.rolledDie > die)) {
     return { error: 'Repite la tirada de puntos de golpe con el dado de tu clase.' };
   }
+  const decisions = levelDecisionPlan(char, form, {
+    name, classLevel, subclass: resolvedSubclass, afterLine: updatedLine, targetLevel: target,
+  });
+  if (!error) error = decisions.error;
+  const decisionPatch = applyLevelDecisions(char, form, decisions);
   const conBonus = (mod(stats.con) - mod(char.stats.con)) * target;
   const scales = draconicHp(name, subclass || existing, classLevel) - draconicHp(name, existing, level);
   const gainFor = result => levelHitPoints(char, result, feat?.id) + conBonus + scales;
@@ -157,13 +174,9 @@ export function previewLevel(char, form, milestones = false) {
     ? dice.replace(pattern, (_, count) => (Number(count) + 1) + 'd' + die)
     : [dice, '1d' + die].filter(Boolean).join(' + ');
 
-  let updatedLine = incrementClassLevel(line, name, names);
-  if (subclass) updatedLine = setClassSubclass(updatedLine, name, subclass);
-  const updated = parseClassLevels(updatedLine, names);
-  const classLine = advancementLine(updatedLine, char.classLine || char.shortClass);
   const slots = classSpellSlots(updated, CLASSES);
   const casting = isThirdCasterSubclass(name, subclass || existing) ? 'int' : cls.casting;
-  const abilities = classAdvances(name, classLevel, classes, subclass || existing);
+  const abilities = classAdvances(name, classLevel, classes, resolvedSubclass);
   const trait = feat && {
     name: 'Dote: ' + feat.name, desc: feat.desc,
     ...(feat.maxUses ? { maxUses: feat.maxUses, uses: feat.maxUses, resetOn: feat.resetOn } : {}),
@@ -172,10 +185,12 @@ export function previewLevel(char, form, milestones = false) {
     'Nv. ' + target, name + ' ' + classLevel, subclass, '+' + gain + ' PG', trait?.name,
     ...ATTRS.filter(a => stats[a.key] > char.stats[a.key]).map(a => a.label + ' ' + stats[a.key]),
     ...abilities.map(([title]) => title),
+    ...decisionPatch.history,
   ].filter(Boolean).join(' · ');
 
   const after = {
     ...char, level: target, stats, hp, hitDice, classLine,
+    ...decisionPatch.fields,
     hitDiceSpentByType: hitDiceSpentByType(char),
     shortClass: classLine.replace(/ \([^)]*\)(?= \d+)/g, ''),
     casting: ['car', 'sab', 'int'].includes(char.casting) ? char.casting : casting,
@@ -190,10 +205,9 @@ export function previewLevel(char, form, milestones = false) {
     levelHistory: [...(char.levelHistory || []), history],
   };
   if (char.resources?.length) after.resources = scaleResources(after, updated);
-  const defensive = updated.find(c => c.subclass === 'Colegio de la Danza' || c.subclass === 'Linaje Dracónido');
-  if (defensive) after.ac = subclassAc(char, after, defensive.name);
+  after.ac = subclassAc(char, after, name);
   return {
-    choices, choice, asi, feats, subclasses, conBonus, fixedGain, gain, error, scales,
+    choices, choice, asi, feats, subclasses, conBonus, fixedGain, gain, error, scales, decisions,
     promotion: { before: char, className: name, classLevel, die, subclass, abilities },
     after, next: error ? null : after,
   };

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import Icon from './Icon';
 import BeginnerTip from './BeginnerTip';
-import { formatPublicSharePreview } from '../utils/sessionWrapUp';
+import { formatPublicShareText } from '../utils/sessionWrapUp';
 
 /**
  * Vista previa aislada de cierre de sesión (privada del DM vs pública para la party).
@@ -15,10 +15,25 @@ export default function SessionWrapUpPreview({
   publishLabel = 'Publicar recap público',
 }) {
   const [view, setView] = useState('private');
+  const [shareFormat, setShareFormat] = useState('plain');
+  const [copyStatus, setCopyStatus] = useState('');
   if (!analysis || !analysis.privatePreview || !analysis.publicPreview) return null;
 
   const { privatePreview, publicPreview, reviewItems } = analysis;
-  const publicText = formatPublicSharePreview(publicPreview);
+  const publicText = formatPublicShareText(publicPreview, shareFormat);
+  const copyPublicText = async () => {
+    if (!publicText) return;
+    if (!navigator.clipboard?.writeText) {
+      setCopyStatus('El portapapeles no está disponible; copia el texto manualmente.');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(publicText);
+      setCopyStatus(shareFormat === 'discord' ? 'Copiado en formato Discord.' : 'Copiado como texto limpio.');
+    } catch {
+      setCopyStatus('No se pudo copiar automáticamente; selecciona y copia el texto.');
+    }
+  };
   const undatedTotal =
     (reviewItems?.undatedJournal?.length || 0) +
     (reviewItems?.undatedDecisions?.length || 0) +
@@ -185,12 +200,48 @@ export default function SessionWrapUpPreview({
       ) : (
         <div role="tabpanel" className="flex flex-col gap-sm text-body-sm">
           <div className="rounded border border-semantic-magic/35 bg-surface-2 p-sm">
-            <p className="text-label-sm font-semibold text-semantic-magic">
-              Vista pública · sin decisiones, pistas privadas ni pendientes
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-xs">
+              <p className="text-label-sm font-semibold text-semantic-magic">
+                Vista pública · sin decisiones, pistas privadas ni pendientes
+              </p>
+              <div className="flex flex-wrap items-center gap-xs" role="group" aria-label="Formato para compartir">
+                {[
+                  ['plain', 'Texto limpio'],
+                  ['discord', 'Discord'],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={shareFormat === value}
+                    onClick={() => { setShareFormat(value); setCopyStatus(''); }}
+                    className={`min-h-11 rounded border px-sm text-label-sm font-semibold transition-colors ${
+                      shareFormat === value
+                        ? 'border-semantic-magic/60 bg-semantic-magic/15 text-semantic-magic'
+                        : 'border-outline/35 bg-surface-1 text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  disabled={!publicText}
+                  onClick={copyPublicText}
+                  className="inline-flex min-h-11 items-center gap-xs rounded border border-accent-gold/40 bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold hover:bg-surface-hover disabled:opacity-40"
+                >
+                  <Icon name="content_copy" size={16} />
+                  Copiar resumen
+                </button>
+              </div>
+            </div>
             <pre className="mt-xs whitespace-pre-wrap font-sans text-body-sm text-text-primary">
               {publicText || 'No hay texto público listo para compartir.'}
             </pre>
+            {copyStatus && (
+              <p role="status" className="mt-xs text-label-sm text-text-secondary">
+                {copyStatus}
+              </p>
+            )}
           </div>
           {publicPreview.attendanceSummary && (
             <p className="text-label-sm text-text-muted">
