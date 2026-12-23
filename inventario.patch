@@ -1,0 +1,253 @@
+diff --git a/src/components/sheet/InventoryPanel.jsx b/src/components/sheet/InventoryPanel.jsx
+index aaa85cb..94864a5 100644
+--- a/src/components/sheet/InventoryPanel.jsx
++++ b/src/components/sheet/InventoryPanel.jsx
+@@ -26,7 +26,12 @@ const STATUS_CHIPS = [
+   { id: 'attuned', label: 'Sintonizados' },
+ ];
+ 
+-const chipClass = (active) => `min-h-9 rounded-full border px-sm text-label-sm font-semibold ${
++const CATEGORY_ICONS = {
++  weapon: 'swords', armor: 'shield', shield: 'shield', wearable: 'auto_awesome',
++  magic: 'auto_awesome', consumable: 'favorite', gear: 'backpack', treasure: 'currency_exchange',
++};
++
++const chipClass = (active) => `min-h-9 shrink-0 rounded-full border px-sm rounded-full border px-sm text-label-sm font-semibold ${
+   active
+     ? 'border-accent-gold bg-accent-gold/15 text-accent-gold'
+     : 'border-outline/30 bg-surface-2 text-text-secondary hover:text-text-primary'
+@@ -68,12 +73,14 @@ export default function InventoryPanel({
+   }));
+   const [statusFilter, setStatusFilter] = useState('all');
+   const [query, setQuery] = useState('');
++  const [addOpen] = useState(() => !char.inventory?.length);
+   const [itemToRemove, setItemToRemove] = useState(null);
+   const visibleItems = filterInventory(inventoryItems, {
+     category: categoryFilter,
+     status: statusFilter,
+     query,
+-  });
++  }).sort((a, b) => Number(Boolean(b.item.equipped)) - Number(Boolean(a.item.equipped)));
++  const free = Math.round((capacity - weight) * 100) / 100;
+   const clearFilters = () => {
+     setCategoryFilter('all');
+     setStatusFilter('all');
+@@ -114,23 +121,27 @@ export default function InventoryPanel({
+           <MechanicHelp ids={['item-use']}/>
+         </div>
+         <div className="flex flex-wrap items-center gap-sm text-label-sm tabular-data">
+-          <span className="text-semantic-magic font-semibold">Sintonizados: {attunedCount}/3</span>
+-          <span
+-            className={`font-semibold ${
+-              weight > capacity ? 'text-semantic-danger' : 'text-semantic-warning'
+-            }`}
+-          >
+-            {weight} / {capacity} kg
++          <span className="inline-flex items-center gap-1 text-semantic-magic font-semibold">
++            Sintonizados {attunedCount}/3
++            {[0, 1, 2].map((slot) => (
++              <span key={slot} aria-hidden="true" className={`h-2.5 w-2.5 rotate-45 border border-semantic-magic ${slot < attunedCount ? 'bg-semantic-magic' : ''}`} />
++            ))}
+           </span>
+         </div>
+       </div>
+-      <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden">
+-        <div
+-          className={`h-full rounded-full ${
+-            weight > capacity ? 'bg-semantic-danger' : 'bg-semantic-warning'
+-          }`}
+-          style={{ width: `${Math.min(100, Math.round((weight / capacity) * 100))}%` }}
+-        />
++      <div className="rounded bg-surface-2 p-sm">
++        <div className="mb-xs flex items-baseline justify-between gap-sm tabular-data">
++          <span className="text-title-md text-text-primary">{weight} <span className="text-label-sm text-text-muted">de {capacity} kg</span></span>
++          <span className={`text-label-sm font-semibold ${free < 0 ? 'text-semantic-danger' : 'text-text-secondary'}`}>
++            {free < 0 ? `Sobran ${-free} kg` : `Quedan ${free} kg libres`}
++          </span>
++        </div>
++        <div className="h-3 w-full overflow-hidden rounded-full bg-surface-1">
++          <div
++            className={`h-full rounded-full ${free < 0 ? 'bg-semantic-danger' : 'bg-semantic-warning'}`}
++            style={{ width: `${Math.min(100, Math.round((weight / capacity) * 100))}%` }}
++          />
++        </div>
+       </div>
+       <label className="inline-flex items-center justify-between text-label-sm text-text-secondary cursor-pointer">
+         <span>Incluir peso de monedas (50 = 0,45 kg)</span>
+@@ -157,7 +168,7 @@ export default function InventoryPanel({
+         aria-label="Buscar en el inventario"
+         className="min-h-11 rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+       />
+-      <div className="flex flex-wrap gap-xs" role="group" aria-label="Filtrar inventario por categoría">
++      <div className="flex gap-xs overflow-x-auto pb-1" role="group" aria-label="Filtrar inventario por categoría">
+         <button
+           type="button"
+           aria-pressed={categoryFilter === 'all'}
+@@ -182,7 +193,7 @@ export default function InventoryPanel({
+           );
+         })}
+       </div>
+-      <div className="flex flex-wrap gap-xs" role="group" aria-label="Filtrar inventario por estado">
++      <div className="flex gap-xs overflow-x-auto pb-1" role="group" aria-label="Filtrar inventario por estado">
+         {STATUS_CHIPS.map((chip) => (
+           <button
+             key={chip.id}
+@@ -195,29 +206,30 @@ export default function InventoryPanel({
+           </button>
+         ))}
+       </div>
+-      <ul className="divide-y divide-outline/20 text-body-sm">
++      <ul className="flex flex-col gap-xs text-body-sm">
+         {visibleItems.map(({ item, index, category, visual }) => {
+           const equipable = item.equipped || canEquipItem(item);
+           const categoryMeta = getCategoryMeta(category);
+           const info = describeItem(item);
+           return (
+-          <li key={`${item.name}-${index}`} className="py-xs">
+-            <details className="group rounded border-l-4 bg-surface-2/50" style={{ borderLeftColor: visual.rarity.color }}>
+-              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-sm rounded px-sm">
+-                <Icon
+-                  name={item.equipped ? 'check_circle' : 'inventory_2'}
+-                  size={18}
+-                  className={item.equipped ? 'text-accent-gold' : 'text-text-muted'}
+-                />
++          <li key={`${item.name}-${index}`}>
++            <details className={`group rounded-lg border bg-surface-2/50 ${item.equipped ? 'border-accent-gold/60' : 'border-outline/20'}`}>
++              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-sm rounded-lg p-xs">
++                <span
++                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 bg-surface-1"
++                  style={{ borderColor: visual.rarity.color, color: visual.rarity.color }}
++                >
++                  <Icon name={CATEGORY_ICONS[category] || 'backpack'} size={22} />
++                </span>
+                 <span className="min-w-0 flex-1">
+                   <span className={`block truncate ${item.equipped ? 'font-medium text-accent-gold' : 'text-text-primary'}`}>
+                     {item.name}
+                   </span>
+                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-label-sm">
+-                    <span className="inline-flex items-center gap-1" style={{ color: visual.rarity.color }}>
+-                      <Icon name={visual.rarity.icon} size={12} />
+-                      {visual.rarity.label}
+-                    </span>
++                    {item.equipped && <span className="font-semibold text-accent-gold">Equipado</span>}
++                    {visual.rarity.rank > 0 && (
++                      <span style={{ color: visual.rarity.color }}>{visual.rarity.label}</span>
++                    )}
+                     <span className="text-text-muted">{categoryMeta.label}</span>
+                     {item.attuned && (
+                       <span className="text-semantic-magic font-semibold">Sintonizado</span>
+@@ -235,7 +247,10 @@ export default function InventoryPanel({
+                   {info.description} <strong className="text-text-primary">Qué aporta:</strong> {info.effect}
+                 </p>
+                 {updateItemMeta && (
+-                  <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-4">
++                  <details className="order-last col-span-2 sm:col-span-4">
++                  <summary className="flex min-h-11 cursor-pointer items-center text-label-sm font-semibold text-accent-gold">Editar detalles</summary>
++                  <div className="grid grid-cols-2 gap-xs">
++                  <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary">
+                     Cambiar lo que aporta {item.name}
+                     <input
+                       type="text"
+@@ -246,9 +261,7 @@ export default function InventoryPanel({
+                       className="min-h-11 rounded bg-surface-1 px-xs text-body-sm text-text-primary"
+                     />
+                   </label>
+-                )}
+-                {updateItemMeta && (
+-                  <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-4">
++                  <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary">
+                     Notas de {item.name}
+                     <textarea
+                       rows={2}
+@@ -258,6 +271,28 @@ export default function InventoryPanel({
+                       className="rounded bg-surface-1 px-xs py-1 text-body-sm text-text-primary"
+                     />
+                   </label>
++                    <div className="col-span-2">
++                      <AppSelect
++                        ariaLabel={`Categoría de ${item.name}`}
++                        value={item.category || ''}
++                        options={CATEGORY_OPTIONS}
++                        onChange={(nextCategory) => updateItemMeta(index, { category: nextCategory })}
++                      />
++                    </div>
++                    <AppSelect
++                      ariaLabel={`Ranura de ${item.name}`}
++                      value={item.slot || ''}
++                      options={SLOT_OPTIONS}
++                      onChange={(nextSlot) => updateItemMeta(index, { slot: nextSlot })}
++                    />
++                    <AppSelect
++                      ariaLabel={`Rareza de ${item.name}`}
++                      value={item.rarity || visual.rarity.id}
++                      options={RARITY_OPTIONS}
++                      onChange={(nextRarity) => updateItemMeta(index, { rarity: nextRarity })}
++                    />
++                  </div>
++                  </details>
+                 )}
+                 <button
+                   type="button"
+@@ -269,34 +304,6 @@ export default function InventoryPanel({
+                 >
+                   {item.equipped ? 'Desequipar' : equipable ? 'Equipar' : 'Consumible'}
+                 </button>
+-                {updateItemMeta && (
+-                  <>
+-                    <div className="col-span-2 sm:col-span-2">
+-                      <AppSelect
+-                        ariaLabel={`Categoría de ${item.name}`}
+-                        value={item.category || ''}
+-                        options={CATEGORY_OPTIONS}
+-                        onChange={(nextCategory) => updateItemMeta(index, { category: nextCategory })}
+-                      />
+-                    </div>
+-                    <div className="col-span-1 sm:col-span-1">
+-                      <AppSelect
+-                        ariaLabel={`Ranura de ${item.name}`}
+-                        value={item.slot || ''}
+-                        options={SLOT_OPTIONS}
+-                        onChange={(nextSlot) => updateItemMeta(index, { slot: nextSlot })}
+-                      />
+-                    </div>
+-                    <div className="col-span-1 sm:col-span-1">
+-                      <AppSelect
+-                        ariaLabel={`Rareza de ${item.name}`}
+-                        value={item.rarity || visual.rarity.id}
+-                        options={RARITY_OPTIONS}
+-                        onChange={(nextRarity) => updateItemMeta(index, { rarity: nextRarity })}
+-                      />
+-                    </div>
+-                  </>
+-                )}
+                 <label className="flex min-h-11 items-center gap-xs rounded bg-surface-1 px-xs text-label-sm text-text-secondary">
+                   <input
+                     type="checkbox"
+@@ -390,7 +397,7 @@ export default function InventoryPanel({
+         })}
+         {visibleItems.length === 0 && (
+           <li className="flex flex-wrap items-center gap-sm py-sm text-label-sm text-text-muted">
+-            {inventoryItems.length === 0 ? 'Sin objetos. Añade el primero abajo.' : (
++            {inventoryItems.length === 0 ? 'Tu mochila está vacía. Añade el primer objeto abajo.' : (
+               <>
+                 Sin coincidencias
+                 <button type="button" onClick={clearFilters} className="min-h-11 rounded bg-surface-2 px-sm text-text-primary">
+@@ -401,7 +408,9 @@ export default function InventoryPanel({
+           </li>
+         )}
+       </ul>
+-      <form onSubmit={handleAddSubmit} className="flex flex-col gap-xs pt-xs">
++      <details className="rounded-lg border border-dashed border-accent-gold/40" open={addOpen}>
++      <summary className="flex min-h-11 cursor-pointer items-center justify-center text-label-sm font-semibold text-accent-gold">Añadir objeto</summary>
++      <form onSubmit={handleAddSubmit} className="flex flex-col gap-xs p-sm">
+         <AppSelect
+           ariaLabel="Usar objeto base (opcional)"
+           value=""
+@@ -477,6 +486,7 @@ export default function InventoryPanel({
+           </p>
+         )}
+       </form>
++      </details>
+       <ConfirmDialog
+         open={Boolean(pending)}
+         title="¿Eliminar objeto?"
