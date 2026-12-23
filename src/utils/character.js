@@ -1,3 +1,4 @@
+import { STARTING_ITEM_PARTS, splitStartingItem } from '../data/startingItems.js';
 import { SKILLS } from '../data/skills.js';
 import { classifyItem } from './inventoryVisual.js';
 
@@ -922,7 +923,15 @@ export const toMetricDistanceText = (text) => {
     .replace(/(\d+(?:[.,]\d+)?)\s*(?:ft|feet|foot|pies|pie)\b/gi, (_, value) => `${toMeters(value)} m`);
 };
 
-export const toMetricCharacter = (char) => {
+// Fichas creadas antes de separar los objetos agrupados del equipo inicial.
+export const splitGroupedItems = (char) => {
+  if (!char?.inventory?.some((item) => Object.hasOwn(STARTING_ITEM_PARTS, item?.name))) return char;
+  return { ...char, inventory: char.inventory.flatMap(splitStartingItem) };
+};
+
+export const toMetricCharacter = (char) => splitGroupedItems(convertToMetric(char));
+
+const convertToMetric = (char) => {
   if (char?.measurementSystem === 'metric') return char;
   return {
     ...char,

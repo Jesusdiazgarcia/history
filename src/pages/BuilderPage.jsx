@@ -1,3 +1,4 @@
+import { STARTING_ITEM_PARTS } from '../data/startingItems';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useReturn } from '../utils/navigation';
@@ -113,86 +114,92 @@ const GOLD = {
 const EQUIPMENT = {
   Bárbaro: [
     { label: 'Defensa', name: 'Ropa de Explorador (sin armadura)', note: 'CA Resultante: 14 (10 + DES + CON)', weight: 0.9, ornate: true },
-    { label: 'Arma Principal', name: 'Hacha Grande + Jabalinas (x4)', note: 'Impacto: +5 · Daño: 1d12+3', weight: 6.8, ornate: true },
+    { label: 'Armas y foco', name: 'Hacha Grande + Jabalinas (x4)', note: 'Impacto: +5 · Daño: 1d12+3', weight: 6.8, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Bardo: [
     { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 5.9, ornate: true },
-    { label: 'Arma Principal', name: 'Estoque + Daga', note: 'Impacto: +5 · Daño: 1d8+3', weight: 2.3, ornate: true },
+    { label: 'Armas y foco', name: 'Estoque + Daga', note: 'Impacto: +5 · Daño: 1d8+3', weight: 2.3, ornate: true },
     { label: 'Paquete de Equipo', name: 'Kit de Artista', note: 'Laúd, disfraz, velas, perfume.', weight: 5.4 },
     { label: 'Foco', name: 'Componentes y foco arcano', note: 'Necesario para conjuros de bardo.', weight: 0.5 },
     GOLD,
   ],
   Brujo: [
     { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 5.9, ornate: true },
-    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +5 · Daño: 1d4+3', weight: 1.4, ornate: true },
+    { label: 'Armas y foco', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +5 · Daño: 1d4+3', weight: 1.4, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 3.6 },
     GOLD,
   ],
   Clérigo: [
-    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.3, ornate: true },
-    { label: 'Arma Principal', name: 'Maza + Símbolo Sagrado', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.7, ornate: true },
+    { label: 'Defensa', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.3, ornate: true },
+    { label: 'Armas y foco', name: 'Maza + Símbolo Sagrado', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.7, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Sacerdote', note: 'Vestiduras, incienso, raciones.', weight: 9.1 },
     GOLD,
   ],
   Druida: [
-    { label: 'Armadura y Escudo', name: 'Cuero + Escudo de Madera', note: 'CA Resultante: 14 (12 + 2 escudo)', weight: 8.2, ornate: true },
-    { label: 'Arma Principal', name: 'Bastón + Hoz', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
+    { label: 'Defensa', name: 'Cuero + Escudo de Madera', note: 'CA Resultante: 14 (12 + 2 escudo)', weight: 8.2, ornate: true },
+    { label: 'Armas y foco', name: 'Bastón + Hoz', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Explorador: [
-    { label: 'Armadura y Escudo', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.8, ornate: true },
-    { label: 'Arma Principal', name: 'Arco Largo + Flechas (x20)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 1.4, ornate: true },
+    { label: 'Defensa', name: 'Cota de Escamas + Escudo', note: 'CA Resultante: 16 (14 + 2 escudo)', weight: 21.8, ornate: true },
+    { label: 'Armas y foco', name: 'Arco Largo + Flechas (x20)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 1.4, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Guerrero: [
-    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 29.5, ornate: true },
-    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 5.9, ornate: true },
+    { label: 'Defensa', name: 'Cota de Malla + Escudo', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 29.5, ornate: true },
+    { label: 'Armas y foco', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+3', weight: 5.9, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Hechicero: [
     { label: 'Armadura', name: 'Ropa Arcana', note: 'CA Resultante: 12 (10 + DES)', weight: 1.4, ornate: true },
-    { label: 'Arma Principal', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +4 · Daño: 1d4+2', weight: 1.4, ornate: true },
+    { label: 'Armas y foco', name: 'Dagas (x2) + Foco Arcano', note: 'Impacto: +4 · Daño: 1d4+2', weight: 1.4, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Dungeonero', note: 'Palanqueta, púas, cuerda, antorchas.', weight: 5.4 },
     GOLD,
   ],
   Mago: [
     { label: 'Armadura', name: 'Ropa de Erudito', note: 'CA Resultante: 12 (10 + DES)', weight: 1.4, ornate: true },
-    { label: 'Arma Principal', name: 'Bastón + Daga', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
+    { label: 'Armas y foco', name: 'Bastón + Daga', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
     { label: 'Grimorio', name: 'Grimorio + componentes', note: 'Tus conjuros escritos y foco arcano.', weight: 1.8 },
     { label: 'Paquete de Equipo', name: 'Paquete de Erudito', note: 'Libro, tinta, pluma, pergamino.', weight: 3.6 },
     GOLD,
   ],
   Monje: [
     { label: 'Defensa', name: 'Vestiduras de Monje', note: 'CA Resultante: 15 (10 + DES + SAB)', weight: 1.4, ornate: true },
-    { label: 'Arma Principal', name: 'Bastón + Dardos (x10)', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
+    { label: 'Armas y foco', name: 'Bastón + Dardos (x10)', note: 'Impacto: +4 · Daño: 1d6+2', weight: 2.3, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Paladín: [
-    { label: 'Armadura y Escudo', name: 'Cota de Malla + Escudo de Templario', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 27.7, ornate: true },
-    { label: 'Arma Principal', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+2', weight: 5.9, ornate: true },
+    { label: 'Defensa', name: 'Cota de Malla + Escudo de Templario', note: 'CA Resultante: 18 (16 + 2 escudo)', weight: 27.7, ornate: true },
+    { label: 'Armas y foco', name: 'Espada Larga + Jabalinas (x5)', note: 'Impacto: +5 · Daño: 1d8+2', weight: 5.9, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
   Pícaro: [
     { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 14', weight: 5.9, ornate: true },
-    { label: 'Arma Principal', name: 'Dagas (x2) + Ballesta Ligera', note: 'Impacto: +5 · Daño: 1d4+3', weight: 3.2, ornate: true },
+    { label: 'Armas y foco', name: 'Dagas (x2) + Ballesta Ligera', note: 'Impacto: +5 · Daño: 1d4+3', weight: 3.2, ornate: true },
     { label: 'Herramientas', name: 'Herramientas de Ladrón + Disfraz', note: 'Ganzúas, espejo, cuerdas.', weight: 1.8 },
     { label: 'Paquete de Equipo', name: 'Paquete de Granuja', note: 'Mochila, cuerda, campana, yeso.', weight: 4.5 },
     GOLD,
   ],
   default: [
     { label: 'Armadura', name: 'Armadura de Cuero', note: 'CA Resultante: 13', weight: 5.9, ornate: true },
-    { label: 'Arma Principal', name: 'Dagas (x2)', note: 'Impacto: +4 · Daño: 1d4+2', weight: 0.9, ornate: true },
+    { label: 'Armas y foco', name: 'Dagas (x2)', note: 'Impacto: +4 · Daño: 1d4+2', weight: 0.9, ornate: true },
     { label: 'Paquete de Equipo', name: 'Paquete de Explorador', note: 'Mochila, saco de dormir, antorchas, raciones.', weight: 26.8 },
     GOLD,
   ],
 };
+
+// Cada objeto se muestra y se guarda por separado.
+const startingEquipment = (className) => (EQUIPMENT[className] || EQUIPMENT.default).flatMap((entry) => {
+  const parts = STARTING_ITEM_PARTS[entry.name];
+  return parts ? parts.map((item) => ({ ...item, label: entry.label, ornate: entry.ornate })) : [entry];
+});
 
 const buildSlots = (classDef, lvl, subclass) =>
   isThirdCasterSubclass(classDef.name, subclass)
@@ -464,7 +471,7 @@ function Forge({ draftKey, onReset }) {
 
     const { slots, pactSlots, pactLevel } = buildSlots(cls, level, selectedSubclass);
 
-    const equipment = (EQUIPMENT[cls.name] || EQUIPMENT.default).filter((e) => e.weight > 0);
+    const equipment = startingEquipment(cls.name).filter((e) => e.weight > 0);
 
     const saved = addCharacter({
       id,
@@ -498,7 +505,7 @@ function Forge({ draftKey, onReset }) {
       casting: isThirdCasterSubclass(cls.name, selectedSubclass) ? 'int' : cls.casting,
       pactLevel,
       coins: { pc: 0, pp: 0, pe: 0, po: 150, ppt: 0 },
-      inventory: equipment.map((e) => ({ name: e.name, weight: e.weight })),
+      inventory: equipment.map((e) => ({ name: e.name, weight: e.weight, quantity: e.quantity ?? 1 })),
       resources: speciesOutcome.resources,
       traits: [
         { name: `Rasgos de ${lineage.name}`, desc: lineage.traits },
@@ -514,7 +521,7 @@ function Forge({ draftKey, onReset }) {
     navigate(`/hoja/${id}`, { replace: true });
   };
 
-  const equipment = EQUIPMENT[cls.name] || EQUIPMENT.default;
+  const equipment = startingEquipment(cls.name);
 
   return (
     <div
@@ -1044,7 +1051,7 @@ function Forge({ draftKey, onReset }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
                   {equipment.map((item) => (
                     <div
-                      key={item.label}
+                      key={item.name}
                       className={`p-md rounded-lg bg-surface-2 flex flex-col gap-xs ${
                         item.ornate ? 'border-ornate' : 'border-subtle'
                       }`}
@@ -1056,7 +1063,9 @@ function Forge({ draftKey, onReset }) {
                       >
                         {item.label}
                       </span>
-                      <span className="text-body-md font-semibold text-text-primary">{item.name}</span>
+                      <span className="text-body-md font-semibold text-text-primary">
+                        {item.name}{item.quantity > 1 ? ` ×${item.quantity}` : ''}
+                      </span>
                       <span className="text-body-sm text-text-secondary">{item.note}</span>
                     </div>
                   ))}
