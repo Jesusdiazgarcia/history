@@ -101,6 +101,7 @@ export function normalizeCharacter(raw, index = 0) {
               name: item.name,
               weight: isNumber(item.weight) ? item.weight : 0,
               ...(autoEquipped ? { equipped: true } : {}),
+              ...(typeof item.notes === 'string' && item.notes ? { notes: item.notes.slice(0, 240) } : {}),
             };
           })
       : [],

@@ -13,8 +13,28 @@ import {
   itemVisual,
 } from '../../utils/inventoryVisual';
 import { validateInventoryDraft } from '../../utils/economy';
+import { EQUIPMENT_CATALOG } from '../../data/equipmentCatalog';
+import { filterInventory, needsRemovalConfirm, removalMessage } from '../../utils/inventoryFilter';
+import ConfirmDialog from '../ConfirmDialog';
 import CharacterLoadout from './CharacterLoadout';
 import MechanicHelp from '../MechanicHelp';
+
+const STATUS_CHIPS = [
+  { id: 'all', label: 'Cualquier estado' },
+  { id: 'equipped', label: 'Equipados' },
+  { id: 'attuned', label: 'Sintonizados' },
+];
+
+const chipClass = (active) => `min-h-9 rounded-full border px-sm text-label-sm font-semibold ${
+  active
+    ? 'border-accent-gold bg-accent-gold/15 text-accent-gold'
+    : 'border-outline/30 bg-surface-2 text-text-secondary hover:text-text-primary'
+}`;
+
+const CATALOG_OPTIONS = [
+  { value: '', label: 'Usar objeto base (opcional)' },
+  ...EQUIPMENT_CATALOG.map((entry) => ({ value: entry.name, label: entry.name })),
+];
 
 export default function InventoryPanel({
   char,
@@ -45,9 +65,35 @@ export default function InventoryPanel({
     category: inferItemCategory(item),
     visual: itemVisual(item),
   }));
-  const visibleItems = categoryFilter === 'all'
-    ? inventoryItems
-    : inventoryItems.filter((entry) => entry.category === categoryFilter);
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const [itemToRemove, setItemToRemove] = useState(null);
+  const visibleItems = filterInventory(inventoryItems, {
+    category: categoryFilter,
+    status: statusFilter,
+    query,
+  });
+  const clearFilters = () => {
+    setCategoryFilter('all');
+    setStatusFilter('all');
+    setQuery('');
+  };
+  // Si la ficha cambia o se sincroniza, no borrar otro objeto que ocupe ese índice.
+  const pending = itemToRemove
+    && itemToRemove.charId === char.id
+    && char.inventory?.[itemToRemove.index]?.name === itemToRemove.item.name
+    ? itemToRemove
+    : null;
+  const requestRemove = (index, item) => {
+    if (needsRemovalConfirm(item)) setItemToRemove({ index, item, charId: char.id });
+    else removeItem(index);
+  };
+  const applyCatalogItem = (name) => {
+    const base = EQUIPMENT_CATALOG.find((entry) => entry.name === name);
+    if (!base) return;
+    setFormError('');
+    setItemForm({ quantity: itemForm.quantity ?? 1, ...base });
+  };
   const handleAddSubmit = (event) => {
     event.preventDefault();
     const check = validateInventoryDraft(itemForm);
@@ -102,16 +148,20 @@ export default function InventoryPanel({
         </p>
       )}
       <CharacterLoadout char={char} toggleEquip={toggleEquip} />
+      <input
+        type="search"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="Buscar por nombre o notas"
+        aria-label="Buscar en el inventario"
+        className="min-h-11 rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+      />
       <div className="flex flex-wrap gap-xs" role="group" aria-label="Filtrar inventario por categoría">
         <button
           type="button"
           aria-pressed={categoryFilter === 'all'}
           onClick={() => setCategoryFilter('all')}
-          className={`min-h-9 rounded-full border px-sm text-label-sm font-semibold ${
-            categoryFilter === 'all'
-              ? 'border-accent-gold bg-accent-gold/15 text-accent-gold'
-              : 'border-outline/30 bg-surface-2 text-text-secondary hover:text-text-primary'
-          }`}
+          className={chipClass(categoryFilter === 'all')}
         >
           Todas ({inventoryItems.length})
         </button>
@@ -124,16 +174,25 @@ export default function InventoryPanel({
               type="button"
               aria-pressed={categoryFilter === cat.id}
               onClick={() => setCategoryFilter(cat.id)}
-              className={`min-h-9 rounded-full border px-sm text-label-sm font-semibold ${
-                categoryFilter === cat.id
-                  ? 'border-accent-gold bg-accent-gold/15 text-accent-gold'
-                  : 'border-outline/30 bg-surface-2 text-text-secondary hover:text-text-primary'
-              }`}
+              className={chipClass(categoryFilter === cat.id)}
             >
               {cat.label} ({count})
             </button>
           );
         })}
+      </div>
+      <div className="flex flex-wrap gap-xs" role="group" aria-label="Filtrar inventario por estado">
+        {STATUS_CHIPS.map((chip) => (
+          <button
+            key={chip.id}
+            type="button"
+            aria-pressed={statusFilter === chip.id}
+            onClick={() => setStatusFilter(chip.id)}
+            className={chipClass(statusFilter === chip.id)}
+          >
+            {chip.label}
+          </button>
+        ))}
       </div>
       <ul className="divide-y divide-outline/20 text-body-sm">
         {visibleItems.map(({ item, index, category, visual }) => {
@@ -162,6 +221,9 @@ export default function InventoryPanel({
                       <span className="text-semantic-magic font-semibold">Sintonizado</span>
                     )}
                   </span>
+                  {item.notes?.trim() && (
+                    <span className="block truncate text-label-sm text-text-muted">{item.notes}</span>
+                  )}
                 </span>
                 <span className="shrink-0 text-label-sm text-text-secondary">
                   ×{item.quantity ?? 1}{item.maxUses ? ` · ${item.uses ?? item.maxUses}/${item.maxUses}` : ''}
@@ -169,6 +231,18 @@ export default function InventoryPanel({
                 <Icon name="expand_more" size={16} className="text-text-muted transition-transform group-open:rotate-180" />
               </summary>
               <div className="grid grid-cols-2 gap-xs p-sm sm:grid-cols-4">
+                {updateItemMeta && (
+                  <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-4">
+                    Notas de {item.name}
+                    <textarea
+                      rows={2}
+                      maxLength={240}
+                      value={item.notes || ''}
+                      onChange={(event) => updateItemMeta(index, { notes: event.target.value })}
+                      className="rounded bg-surface-1 px-xs py-1 text-body-sm text-text-primary"
+                    />
+                  </label>
+                )}
                 <button
                   type="button"
                   onClick={() => toggleEquip(index)}
@@ -288,7 +362,7 @@ export default function InventoryPanel({
                 </button>
                 <button
                   type="button"
-                  onClick={() => removeItem(index)}
+                  onClick={() => requestRemove(index, item)}
                   className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-semantic-danger"
                 >
                   Eliminar objeto
@@ -299,14 +373,25 @@ export default function InventoryPanel({
           );
         })}
         {visibleItems.length === 0 && (
-          <li className="py-sm text-label-sm text-text-muted">
-            {inventoryItems.length === 0
-              ? 'Sin objetos. Añade el primero abajo.'
-              : 'No hay objetos en esta categoría.'}
+          <li className="flex flex-wrap items-center gap-sm py-sm text-label-sm text-text-muted">
+            {inventoryItems.length === 0 ? 'Sin objetos. Añade el primero abajo.' : (
+              <>
+                Sin coincidencias
+                <button type="button" onClick={clearFilters} className="min-h-11 rounded bg-surface-2 px-sm text-text-primary">
+                  Limpiar filtros
+                </button>
+              </>
+            )}
           </li>
         )}
       </ul>
       <form onSubmit={handleAddSubmit} className="flex flex-col gap-xs pt-xs">
+        <AppSelect
+          ariaLabel="Usar objeto base (opcional)"
+          value=""
+          options={CATALOG_OPTIONS}
+          onChange={applyCatalogItem}
+        />
         <div className="flex flex-wrap items-center gap-xs">
           <input
             type="text"
@@ -346,7 +431,7 @@ export default function InventoryPanel({
             ariaLabel="Categoría del nuevo objeto"
             value={itemForm.category || ''}
             options={CATEGORY_OPTIONS}
-            onChange={(category) => { setFormError(''); setItemForm({ ...itemForm, category }); }}
+            onChange={(category) => { setFormError(''); setItemForm({ ...itemForm, category, consumable: category === 'consumable' }); }}
           />
           <AppSelect
             ariaLabel="Ranura del nuevo objeto"
@@ -361,12 +446,31 @@ export default function InventoryPanel({
             onChange={(rarity) => { setFormError(''); setItemForm({ ...itemForm, rarity }); }}
           />
         </div>
+        <textarea
+          rows={2}
+          maxLength={240}
+          value={itemForm.notes || ''}
+          onChange={(e) => setItemForm({ ...itemForm, notes: e.target.value })}
+          placeholder="Notas (opcional)"
+          aria-label="Notas del nuevo objeto"
+          className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+        />
         {formError && (
           <p role="alert" className="text-label-sm text-semantic-danger">
             {formError}
           </p>
         )}
       </form>
+      <ConfirmDialog
+        open={Boolean(pending)}
+        title="¿Eliminar objeto?"
+        message={pending ? removalMessage(pending.item) : ''}
+        onConfirm={() => {
+          removeItem(pending.index);
+          setItemToRemove(null);
+        }}
+        onCancel={() => setItemToRemove(null)}
+      />
     </section>
   );
 }
