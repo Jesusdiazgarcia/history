@@ -1,3 +1,4 @@
+import { RARITIES } from './inventoryVisual.js';
 import { toMetricCharacter } from './character';
 import { normalizePortraitFocus } from './portraitFocus';
 
@@ -101,6 +102,8 @@ export function normalizeCharacter(raw, index = 0) {
               name: item.name,
               weight: isNumber(item.weight) ? item.weight : 0,
               ...(autoEquipped ? { equipped: true } : {}),
+              ...(RARITIES[item.rarity] ? { rarity: item.rarity } : {}),
+              ...(typeof item.effect === 'string' && item.effect ? { effect: item.effect.slice(0, 160) } : {}),
               ...(typeof item.notes === 'string' && item.notes ? { notes: item.notes.slice(0, 240) } : {}),
             };
           })

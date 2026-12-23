@@ -16,6 +16,7 @@ import { validateInventoryDraft } from '../../utils/economy';
 import { EQUIPMENT_CATALOG } from '../../data/equipmentCatalog';
 import { filterInventory, needsRemovalConfirm, removalMessage } from '../../utils/inventoryFilter';
 import ConfirmDialog from '../ConfirmDialog';
+import { describeItem } from '../../data/itemInfo';
 import CharacterLoadout from './CharacterLoadout';
 import MechanicHelp from '../MechanicHelp';
 
@@ -198,9 +199,10 @@ export default function InventoryPanel({
         {visibleItems.map(({ item, index, category, visual }) => {
           const equipable = item.equipped || canEquipItem(item);
           const categoryMeta = getCategoryMeta(category);
+          const info = describeItem(item);
           return (
           <li key={`${item.name}-${index}`} className="py-xs">
-            <details className="group rounded bg-surface-2/50">
+            <details className="group rounded border-l-4 bg-surface-2/50" style={{ borderLeftColor: visual.rarity.color }}>
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-sm rounded px-sm">
                 <Icon
                   name={item.equipped ? 'check_circle' : 'inventory_2'}
@@ -221,9 +223,7 @@ export default function InventoryPanel({
                       <span className="text-semantic-magic font-semibold">Sintonizado</span>
                     )}
                   </span>
-                  {item.notes?.trim() && (
-                    <span className="block truncate text-label-sm text-text-muted">{item.notes}</span>
-                  )}
+                  <span className="block truncate text-label-sm text-text-muted">{info.effect}</span>
                 </span>
                 <span className="shrink-0 text-label-sm text-text-secondary">
                   ×{item.quantity ?? 1}{item.maxUses ? ` · ${item.uses ?? item.maxUses}/${item.maxUses}` : ''}
@@ -231,6 +231,22 @@ export default function InventoryPanel({
                 <Icon name="expand_more" size={16} className="text-text-muted transition-transform group-open:rotate-180" />
               </summary>
               <div className="grid grid-cols-2 gap-xs p-sm sm:grid-cols-4">
+                <p className="col-span-2 text-body-sm text-text-secondary sm:col-span-4">
+                  {info.description} <strong className="text-text-primary">Qué aporta:</strong> {info.effect}
+                </p>
+                {updateItemMeta && (
+                  <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-4">
+                    Cambiar lo que aporta {item.name}
+                    <input
+                      type="text"
+                      maxLength={160}
+                      value={item.effect || ''}
+                      placeholder="Ej.: +1 a las salvaciones"
+                      onChange={(event) => updateItemMeta(index, { effect: event.target.value })}
+                      className="min-h-11 rounded bg-surface-1 px-xs text-body-sm text-text-primary"
+                    />
+                  </label>
+                )}
                 {updateItemMeta && (
                   <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-4">
                     Notas de {item.name}

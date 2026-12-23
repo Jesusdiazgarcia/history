@@ -892,7 +892,7 @@ export default function SheetPage() {
       quantity,
       ...(itemForm.category ? { category: itemForm.category } : {}),
       ...(itemForm.slot ? { slot: itemForm.slot } : {}),
-      ...(itemForm.rarity && itemForm.rarity !== 'comun' ? { rarity: itemForm.rarity } : {}),
+      rarity: itemForm.rarity || 'comun',
       ...(itemForm.consumable || itemForm.category === 'consumable' ? { consumable: true } : {}),
       ...(itemForm.notes?.trim() ? { notes: itemForm.notes.trim() } : {}),
       ...(itemForm.maxUses ? { maxUses: itemForm.maxUses, uses: itemForm.maxUses } : {}),

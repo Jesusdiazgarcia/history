@@ -1,9 +1,10 @@
 export const RARITIES = {
-  comun: { id: 'comun', label: 'Común', color: '#94a3b8', icon: 'circle', rank: 0 },
-  pocoComun: { id: 'pocoComun', label: 'Poco común', color: '#22c55e', icon: 'auto_awesome', rank: 1 },
-  raro: { id: 'raro', label: 'Raro', color: '#60a5fa', icon: 'diamond', rank: 2 },
-  muyRaro: { id: 'muyRaro', label: 'Muy raro', color: '#c084fc', icon: 'stars', rank: 3 },
-  legendario: { id: 'legendario', label: 'Legendario', color: '#fbbf24', icon: 'workspace_premium', rank: 4 },
+  comun: { id: 'comun', label: 'Común', color: 'var(--rarity-comun)', icon: 'circle', rank: 0 },
+  pocoComun: { id: 'pocoComun', label: 'Poco común', color: 'var(--rarity-pocoComun)', icon: 'auto_awesome', rank: 1 },
+  raro: { id: 'raro', label: 'Raro', color: 'var(--rarity-raro)', icon: 'diamond', rank: 2 },
+  muyRaro: { id: 'muyRaro', label: 'Muy raro', color: 'var(--rarity-muyRaro)', icon: 'stars', rank: 3 },
+  legendario: { id: 'legendario', label: 'Legendario', color: 'var(--rarity-legendario)', icon: 'workspace_premium', rank: 4 },
+  artefacto: { id: 'artefacto', label: 'Artefacto', color: 'var(--rarity-artefacto)', icon: 'local_fire_department', rank: 5 },
 };
 
 export const EQUIPMENT_SLOTS = [
@@ -134,6 +135,7 @@ export function itemRarity(item) {
     if (key) return getRarity(key);
   }
   const name = String(item?.name || '');
+  if (/\bartefacto\b/i.test(name)) return RARITIES.artefacto;
   if (/\blegendari[oa]\b/i.test(name)) return RARITIES.legendario;
   if (/\bmuy rar[oa]\b|\+3\b/i.test(name)) return RARITIES.muyRaro;
   if (/\brar[oa]\b|\+2\b/i.test(name)) return RARITIES.raro;

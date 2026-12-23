@@ -505,7 +505,7 @@ function Forge({ draftKey, onReset }) {
       casting: isThirdCasterSubclass(cls.name, selectedSubclass) ? 'int' : cls.casting,
       pactLevel,
       coins: { pc: 0, pp: 0, pe: 0, po: 150, ppt: 0 },
-      inventory: equipment.map((e) => ({ name: e.name, weight: e.weight, quantity: e.quantity ?? 1 })),
+      inventory: equipment.map((e) => ({ name: e.name, weight: e.weight, quantity: e.quantity ?? 1, rarity: 'comun' })),
       resources: speciesOutcome.resources,
       traits: [
         { name: `Rasgos de ${lineage.name}`, desc: lineage.traits },

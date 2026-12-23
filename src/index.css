@@ -54,6 +54,24 @@
   color-scheme: dark;
 }
 
+:root {
+  --rarity-comun: #cbd5e1;
+  --rarity-pocoComun: #22c55e;
+  --rarity-raro: #60a5fa;
+  --rarity-muyRaro: #c084fc;
+  --rarity-legendario: #fbbf24;
+  --rarity-artefacto: #fb3b5c;
+}
+
+:root[data-theme="pergamino"] {
+  --rarity-comun: #4b5563;
+  --rarity-pocoComun: #166534;
+  --rarity-raro: #1d4ed8;
+  --rarity-muyRaro: #7e22ce;
+  --rarity-legendario: #9a5b00;
+  --rarity-artefacto: #b0102f;
+}
+
 :root[data-theme="pergamino"] {
   --bg-canvas: #f2ecdf;
   --bg-surface-1: #fffaf0;
