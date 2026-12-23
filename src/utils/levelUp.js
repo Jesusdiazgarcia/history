@@ -3,7 +3,7 @@ import { classAdvances } from '../data/classAdvances';
 import {
   asiLevelsForClass, characterPactSlots, characterSpellSlots, classSpellSlots,
   computeArmorAc, effectiveMaxHp, getCharExp, hitDiceSpentByType, incrementClassLevel,
-  isThirdCasterSubclass, mergeSlotUsage, mod, parseClassLevels, setClassSubclass,
+  isThirdCasterSubclass, mergeSlotUsage, mod, parseClassLevels, profBonus, setClassSubclass,
 } from './character';
 import { advancementLine, classInfo, draconicHp, levelHitPoints } from './progression';
 import { scaleResources } from './classResources';
@@ -177,9 +177,10 @@ export function previewLevel(char, form, milestones = false) {
   const slots = classSpellSlots(updated, CLASSES);
   const casting = isThirdCasterSubclass(name, subclass || existing) ? 'int' : cls.casting;
   const abilities = classAdvances(name, classLevel, classes, resolvedSubclass);
+  const featUses = feat ? (feat.maxUsesByProf ? profBonus(target) : feat.maxUses) : 0;
   const trait = feat && {
     name: 'Dote: ' + feat.name, desc: feat.desc,
-    ...(feat.maxUses ? { maxUses: feat.maxUses, uses: feat.maxUses, resetOn: feat.resetOn } : {}),
+    ...(featUses ? { maxUses: featUses, uses: featUses, resetOn: feat.resetOn } : {}),
   };
   const history = [
     'Nv. ' + target, name + ' ' + classLevel, subclass, '+' + gain + ' PG', trait?.name,
@@ -195,7 +196,7 @@ export function previewLevel(char, form, milestones = false) {
     shortClass: classLine.replace(/ \([^)]*\)(?= \d+)/g, ''),
     casting: ['car', 'sab', 'int'].includes(char.casting) ? char.casting : casting,
     traits: trait ? [...(char.traits || []), trait] : char.traits,
-    initBonus: feat?.id === 'alerta' ? (char.initBonus || 0) + 5 : char.initBonus,
+    initBonus: feat?.id === 'alerta' ? (char.initBonus || 0) + profBonus(target) : char.initBonus,
     slots: Object.keys(slots.slots).length
       ? mergeSlotUsage(slots.slots, characterSpellSlots(char)) : characterSpellSlots(char),
     pactSlots: mergeSlotUsage({ pact: slots.pactSlots }, { pact: characterPactSlots(char) }).pact,

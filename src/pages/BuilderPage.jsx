@@ -15,6 +15,14 @@ import {
   computeOriginBonuses,
   resolveCompatibleBackgroundSelection,
 } from '../utils/builderGuidance';
+import {
+  ORIGIN_FEATS,
+  buildSpeciesOutcome,
+  defaultSpeciesSelection,
+  getSpeciesRule,
+  sanitizeSpeciesSelection,
+  speciesSelectionIssues,
+} from '../utils/speciesChoices';
 import { useGame } from '../context/GameContext';
 import {
   ALIGNMENTS,
@@ -245,6 +253,12 @@ function Forge({ draftKey, onReset }) {
   const [step, setStep] = useState(() => draft.step ?? 1);
   const [name, setName] = useState(() => draft.name ?? 'Nuevo Héroe');
   const [lineage, setLineage] = useState(() => LINEAGES.find(c => c.name === draft.lineage) ?? LINEAGES[0]);
+  const [speciesSelection, setSpeciesSelection] = useState(() => {
+    const initialLineage = LINEAGES.find(c => c.name === draft.lineage) ?? LINEAGES[0];
+    return draft.speciesSelection
+      ? sanitizeSpeciesSelection(draft.speciesSelection, initialLineage.name)
+      : defaultSpeciesSelection(initialLineage.name);
+  });
   const [background, setBackground] = useState(() => BACKGROUNDS.find(c => c.name === draft.background) ?? BACKGROUNDS[0]);
   const [originSelection, setOriginSelection] = useState(() => draft.originSelection ?? originSelectionFor(BACKGROUNDS[0]));
   const [alignment, setAlignment] = useState(() => draft.alignment ?? ALIGNMENTS[0]);
@@ -259,14 +273,14 @@ function Forge({ draftKey, onReset }) {
   const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
 
   useEffect(() => {
-    const data = { step, name, lineage: lineage.name, background: background.name, originSelection, alignment,
+    const data = { step, name, lineage: lineage.name, speciesSelection, background: background.name, originSelection, alignment,
       cls: cls.name, subclass, level, pickedSkills, bases, portrait, portraitFocus, style };
     try { localStorage.setItem(draftKey, JSON.stringify(data)); }
     catch {
       if (!failed.current) toast('No hay espacio para guardar el borrador de la Forja.', 'danger');
       failed.current = true;
     }
-  }, [draftKey, step, name, lineage, background, originSelection, alignment, cls, subclass, level, pickedSkills, bases, portrait, portraitFocus, style, toast]);
+  }, [draftKey, step, name, lineage, speciesSelection, background, originSelection, alignment, cls, subclass, level, pickedSkills, bases, portrait, portraitFocus, style, toast]);
   const clearDraft = () => {
     try { localStorage.removeItem(draftKey); } catch { toast('No se pudo borrar el borrador.', 'danger'); }
   };
@@ -275,6 +289,11 @@ function Forge({ draftKey, onReset }) {
     () => computeOriginBonuses(originSelection, background),
     [originSelection, background],
   );
+
+  const chooseLineage = (nextLineage) => {
+    setLineage(nextLineage);
+    setSpeciesSelection(defaultSpeciesSelection(nextLineage.name));
+  };
 
   const chooseBackground = (nextBackground) => {
     setBackground(nextBackground);
@@ -290,7 +309,7 @@ function Forge({ draftKey, onReset }) {
     const nextAlign = pick(ALIGNMENTS);
     const nextCls = pick(CLASSES);
     setName(nextName);
-    setLineage(nextLineage);
+    chooseLineage(nextLineage);
     chooseBackground(nextBg);
     setAlignment(nextAlign);
     chooseClass(nextCls);
@@ -324,13 +343,18 @@ function Forge({ draftKey, onReset }) {
     [bases, originBonuses],
   );
 
+  const speciesRule = useMemo(() => getSpeciesRule(lineage.name), [lineage.name]);
+  const speciesOutcome = useMemo(
+    () => buildSpeciesOutcome(lineage, speciesSelection, level),
+    [lineage, speciesSelection, level],
+  );
   const conMod = mod(totals.con);
   const hpInitial = cls.hpBase + conMod + ((lineage.hpPerLevel || 0) * level);
   const selectedSubclass = level >= 3 && SUBCLASSES[cls.name]?.includes(subclass) ? subclass : '';
   const subText = selectedSubclass ? ` (${selectedSubclass})` : '';
   const classLine = `${lineage.name} · ${cls.name}${subText} ${level}`;
   const scales = draconicHp(cls.name, selectedSubclass, level);
-  const hpMax = hpInitial + (level - 1) * (Math.floor(cls.die / 2) + 1 + conMod) + scales;
+  const hpMax = hpInitial + (level - 1) * (Math.floor(cls.die / 2) + 1 + conMod) + scales + speciesOutcome.hpBonus;
   const finalAc = scales || selectedSubclass === 'Colegio de la Danza'
     ? computeArmorAc({ classLine, stats: totals }) : cls.ac + (cls.shield ? 2 : 0);
   const startingFeatures = classAdvances(cls.name, 1).map(([title]) => title).join(', ');
@@ -347,8 +371,8 @@ function Forge({ draftKey, onReset }) {
   };
 
   const skillLimit = cls.skillCount || 2;
-  const builderAudit = useMemo(
-    () => auditBuilderState({
+  const builderAudit = useMemo(() => {
+    const base = auditBuilderState({
       name,
       background,
       originSelection,
@@ -358,9 +382,12 @@ function Forge({ draftKey, onReset }) {
       pickedSkills,
       remaining,
       skillLimit,
-    }),
-    [name, background, originSelection, cls, subclass, level, pickedSkills, remaining, skillLimit],
-  );
+    });
+    const takenSkills = [...new Set([...(background?.skills || []), ...pickedSkills])];
+    const speciesIssues = speciesSelectionIssues(lineage.name, speciesSelection, takenSkills);
+    const issues = [...speciesIssues, ...base.issues];
+    return { ...base, issues, canSave: issues.length === 0 };
+  }, [name, background, originSelection, cls, subclass, level, pickedSkills, remaining, skillLimit, lineage.name, speciesSelection]);
 
   const toggleSkill = (key) => {
     if (pickedSkills.includes(key)) {
@@ -431,6 +458,9 @@ function Forge({ draftKey, onReset }) {
     background.skills.forEach((k) => {
       skills[k] = Math.max(1, skills[k] || 0);
     });
+    speciesOutcome.extraSkills.forEach((k) => {
+      skills[k] = Math.max(1, skills[k] || 0);
+    });
 
     const { slots, pactSlots, pactLevel } = buildSlots(cls, level, selectedSubclass);
 
@@ -456,9 +486,10 @@ function Forge({ draftKey, onReset }) {
       skills,
       hp: { current: Math.max(1, hpMax), max: Math.max(1, hpMax), temp: 0 },
       ac: finalAc,
-      speed: lineage.speed,
+      speed: speciesOutcome.speed,
+      initBonus: speciesOutcome.initBonus,
       measurementSystem: 'metric',
-      inspiration: false,
+      inspiration: speciesOutcome.inspiration,
       hitDice: `${level}d${cls.die}`,
       exp: xpForLevel(level),
       attacks: cls.attacks.map((a) => ({ ...a })),
@@ -468,8 +499,10 @@ function Forge({ draftKey, onReset }) {
       pactLevel,
       coins: { pc: 0, pp: 0, pe: 0, po: 150, ppt: 0 },
       inventory: equipment.map((e) => ({ name: e.name, weight: e.weight })),
+      resources: speciesOutcome.resources,
       traits: [
         { name: `Rasgos de ${lineage.name}`, desc: lineage.traits },
+        ...speciesOutcome.traits,
         { name: 'Rasgos iniciales de ' + cls.name, desc: startingFeatures || cls.desc },
       ],
       notes: '',
@@ -592,7 +625,7 @@ function Forge({ draftKey, onReset }) {
                     {LINEAGES.map((l) => (
                       <button
                         key={l.name}
-                        onClick={() => setLineage(l)}
+                        onClick={() => chooseLineage(l)}
                         aria-pressed={lineage.name === l.name}
                         className={`card-lift group p-0 rounded-lg bg-surface-2 text-left flex flex-col overflow-hidden transition-colors ${
                           lineage.name === l.name
@@ -615,6 +648,83 @@ function Forge({ draftKey, onReset }) {
                       </button>
                     ))}
                   </div>
+                  {(speciesRule.sizes.length > 1 || speciesRule.choices?.length || speciesRule.skillOptions?.length || speciesRule.originFeat) && (
+                    <div className="mt-sm rounded-lg border border-accent-gold/35 bg-surface-2 p-md flex flex-col gap-sm">
+                      <div>
+                        <h3 className="text-label-lg font-semibold text-accent-gold">
+                          Opciones de {lineage.name} (D&amp;D 2024)
+                        </h3>
+                        <p className="text-label-sm text-text-secondary">
+                          {lineage.traits}
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-sm">
+                        {speciesRule.sizes.length > 1 && (
+                          <div className="flex flex-col gap-xs">
+                            <span className="text-label-sm font-semibold text-text-primary">Tamaño</span>
+                            <AppSelect
+                              ariaLabel={`Tamaño de ${lineage.name}`}
+                              value={speciesSelection.size}
+                              options={speciesRule.sizes.map((size) => ({ value: size, label: size }))}
+                              onChange={(size) => setSpeciesSelection((prev) => ({ ...prev, size }))}
+                            />
+                          </div>
+                        )}
+                        {speciesRule.choices?.length > 0 && (
+                          <div className="flex flex-col gap-xs">
+                            <span className="text-label-sm font-semibold text-text-primary">{speciesRule.choiceLabel}</span>
+                            <AppSelect
+                              ariaLabel={speciesRule.choiceLabel}
+                              value={speciesSelection.choice}
+                              options={[
+                                { value: '', label: `Elige ${speciesRule.choiceLabel.toLowerCase()}` },
+                                ...speciesRule.choices,
+                              ]}
+                              onChange={(choice) => setSpeciesSelection((prev) => ({ ...prev, choice }))}
+                            />
+                          </div>
+                        )}
+                        {speciesRule.skillOptions?.length > 0 && (
+                          <div className="flex flex-col gap-xs">
+                            <span className="text-label-sm font-semibold text-text-primary">{speciesRule.skillLabel}</span>
+                            <AppSelect
+                              ariaLabel={speciesRule.skillLabel}
+                              value={speciesSelection.skill}
+                              options={[
+                                { value: '', label: 'Elige una habilidad' },
+                                ...speciesRule.skillOptions.map((key) => ({
+                                  value: key,
+                                  label: SKILLS.find((s) => s.key === key)?.name || key,
+                                })),
+                              ]}
+                              onChange={(skill) => setSpeciesSelection((prev) => ({ ...prev, skill }))}
+                            />
+                          </div>
+                        )}
+                        {speciesRule.originFeat && (
+                          <div className="flex flex-col gap-xs sm:col-span-2">
+                            <span className="text-label-sm font-semibold text-text-primary">
+                              Dote de origen adicional (Versátil)
+                            </span>
+                            <AppSelect
+                              ariaLabel="Dote de origen adicional de Humano"
+                              value={speciesSelection.originFeatId}
+                              options={[
+                                { value: '', label: 'Elige una dote de origen' },
+                                ...ORIGIN_FEATS.map((feat) => ({ value: feat.id, label: feat.name })),
+                              ]}
+                              onChange={(originFeatId) => setSpeciesSelection((prev) => ({ ...prev, originFeatId }))}
+                            />
+                            {speciesOutcome.originFeat && (
+                              <p className="text-label-sm text-text-secondary">
+                                {speciesOutcome.originFeat.desc}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </section>
 
               </>
