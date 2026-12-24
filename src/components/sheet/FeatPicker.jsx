@@ -1,9 +1,12 @@
 import { useRef, useState } from 'react';
 import Icon from '../Icon';
 import { FEAT_DETAILS } from '../../data/featDetails';
-import AppSelect from '../AppSelect';
 
 const arrowClass = 'min-h-11 min-w-11 rounded-full border border-accent-gold/40 text-title-md text-accent-gold disabled:opacity-30';
+const abilities = [
+  ['fue', 'Fuerza'], ['des', 'Destreza'], ['con', 'Constitución'],
+  ['int', 'Inteligencia'], ['sab', 'Sabiduría'], ['car', 'Carisma'],
+];
 
 export default function FeatPicker({ feats, value, ability, stats, onChange, onAbilityChange }) {
   const track = useRef(null);
@@ -30,10 +33,6 @@ export default function FeatPicker({ feats, value, ability, stats, onChange, onA
         {feats.map((feat) => {
           const info = FEAT_DETAILS[feat.id];
           const selected = value === feat.id;
-          const abilityOptions = feat.abilities?.[0] === 'any'
-            ? ['fue','des','con','int','sab','car']
-            : feat.abilities || [];
-          const availableAbilities = abilityOptions.filter(key => Number(stats?.[key]) < 20);
           return (
             <article key={feat.id} aria-label={feat.name}
               className={`flex w-[88%] shrink-0 snap-start flex-col rounded-lg border-2 bg-surface-2 ${selected ? 'border-accent-gold' : 'border-outline/30'}`}>
@@ -56,25 +55,8 @@ export default function FeatPicker({ feats, value, ability, stats, onChange, onA
                     </div>
                   ))}
                 </dl>
-                {feat.category === 'general' && feat.abilities?.length > 0 && feat.abilities[0] !== 'asi' && (
-                  <p className="rounded bg-surface-1 p-sm text-text-secondary">
-                    Mejora +1 en {feat.abilities.includes('any') ? 'una característica a tu elección' :
-                      feat.abilities.map(key => ({fue:'Fuerza',des:'Destreza',con:'Constitución',int:'Inteligencia',sab:'Sabiduría',car:'Carisma'}[key])).join(' o ')}.
-                  </p>
-                )}
-                {info?.asi && (
-                  <p className="rounded bg-surface-1 p-sm text-semantic-warning">
-                    También da +1 a {info.asi} (máximo 20). La app no lo suma sola: anótalo en tu ficha.
-                  </p>
-                )}
               </div>
               <div className="p-sm">
-                {selected && feat.abilities?.[0] !== 'asi' && (
-                  <AppSelect ariaLabel={'Característica que mejora con ' + feat.name}
-                    value={ability || ''} options={[{value:'',label:availableAbilities.length ? 'Elige la característica +1' : 'No queda característica disponible'},
-                      ...availableAbilities.map(key => ({value:key,label:{fue:'Fuerza',des:'Destreza',con:'Constitución',int:'Inteligencia',sab:'Sabiduría',car:'Carisma'}[key]}))]}
-                    onChange={onAbilityChange} />
-                )}
                 <button type="button" aria-pressed={selected} onClick={() => onChange(feat.id)}
                   className={`min-h-11 w-full rounded font-semibold ${selected ? 'bg-accent-gold text-on-accent-gold' : 'border border-accent-gold text-accent-gold'}`}>
                   {selected ? 'Elegida' : 'Elegir ' + feat.name}
@@ -89,6 +71,40 @@ export default function FeatPicker({ feats, value, ability, stats, onChange, onA
         <span aria-live="polite" className="text-label-sm tabular-data text-text-secondary">{current + 1} de {feats.length}</span>
         <button type="button" aria-label="Dote siguiente" className={arrowClass} disabled={current >= feats.length - 1} onClick={() => goTo(current + 1)}>›</button>
       </div>
+      {(() => {
+        const feat = feats.find((item) => item.id === value);
+        if (!feat || feat.abilities?.[0] === 'asi') return null;
+        const allowed = feat.abilities?.includes('any')
+          ? abilities.map(([key]) => key)
+          : feat.abilities || [];
+        const choices = abilities.filter(([key]) => allowed.includes(key));
+        return (
+          <section aria-labelledby="feat-ability-heading" className="mt-md rounded-lg border border-accent-gold/45 bg-surface-2 p-md">
+            <div className="mb-sm">
+              <h3 id="feat-ability-heading" className="epic-heading text-title-md text-accent-gold">Elige la característica +1</h3>
+              <p className="mt-1 text-label-sm text-text-secondary">{feat.name} permite mejorar una de estas características. El aumento se aplicará a tu ficha al subir de nivel.</p>
+            </div>
+            <div className="grid grid-cols-2 gap-xs sm:grid-cols-3">
+              {choices.map(([key, label]) => {
+                const score = Number(stats?.[key]);
+                const atMaximum = score >= 20;
+                const selected = ability === key;
+                return (
+                  <button key={key} type="button" aria-pressed={selected} disabled={atMaximum}
+                    onClick={() => onAbilityChange(key)}
+                    className={`flex min-h-14 items-center justify-between gap-xs rounded border px-sm py-xs text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-gold disabled:cursor-not-allowed disabled:opacity-50 ${selected ? 'border-accent-gold bg-accent-gold/15 text-accent-gold' : 'border-outline/40 bg-surface-1 text-text-primary hover:border-accent-gold/70'}`}>
+                    <span className="text-body-sm font-semibold">{label}</span>
+                    <span className="shrink-0 tabular-data text-body-sm text-text-secondary" aria-label={atMaximum ? `${label}, máximo 20` : `${label}, ${score} a ${score + 1}`}>
+                      {Number.isFinite(score) ? atMaximum ? <>{score}<span className="pl-1 text-label-sm">máx.</span></> : <>{score}<span className="px-1 text-accent-gold">→</span>{score + 1}</> : '—'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {choices.length === 0 && <p className="mt-sm text-label-sm text-semantic-warning">Esta dote no tiene una característica configurada para aumentar.</p>}
+          </section>
+        );
+      })()}
     </div>
   );
 }
