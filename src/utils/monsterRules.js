@@ -71,7 +71,8 @@ export function adjustedDamage(entry, amount, type, attacker = null) {
   if (!damage || immune.includes(damage)) return damage ? 0 : hit;
   const elementalMastery = hasFeat(attacker, 'adepto-elemental') &&
     featChoicesFor(attacker, 'adepto-elemental').element?.toLowerCase() === damage.toLowerCase();
-  const afterResistance = resist.includes(damage) && !elementalMastery ? Math.floor(hit/2) : hit;
+  const afterResistance = resist.includes(damage) && !elementalMastery &&
+    !(damage === 'Veneno' && hasFeat(attacker, 'envenenador')) ? Math.floor(hit/2) : hit;
   return weak.includes(damage) ? afterResistance * 2 : afterResistance;
 }
 

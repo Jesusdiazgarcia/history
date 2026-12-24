@@ -5,7 +5,7 @@ import { teamStep, undoTeam } from './cooperativeActions';
 import { closeAttack } from './tactics';
 import { isEncounterEnemy } from './combatNavigation';
 import { characterPactSlots, characterSpellSlots, effectiveRollMode, getAttackBonus, initiativeProfile, attackCriticalMinimum, saveTotal, skillTotal, diceSidesForFormula, parseAndRollFormula } from './character';
-import { resolveAttackRoll, isCriticalHit } from './combatRules';
+import { featCover, resolveAttackRoll, isCriticalHit } from './combatRules';
 import { SKILLS } from '../data/skills';
 import { spellStats, armorRuleEffects, subclassDie } from './character';
 import { attackDamage, canAct, remainingMovement, spellSave } from './turnOptions';
@@ -226,7 +226,7 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
     const attack = hero.attacks?.[p.index];
     if (!attack || attack.name !== p.name || !target || !isEncounterEnemy(target) || target.hp <= 0 ||
       !Number.isInteger(p.natural) || p.natural < 1 || p.natural > 20) return { error: 'Revisa el ataque y su objetivo' };
-    const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, target.cover, attackCriticalMinimum(hero, attack));
+    const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, featCover(hero, attack, target.cover), attackCriticalMinimum(hero, attack));
     const critical = hit.critical || isCriticalHit(p.natural, target.conditions || [], closeAttack(actor,target,target.distance === near));
     const pool = attackDamage(hero,actor,attack,p.target?.sneak === true);
     if (p.target?.sneak && !pool.sneak) return {error:'Furtivo no disponible'};

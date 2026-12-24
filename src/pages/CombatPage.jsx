@@ -70,7 +70,7 @@ import {
   targetsMissingCondition,
   isLairAction,
   isCriticalHit,
-  resolveAttackRoll,
+  featCover, resolveAttackRoll,
   resolveConcentration,
   matchesConcentration,
   resetEncounterEntries,
@@ -1749,7 +1749,7 @@ export default function CombatPage() {
       ? Number(target?.cover) || 0 : 0;
     const dc = targetArmorClass + cover;
     const attackResult = attack
-      ? resolveAttackRoll(natural, bonus, targetArmorClass, cover, attackCriticalMinimum(hero, selectedAttack))
+      ? resolveAttackRoll(natural, bonus, targetArmorClass, featCover(hero, selectedAttack, cover), attackCriticalMinimum(hero, selectedAttack))
       : null;
     const total = attackResult?.total ?? natural + bonus;
     const success = attack

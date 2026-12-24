@@ -1,3 +1,4 @@
+import { hasFeat } from './featRules';
 import { activeCharacterConditions } from './character.js';
 import { initialForm } from './monsterRules.js';
 
@@ -107,3 +108,10 @@ export function resetEncounterEntries(entries) {
       : {}),
   }));
 }
+
+// Tirador de primera y Lanzador preciso ignoran cobertura media y 3/4.
+export const featCover = (hero, attack, cover = 0) => {
+  const spell = attack?.bonusSource === 'spell';
+  const ignores = spell ? hasFeat(hero, 'lanzador-preciso') : attack?.ranged && hasFeat(hero, 'tirador-certero');
+  return ignores && Number(cover) <= 5 ? 0 : cover;
+};

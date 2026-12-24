@@ -26,6 +26,7 @@ import LevelCelebration from '../components/sheet/LevelCelebration';
 import ExperienceBar from '../components/sheet/ExperienceBar';
 import { canAdvance, levelForm, previewLevel } from '../utils/levelUp';
 import { rewardProgress } from '../utils/encounterRewards';
+import FeatActions from '../components/sheet/FeatActions';
 import InventoryPanel from '../components/sheet/InventoryPanel';
 import StatBreakdownPanel from '../components/sheet/StatBreakdownPanel';
 import ProgressionTree from '../components/sheet/ProgressionTree';
@@ -2177,6 +2178,7 @@ export default function SheetPage() {
             <section
               className={`${sheetSectionVisibility('combate')} flex-col gap-md`}
             >
+              <FeatActions char={char} />
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-sm">
                 <div className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col items-center justify-center">
                   <ArmorShield value={char.ac} className="h-16 w-[3.1rem]" />
