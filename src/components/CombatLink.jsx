@@ -5,7 +5,7 @@ import { announceCritical } from '../utils/gameArt';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
 import { attackCriticalMinimum, damagePool, effectiveCurrentHp, effectiveMaxHp, effectiveRollMode, spellStats, getAttackBonus, hpBarClass, hpPct, signed } from '../utils/character';
-import { answer, labels, propose, rollCheck, turnId, actionField, reactionOpen, isReaction } from '../utils/combatSession';
+import { answer, labels, propose, rollCheck, turnId, actionField, actionCostLabel, reactionOpen, isReaction } from '../utils/combatSession';
 import Icon from './Icon';
 import AppSelect from './AppSelect';
 import ConfirmDialog from './ConfirmDialog';
@@ -14,11 +14,12 @@ import './CombatLink.css';
 import { useLink } from './useLink';
 import { teamStep } from '../utils/cooperativeActions';
 import { turnSpells, spellCosts } from '../utils/combatSession';
-import { attackDamage, canAct, remainingMovement, sneakDice, spellSave, turnActions } from '../utils/turnOptions';
+import { attackDamage, canAct, sneakDice, spellSave, turnActions } from '../utils/turnOptions';
 import { announceMechanic } from '../utils/contextualLearning';
 import Whispers from './Whispers';
 import MechanicHelp from './MechanicHelp';
 import { actionGroups, actionProblem, turnPrompt } from '../utils/combatGuidance';
+import TurnBudget from './TurnBudget';
 
 export function Chronicle({ session }) {
   return session.log.length > 0 && <details>
@@ -159,6 +160,13 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const prompt = turnPrompt({ reaction:reactionDue, request:requests.some(req => req.kind !== 'reaction'),
     group:groupDue, own, active, step:planned, problem:reason, choice, target:target?.name, actor:table.activeName });
   const actions = actionGroups(actionKinds, choice, planned?.kind);
+  const actionCost = kind => {
+    if (kind === 'move') return 'Movimiento';
+    if (kind === 'bonus' || kind === 'inspire') return 'Acción adicional';
+    if (kind === 'trade') return 'Sin coste de acción';
+    if (kind === 'spell') return 'Según el conjuro';
+    return 'Acción principal';
+  };
   const selectAction = kind => {
     choose(kind); setAffected([]); select(''); setSlot(''); setSneak(false); setConsume(false);
     if (more.current?.open) {
@@ -167,7 +175,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
     }
   };
   const card = kind => <button type="button" className="action-card" key={kind} aria-pressed={choice === kind}
-    onClick={() => selectAction(kind)}><CardArt action={kind}/><span>{labels[kind]}</span></button>;
+    onClick={() => selectAction(kind)}><CardArt action={kind}/><span className="action-card__title">{labels[kind]}</span><small className="action-card__cost">{actionCost(kind)}</small></button>;
   async function run(task) {
     if (busy) return;
     setBusy(true);
@@ -235,7 +243,6 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
     <div className="flex flex-wrap items-center gap-sm">
       <span className="text-semantic-hp">PG {effectiveCurrentHp(hero)} / {effectiveMaxHp(hero)}</span>
       <span className="inline-flex items-center gap-xs"><Icon name="shield" size={16}/> CA {hero.ac}</span>
-      <span>Movimiento restante · {remainingMovement(hero,entry).toLocaleString('es-ES')} m</span>
       {entry.shieldActive && <span>Escudo activo · +5 CA</span>}
     </div>
     <div className="h-2 rounded-full bg-surface-2">
@@ -267,6 +274,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
     {own && <p role="status" className="rounded border border-semantic-magic/40 bg-semantic-magic/10 p-sm text-label-sm text-text-primary">
       <strong>Enviada · pendiente del DM:</strong> {labels[own.kind]}{own.kind === 'attack' ? ` · d20 ${own.natural}` : ''}. No se ha ejecutado ni se han gastado recursos todavía.
     </p>}
+    {active && <TurnBudget hero={hero} entry={entry} />}
     {!own && latestResolvedOwn && (
       <p role="status" className={`rounded border p-sm text-label-sm ${
         latestResolvedOwn.status === 'aprobada' || latestResolvedOwn.status === 'procesada'
@@ -293,18 +301,6 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
           if (step.targetId && step.targetId !== target?.id) changeTarget(step.targetId);
         }}>Preparar acción del plan</button>
       </div>}
-      <div className="flex flex-wrap gap-xs" aria-label="Recursos de turno">
-        {Object.entries({actionUsed:'Acción',bonusActionUsed:'Adicional',movementUsed:'Movimiento',reactionUsed:'Reacción'}).map(([key,label]) => (
-          <span key={key} className={`inline-flex items-center gap-1 rounded-full border px-sm py-0.5 text-label-sm ${
-            entry[key]
-              ? 'border-outline/30 bg-surface-2 text-text-muted'
-              : 'border-semantic-hp/35 bg-semantic-hp/10 text-semantic-hp'
-          }`}>
-            <Icon name={entry[key] ? 'check_circle' : 'radio_button_unchecked'} size={13} />
-            {label}: {entry[key] ? 'usada' : 'libre'}
-          </span>
-        ))}
-      </div>
       {choice === 'attack' && (
         <ol aria-label="Pasos del ataque" className="grid grid-cols-2 gap-xs text-label-sm sm:grid-cols-4">
           {[
@@ -323,10 +319,17 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       )}
       {!!actions.main.length && <div role="group" aria-label="Acciones del turno" className="action-grid">{actions.main.map(card)}</div>}
       {!!actions.other.length && <details ref={more} className="extra-actions">
-        <summary>Más acciones ({actions.other.length})</summary>
+        <summary className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-sm">
+          <span>Más opciones ({actions.other.length})</span>
+          <span className="text-label-sm text-text-secondary">{actions.other.map(kind => `${labels[kind]} · ${actionCost(kind)}`).join(' · ')}</span>
+        </summary>
         <div className="action-grid">{actions.other.map(card)}</div>
       </details>}
-      {options && (options.length ? <AppSelect ariaLabel={labels[choice]} value={index} options={options.map((o,i) => ({value:i,label:o.name + (choice === 'attack' ? ' · ' + signed(getAttackBonus(hero,o)) : '')}))} onChange={v=>{choose(choice); select(v); setSlot(''); setAffected([]);setSneak(false);}}/> : <p>Sin opciones disponibles.</p>)}
+      {options && (options.length ? <AppSelect ariaLabel={labels[choice]} value={index} options={options.map((o,i) => ({
+        value: i,
+        label: o.name + (choice === 'attack' ? ' · ' + signed(getAttackBonus(hero,o)) : ''),
+        ...(choice === 'spell' && { description: actionCostLabel('spell', o) }),
+      }))} onChange={v=>{choose(choice); select(v); setSlot(''); setAffected([]);setSneak(false);}}/> : <p>Sin opciones disponibles.</p>)}
       {extra && <div>
         {sneakDice(hero,entry,selected) && <label><input type="checkbox" checked={sneak} onChange={e=>setSneak(e.target.checked)}/> Furtivo · con ventaja o un aliado junto al objetivo, sin desventaja</label>}
         <p className="text-accent-gold">Daño · {extra.notation || 'Manual'} {extra.extras.map(x=>x.label).join(' · ')}</p>

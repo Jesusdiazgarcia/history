@@ -654,6 +654,9 @@ export default function DmPage() {
   const activeBook = selectedBook === '' ? null :
     books.find(item => item.id === selectedBook) || loaded || (books.length === 1 ? books[0] : null);
   const resumeBook = activeBook || loaded;
+  const resumePositions = topics.director?.positions || {};
+  const hasReadingPosition = Boolean(resumeBook && Object.prototype.hasOwnProperty.call(resumePositions, resumeBook.id));
+  const savedReading = resumeBook ? topics.director?.lastRead?.[resumeBook.id] : null;
   const directorProps = {
     topics, campaignGuide, book: activeBook, library: books, onDirect: direct, onSave: saveDirector,
   };
@@ -1851,10 +1854,15 @@ export default function DmPage() {
             </div>
           </div>
           {resumeBook && (
-            <button type="button" className="director-mode__quiet-action lg:col-span-2"
+            <button type="button" className="director-mode__quiet-action director-mode__resume lg:col-span-2"
               onClick={() => direct(resumeBook.id)}>
               <Icon name="auto_stories" size={18} />
-              {topics.director?.positions?.[resumeBook.id] ? 'Continuar trama' : 'Leer trama'} · {resumeBook.name}
+              <span className="min-w-0">
+                <span className="block">{hasReadingPosition ? 'Continuar trama' : 'Leer trama'} · {resumeBook.name}</span>
+                {savedReading?.title && <small className="director-mode__resume-location">
+                  {savedReading.title} · Pasaje {Number(savedReading.page || 0) + 1}
+                </small>}
+              </span>
             </button>
           )}
           <details className="lg:col-span-2 rounded-lg border-subtle bg-surface-1 p-md">

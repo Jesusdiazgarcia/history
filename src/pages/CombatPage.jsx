@@ -75,6 +75,7 @@ import {
 } from '../utils/combatRules';
 import CombatantPortrait from './combat/CombatantPortrait';
 import CombatantStatusPill from './combat/CombatantStatusPill';
+import TurnBudget from '../components/TurnBudget';
 import CardPanel from './combat/CardPanel';
 import {
   CONDITIONS,
@@ -2462,26 +2463,7 @@ export default function CombatPage() {
                 <p className="mt-sm text-body-sm text-text-secondary">
                   Elige una acción en tu ficha. El DM lleva el orden y confirma cuándo termina tu turno.
                 </p>
-                <div className="mt-sm grid grid-cols-2 gap-xs" aria-label="Estado de tus acciones">
-                  {[
-                    ['Acción', activeEntry.actionUsed],
-                    ['Acción adicional', activeEntry.bonusActionUsed],
-                    ['Movimiento', activeEntry.movementUsed],
-                    ['Reacción', activeEntry.reactionUsed],
-                  ].map(([label, used]) => (
-                    <span
-                      key={label}
-                      className={`flex min-h-11 items-center gap-xs rounded border px-sm text-label-sm ${
-                        used
-                          ? 'border-outline/30 bg-surface-2 text-text-muted'
-                          : 'border-semantic-hp/30 bg-semantic-hp/5 text-text-primary'
-                      }`}
-                    >
-                      <Icon name={used ? 'check_circle' : 'radio_button_unchecked'} size={15} />
-                      {label}: {used ? 'usada' : 'disponible'}
-                    </span>
-                  ))}
-                </div>
+                <TurnBudget hero={activeHero} entry={activeEntry} className="mt-sm" />
                 <button
                   type="button"
                   onClick={() => navigate(`/hoja/${activeHero.id}?turno=1`)}
@@ -2734,10 +2716,8 @@ export default function CombatPage() {
                 <EncounterBalance heroes={presentCharacters} enemies={activeNpcs} />
               </div>
             )}
-            {playerView && activeEntry?.kind === 'hero' && (
-              <p className="mt-xs text-label-sm text-text-secondary">
-                Turno de {nameOf(activeEntry)} · Acción {activeEntry.actionUsed ? 'usada' : 'disponible'} · Adicional {activeEntry.bonusActionUsed ? 'usada' : 'disponible'} · Movimiento {activeEntry.movementUsed ? 'usado' : 'disponible'} · Reacción {activeEntry.reactionUsed ? 'usada' : 'disponible'}
-              </p>
+            {playerView && activeEntry?.kind === 'hero' && activeHero && (
+              <TurnBudget hero={activeHero} entry={activeEntry} className="hidden lg:block mt-sm" />
             )}
           </section>
         )}

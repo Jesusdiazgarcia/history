@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { newSession, turnId, answer, propose, evaluateProposal, spend, rollCheck, logEvent, closeRequest, reactionOpen, resolveDamage, releaseHero, undoReaction } from './combatSession';
+import { newSession, turnId, answer, propose, evaluateProposal, spend, rollCheck, logEvent, closeRequest, reactionOpen, resolveDamage, releaseHero, undoReaction, actionCostLabel } from './combatSession';
 const table = { turnId:'t', round:1, activeCharacterId:'a', turns:[{ id:'hero-a' }] };
 const entries = [{id:'hero-a', charId:'a'}, {id:'hero-b', charId:'b'}, {kind:'npc',id:'enemy',hp:10,ac:12}];
 const heroes = {
@@ -11,6 +11,11 @@ const spells = [{id:'x',level:1,time:'1 acción',conc:true,name:'Luz'}];
 const s = { ...newSession(), claims:{a:'phone'} };
 const attack = { id:'p',hero:'a',device:'phone',turn:turnId(table),kind:'attack',target:'enemy',index:0,name:'Golpe',natural:12,rolls:[4] };
 const review = (p, session=s, actors=entries) => evaluateProposal(session,table,p,actors,heroes,spells,'cerca');
+it('muestra el coste de acción que corresponde al tiempo de cada conjuro', () => {
+  expect(actionCostLabel('spell', { time: '1 acción' })).toBe('Acción principal');
+  expect(actionCostLabel('spell', { time: '1 acción adicional' })).toBe('Acción adicional');
+  expect(actionCostLabel('spell', { time: '1 bonus action' })).toBe('Acción adicional');
+});
 it('al liberar una ficha cancela sus pendientes y permite actuar al nuevo jugador', () => {
   const session = { ...s, proposals: {
     p:attack, r:{...attack,id:'r',kind:'reaction'}, b:{...attack,id:'b',hero:'b'},

@@ -5,7 +5,7 @@ export default function AppSelect({ value, options, onChange, ariaLabel, classNa
   const normalized = options.map((option) => (
     typeof option === 'string' || typeof option === 'number'
       ? { value: String(option), label: String(option) }
-      : { value: String(option.value), label: option.label }
+      : { value: String(option.value), label: option.label, description: option.description }
   ));
   const selected = normalized.find((option) => option.value === String(value)) || normalized[0];
 
@@ -26,7 +26,10 @@ export default function AppSelect({ value, options, onChange, ariaLabel, classNa
         onClick={event => { if (disabled) event.preventDefault(); }}
         className={`flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm rounded border border-outline/40 bg-surface-2 px-sm text-body-sm text-text-primary transition-colors hover:border-accent-gold/50 [&::-webkit-details-marker]:hidden ${disabled ? 'pointer-events-none opacity-50' : ''}`}
       >
-        <span className="truncate">{selected?.label || 'Seleccionar'}</span>
+        <span className="min-w-0">
+          <span className="block truncate">{selected?.label || 'Seleccionar'}</span>
+          {selected?.description && <small className="block truncate text-label-sm text-text-secondary">{selected.description}</small>}
+        </span>
         <Icon name="expand_more" size={18} className="shrink-0 text-accent-gold transition-transform group-open:rotate-180" />
       </summary>
       {!disabled && (
@@ -43,9 +46,12 @@ export default function AppSelect({ value, options, onChange, ariaLabel, classNa
                   menu.querySelector('summary').focus();
                   onChange(option.value);
                 }}
-                className={`flex min-h-11 w-full items-center justify-between gap-sm rounded px-sm text-left text-body-sm [overflow-wrap:anywhere] transition-colors ${isSelected ? 'bg-accent-gold/15 text-accent-gold' : 'text-text-primary hover:bg-surface-2'}`}
+                className={`flex min-h-11 w-full items-center justify-between gap-sm rounded px-sm py-xs text-left text-body-sm [overflow-wrap:anywhere] transition-colors ${isSelected ? 'bg-accent-gold/15 text-accent-gold' : 'text-text-primary hover:bg-surface-2'}`}
               >
-                <span>{option.label}</span>
+                <span className="min-w-0">
+                  <span className="block">{option.label}</span>
+                  {option.description && <small className="block text-label-sm text-text-secondary">{option.description}</small>}
+                </span>
                 {isSelected && <Icon name="check" size={16} className="shrink-0" />}
               </button>
             );

@@ -37,9 +37,9 @@ describe('speciesChoices (D&D 2024)', () => {
     expect(alert.initBonus).toBe(2);
   });
 
-  it('cubre las 9 especies con sus elecciones y efectos 2024', () => {
+  it('cubre las 10 especies con sus elecciones y efectos 2024', () => {
     const species = Object.keys(SPECIES_RULES);
-    expect(species).toHaveLength(9);
+    expect(species).toHaveLength(10);
 
     const woodElf = buildSpeciesOutcome({ name: 'Elfo', speed: 9 }, { size: 'Mediano', choice: 'bosque', skill: 'percepción' }, 1);
     expect(woodElf.speed).toBe(10.5);

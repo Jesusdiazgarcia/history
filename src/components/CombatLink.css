@@ -35,6 +35,7 @@
   line-height:1.5;
 }
 .battle-link .action-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.battle-link button.action-card .action-card__cost {display:block; color:#f1cf8c; font-size:.68rem; font-weight:600; line-height:1.15}
 @container (min-width: 29rem) {
   .battle-link .action-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
 }

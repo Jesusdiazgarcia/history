@@ -99,6 +99,14 @@ export const actionField = (kind, spell) => {
   if (['trade', 'pass', 'end'].includes(kind)) return null;
   return 'actionUsed';
 };
+export function actionCostLabel(kind, spell) {
+  const field = actionField(kind, spell);
+  if (field === 'movementUsed') return 'Movimiento';
+  if (field === 'reactionUsed') return 'Reacción';
+  if (field === 'bonusActionUsed') return 'Acción adicional';
+  if (!field) return 'Sin coste de acción';
+  return 'Acción principal';
+}
 export function logEvent(session, event) {
   return { ...session, log: [event, ...session.log.filter(e => e.id !== event.id)].slice(0, 40) };
 }

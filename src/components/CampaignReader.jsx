@@ -68,6 +68,7 @@ export default function CampaignReader({ source, book, index, director, onSave }
   const uncertain = report?.uncertain?.includes(current?.page);
   const lastPage = page + 1 >= pages.length;
   const title = scene.privateTitle || scene.title;
+  const lastRead = director.lastRead?.[book.id];
   const overrideKey = sceneOverrideKey(scene);
   const currentOverride = director?.sectionOverrides?.[book.id]?.[overrideKey] || '';
   const setSceneOverride = (nextMode) => {
@@ -102,6 +103,10 @@ export default function CampaignReader({ source, book, index, director, onSave }
     const frame = window.requestAnimationFrame(() => markRef.current?.scrollIntoView({ block: 'center' }));
     return () => window.cancelAnimationFrame(frame);
   }, [location, page, scene.id]);
+  useEffect(() => {
+    if (lastRead?.sceneId === scene.id && lastRead?.page === page && lastRead?.title === title) return;
+    onSave(moveReading(director, book.id, scene.id, page, title));
+  }, [book.id, director, lastRead?.page, lastRead?.sceneId, lastRead?.title, onSave, page, scene.id, title]);
   const go = (target, part, match) => {
     if (target.id !== scene.id || (part !== undefined && part !== page)) {
       setPreviousView({ sceneId: scene.id, page });
@@ -114,7 +119,7 @@ export default function CampaignReader({ source, book, index, director, onSave }
     }
     const origin = target.id !== scene.id && !director.routes?.[book.id]?.length
       ? { ...director, ...moveReading(director, book.id, scene.id, page) } : director;
-    onSave(moveReading(origin, book.id, target.id, part));
+    onSave(moveReading(origin, book.id, target.id, part, target.privateTitle || target.title));
     window.requestAnimationFrame(() => {
       const element = reader.current;
       if (!element) return;
@@ -132,7 +137,7 @@ export default function CampaignReader({ source, book, index, director, onSave }
     <article className="campaign-reader" aria-label="Trama privada del DM" ref={reader}>
       <header>
         <span><Icon name="auto_stories" size={18} /> Trama · Solo DM</span>
-        <span>{book.module && scene.suggestion ? 'Guía breve · ' : ''}Escena {index + 1} de {scenes.length}</span>
+        <span>{book.module && scene.suggestion ? 'Guía breve · ' : ''}Escena {index + 1} de {scenes.length} · Pasaje {page + 1} de {pages.length}</span>
       </header>
       <details ref={contents} className="campaign-reader__index"
         onToggle={event => setOpen(event.currentTarget.open)}

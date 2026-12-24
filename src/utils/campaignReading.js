@@ -255,12 +255,17 @@ export function filterStoryIndex(groups, query) {
   }).filter(group => group.entries.length);
 }
 
-export function moveReading(director, bookId, sceneId, page) {
+export function moveReading(director, bookId, sceneId, page, sceneTitle) {
   const route = director.routes?.[bookId] || [];
+  const pageKey = bookId + '/' + sceneId;
   return {
     bookId,
     positions: { ...director.positions, [bookId]: sceneId },
     routes: { ...director.routes, [bookId]: route.at(-1) === sceneId ? route : [...route, sceneId].slice(-20) },
-    ...(page !== undefined && { pages: { ...director.pages, [bookId + '/' + sceneId]: page } }),
+    ...(page !== undefined && { pages: { ...director.pages, [pageKey]: page } }),
+    lastRead: sceneTitle ? {
+        ...(director.lastRead || {}),
+        [bookId]: { sceneId, title: sceneTitle, page: page ?? director.pages?.[pageKey] ?? 0 },
+      } : director.lastRead || {},
   };
 }

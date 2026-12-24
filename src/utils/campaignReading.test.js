@@ -113,11 +113,12 @@ describe('Trama de campaña', () => {
   });
 
   it('guarda el pasaje por escena sin publicar ni repetir la ruta al pasar página', () => {
-    const first = moveReading({}, 'a', 's2', 0);
-    const next = moveReading(first, 'a', 's2', 3);
+    const first = moveReading({}, 'a', 's2', 0, 'La cripta');
+    const next = moveReading(first, 'a', 's2', 3, 'La cripta');
     const other = moveReading(next, 'b', 's1', 2);
     expect(other.pages).toEqual({ 'a/s2': 3, 'b/s1': 2 });
     expect(other.routes.a).toEqual(['s2']);
+    expect(other.lastRead.a).toEqual({ sceneId: 's2', title: 'La cripta', page: 3 });
     const scenes = [{ id: 's1' }, { id: 's2' }];
     expect(readingPosition(other, 'a', scenes)).toBe(1);
     expect(readingPosition(other, 'a', [scenes[0]])).toBe(0);
