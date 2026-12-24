@@ -227,9 +227,7 @@ export default function InventoryPanel({
                   </span>
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-label-sm">
                     {item.equipped && <span className="font-semibold text-accent-gold">Equipado</span>}
-                    {visual.rarity.rank > 0 && (
-                      <span style={{ color: visual.rarity.color }}>{visual.rarity.label}</span>
-                    )}
+                    <span style={{ color: visual.rarity.color }}>{visual.rarity.label}</span>
                     <span className="text-text-muted">{categoryMeta.label}</span>
                     {item.attuned && (
                       <span className="text-semantic-magic font-semibold">Sintonizado</span>
@@ -242,8 +240,8 @@ export default function InventoryPanel({
                 </span>
                 <Icon name="expand_more" size={16} className="text-text-muted transition-transform group-open:rotate-180" />
               </summary>
-              <div className="grid grid-cols-2 gap-xs p-sm sm:grid-cols-4">
-                <p className="col-span-2 text-body-sm text-text-secondary sm:col-span-4">
+              <div className="grid grid-cols-2 gap-sm p-sm sm:grid-cols-4">
+                <p className="col-span-2 rounded-md border-l-2 border-accent-gold/60 bg-surface-1 px-sm py-xs text-body-sm text-text-secondary sm:col-span-4">
                   {info.description} <strong className="text-text-primary">Qué aporta:</strong> {info.effect}
                 </p>
                 {updateItemMeta && (
@@ -294,36 +292,35 @@ export default function InventoryPanel({
                   </div>
                   </details>
                 )}
+                <section className="col-span-2 grid grid-cols-2 gap-xs rounded-lg border border-outline/20 bg-surface-1/50 p-xs sm:col-span-4 sm:grid-cols-4">
+                  <h3 className="col-span-2 px-xs text-label-sm font-semibold uppercase tracking-wide text-accent-gold sm:col-span-4">Estado y cantidad</h3>
                 <button
                   type="button"
                   onClick={() => toggleEquip(index)}
                   disabled={!equipable}
                   aria-pressed={Boolean(item.equipped)}
                   title={!equipable ? 'Los consumibles no se equipan' : undefined}
-                  className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-text-primary disabled:opacity-40"
+                    className={`flex min-h-12 items-center justify-center gap-xs rounded-md border px-xs text-label-sm font-semibold transition-colors disabled:opacity-40 ${
+                      item.equipped
+                        ? 'border-accent-gold/50 bg-accent-gold/10 text-accent-gold'
+                        : 'border-accent-gold bg-accent-gold text-on-accent-gold hover:brightness-110'
+                    }`}
                 >
+                    <Icon name={item.equipped ? 'check' : 'shield'} size={17} />
                   {item.equipped ? 'Desequipar' : equipable ? 'Equipar' : 'Consumible'}
                 </button>
-                <label className="flex min-h-11 items-center gap-xs rounded bg-surface-1 px-xs text-label-sm text-text-secondary">
+                <label className={`flex min-h-12 items-center gap-xs rounded-md border px-sm text-label-sm transition-colors ${
+                  item.consumable ? 'border-accent-gold/40 bg-accent-gold/5 text-text-primary' : 'border-outline/20 bg-surface-1 text-text-secondary'
+                }`}>
                   <input
                     type="checkbox"
                     checked={Boolean(item.consumable)}
                     onChange={() => toggleConsumable(index)}
                   />
-                  Consumible
+                  <span><strong className="block">Consumible</strong><small className="text-text-muted">Se gasta al usarlo</small></span>
                 </label>
-                {(item.consumable || Number(item.maxUses) > 0) && (
-                  <button
-                    type="button"
-                    onClick={() => onUseItem(index)}
-                    disabled={Number(item.maxUses) > 0 && Number(item.uses ?? item.maxUses) <= 0}
-                    className="min-h-11 rounded bg-accent-gold px-xs text-label-sm font-semibold text-on-accent-gold disabled:opacity-40"
-                  >
-                    Usar ahora
-                  </button>
-                )}
-                <label className="flex min-h-11 items-center justify-between gap-xs rounded bg-surface-1 px-xs text-label-sm text-text-secondary">
-                  Peso kg
+                <label className="flex min-h-12 items-center justify-between gap-xs rounded-md border border-outline/20 bg-surface-1 px-sm text-label-sm text-text-secondary">
+                  <span><span className="block font-semibold text-text-primary">Peso</span><small className="text-text-muted">kg</small></span>
                   <input
                     type="number"
                     aria-label={`Peso de ${item.name}`}
@@ -331,11 +328,11 @@ export default function InventoryPanel({
                     min="0"
                     step="0.5"
                     onChange={(event) => setItemWeight(index, event.target.value)}
-                    className="w-16 rounded bg-surface-2 px-xs text-right text-label-sm text-text-primary tabular-data"
+                    className="h-9 w-16 rounded-md border border-outline/20 bg-surface-2 px-xs text-right text-label-sm font-semibold text-text-primary tabular-data focus:border-accent-gold focus:outline-none"
                   />
                 </label>
-                <label className="flex min-h-11 items-center justify-between gap-xs rounded bg-surface-1 px-xs text-label-sm text-text-secondary">
-                  Cantidad
+                <label className="flex min-h-12 items-center justify-between gap-xs rounded-md border border-outline/20 bg-surface-1 px-sm text-label-sm text-text-secondary">
+                  <span><span className="block font-semibold text-text-primary">Cantidad</span><small className="text-text-muted">En mochila</small></span>
                   <input
                     type="number"
                     aria-label={`Cantidad de ${item.name}`}
@@ -343,11 +340,26 @@ export default function InventoryPanel({
                     min="1"
                     step="1"
                     onChange={(event) => setItemQuantity(index, event.target.value)}
-                    className="w-16 rounded bg-surface-2 px-xs text-center text-label-sm text-accent-gold tabular-data"
+                    className="h-9 w-16 rounded-md border border-outline/20 bg-surface-2 px-xs text-center text-label-sm font-semibold text-accent-gold tabular-data focus:border-accent-gold focus:outline-none"
                   />
                 </label>
+                </section>
+                <section className="col-span-2 grid grid-cols-2 gap-xs border-t border-outline/20 pt-sm sm:col-span-4 sm:grid-cols-3">
+                  <h3 className="col-span-2 px-xs text-label-sm font-semibold uppercase tracking-wide text-text-secondary sm:col-span-3">Acciones del objeto</h3>
+                {(item.consumable || Number(item.maxUses) > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => onUseItem(index)}
+                    disabled={Number(item.maxUses) > 0 && Number(item.uses ?? item.maxUses) <= 0}
+                    className="flex min-h-12 items-center justify-center gap-xs rounded-md border border-semantic-hp/40 bg-semantic-hp/10 px-xs text-label-sm font-semibold text-semantic-hp hover:bg-semantic-hp/15 disabled:opacity-40"
+                  >
+                    <Icon name="bolt" size={17} />
+                    Usar ahora
+                  </button>
+                )}
                 {item.maxUses ? (
-                  <div className="flex min-h-11 items-center justify-between gap-xs rounded bg-surface-1 px-xs text-label-sm tabular-data">
+                  <div className="flex min-h-12 items-center justify-between gap-xs rounded-md border border-outline/20 bg-surface-1 px-xs text-label-sm tabular-data">
+                    <span className="text-text-secondary">Cargas</span>
                     <button
                       type="button"
                       aria-label={`Gastar carga de ${item.name}`}
@@ -370,8 +382,9 @@ export default function InventoryPanel({
                   <button
                     type="button"
                     onClick={() => enableItemUses(index)}
-                    className="min-h-11 rounded bg-surface-1 text-label-sm text-text-secondary hover:text-accent-gold"
+                    className="flex min-h-12 items-center justify-center gap-xs rounded-md border border-outline/20 bg-surface-1 px-xs text-label-sm text-text-secondary transition-colors hover:border-accent-gold/40 hover:text-accent-gold"
                   >
+                    <Icon name="add_circle" size={17} />
                     Añadir cargas
                   </button>
                 )}
@@ -379,17 +392,22 @@ export default function InventoryPanel({
                   type="button"
                   onClick={() => toggleAttune(index)}
                   aria-pressed={Boolean(item.attuned)}
-                  className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-semantic-magic"
+                  className={`flex min-h-12 items-center justify-center gap-xs rounded-md border px-xs text-label-sm transition-colors ${
+                    item.attuned ? 'border-semantic-magic/50 bg-semantic-magic/10 text-semantic-magic' : 'border-outline/20 bg-surface-1 text-text-secondary hover:border-semantic-magic/40 hover:text-semantic-magic'
+                  }`}
                 >
+                  <Icon name="auto_awesome" size={16} />
                   {item.attuned ? 'Desintonizar' : 'Sintonizar'}
                 </button>
                 <button
                   type="button"
                   onClick={() => requestRemove(index, item)}
-                  className="min-h-11 rounded bg-surface-1 px-xs text-label-sm text-semantic-danger"
+                  className="flex min-h-12 items-center justify-center gap-xs rounded-md border border-semantic-danger/25 bg-semantic-danger/5 px-xs text-label-sm text-semantic-danger transition-colors hover:border-semantic-danger/50 hover:bg-semantic-danger/10"
                 >
+                  <Icon name="delete" size={16} />
                   Eliminar objeto
                 </button>
+                </section>
               </div>
             </details>
           </li>

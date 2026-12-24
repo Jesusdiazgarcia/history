@@ -32,6 +32,9 @@ export default function CharacterLoadout({ char, toggleEquip }) {
                 <span className="loadout__slot-name" title={first?.item.name}>
                   {first ? first.item.name : 'Vacío'}
                 </span>
+                {first && <span className="loadout__slot-rarity" style={{ color: first.rarity.color }}>
+                  {first.rarity.label}
+                </span>}
               </span>
               {first && (
                 <span className="loadout__slot-actions">

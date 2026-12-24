@@ -90,6 +90,15 @@
   white-space: nowrap;
 }
 
+.loadout__slot-rarity {
+  display: block;
+  overflow: hidden;
+  font-size: .64rem;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .loadout__slot--empty .loadout__slot-name { color: var(--text-muted); font-weight: 400; }
 
 .loadout__slot-actions {
