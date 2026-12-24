@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
 import Icon from '../Icon';
 import { FEAT_DETAILS } from '../../data/featDetails';
+import AppSelect from '../AppSelect';
 
 const arrowClass = 'min-h-11 min-w-11 rounded-full border border-accent-gold/40 text-title-md text-accent-gold disabled:opacity-30';
 
-export default function FeatPicker({ feats, value, onChange }) {
+export default function FeatPicker({ feats, value, ability, stats, onChange, onAbilityChange }) {
   const track = useRef(null);
   const [current, setCurrent] = useState(() => Math.max(0, feats.findIndex((feat) => feat.id === value)));
   const offset = (index) => {
@@ -29,6 +30,10 @@ export default function FeatPicker({ feats, value, onChange }) {
         {feats.map((feat) => {
           const info = FEAT_DETAILS[feat.id];
           const selected = value === feat.id;
+          const abilityOptions = feat.abilities?.[0] === 'any'
+            ? ['fue','des','con','int','sab','car']
+            : feat.abilities || [];
+          const availableAbilities = abilityOptions.filter(key => Number(stats?.[key]) < 20);
           return (
             <article key={feat.id} aria-label={feat.name}
               className={`flex w-[88%] shrink-0 snap-start flex-col rounded-lg border-2 bg-surface-2 ${selected ? 'border-accent-gold' : 'border-outline/30'}`}>
@@ -55,7 +60,6 @@ export default function FeatPicker({ feats, value, onChange }) {
                   <p className="rounded bg-surface-1 p-sm text-text-secondary">
                     Mejora +1 en {feat.abilities.includes('any') ? 'una característica a tu elección' :
                       feat.abilities.map(key => ({fue:'Fuerza',des:'Destreza',con:'Constitución',int:'Inteligencia',sab:'Sabiduría',car:'Carisma'}[key])).join(' o ')}.
-                    {feat.abilities.includes('any') && ' La app no aplica esa mejora automáticamente.'}
                   </p>
                 )}
                 {info?.asi && (
@@ -65,6 +69,12 @@ export default function FeatPicker({ feats, value, onChange }) {
                 )}
               </div>
               <div className="p-sm">
+                {selected && feat.abilities?.[0] !== 'asi' && (
+                  <AppSelect ariaLabel={'Característica que mejora con ' + feat.name}
+                    value={ability || ''} options={[{value:'',label:availableAbilities.length ? 'Elige la característica +1' : 'No queda característica disponible'},
+                      ...availableAbilities.map(key => ({value:key,label:{fue:'Fuerza',des:'Destreza',con:'Constitución',int:'Inteligencia',sab:'Sabiduría',car:'Carisma'}[key]}))]}
+                    onChange={onAbilityChange} />
+                )}
                 <button type="button" aria-pressed={selected} onClick={() => onChange(feat.id)}
                   className={`min-h-11 w-full rounded font-semibold ${selected ? 'bg-accent-gold text-on-accent-gold' : 'border border-accent-gold text-accent-gold'}`}>
                   {selected ? 'Elegida' : 'Elegir ' + feat.name}

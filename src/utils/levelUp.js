@@ -94,7 +94,7 @@ export function levelForm(char, name = levelChoices(char)[0]?.name) {
   const first = available.find(a => char.stats[a.key] <= 18) || available[0];
   return {
     name, heroId: char.id, fromLevel: Number(char.level), fromLine: char.classLine,
-    hpMode: 'avg', rolledDie: null, asiMode: '', subclass: '', featId: '',
+    hpMode: 'avg', rolledDie: null, asiMode: '', subclass: '', featId: '', featAbility: '',
     attr1: first?.key, attr2: available.find(a => a.key !== first?.key)?.key,
     fightingStyles: [], maneuvers: [], invocations: [], metamagic: [], expertise: [],
     classFeatureChoices: {}, cantrips: [], spells: [], tomeCantrips: [], tomeRituals: [], replacements: {},
@@ -152,8 +152,19 @@ export function previewLevel(char, form, milestones = false) {
       } else {
         for (const key of keys) stats[key] = Number(stats[key]) + points;
       }
-    } else if (asiMode === 'feat' && !feat) error = 'Elige una dote que todavía no tengas.';
+    } else if (asiMode === 'feat' && !feat) error = 'Elige una dote general que todavía no tengas.';
+    else if (asiMode === 'feat' && feat?.abilities?.[0] !== 'asi' &&
+      (!feat?.abilities?.includes(form.featAbility) && !feat?.abilities?.includes('any') ||
+        !ATTRS.some(a => a.key === form.featAbility && Number(stats[a.key]) < 20))) {
+      error = 'Elige una característica válida para la dote. Debe quedar por debajo de 20.';
+    } else if (asiMode === 'feat' && feat?.abilities?.[0] === 'any' &&
+      !ATTRS.some(a => a.key === form.featAbility && Number(stats[a.key]) < 20)) {
+      error = 'Elige una característica que todavía pueda aumentar.';
+    }
     else if (!['feat', 'none'].includes(asiMode)) error = 'Elige una mejora, una dote u omitir antes de confirmar.';
+    if (!error && asiMode === 'feat' && feat?.abilities?.[0] !== 'asi') {
+      stats[form.featAbility] = Number(stats[form.featAbility]) + 1;
+    }
   }
 
   const rolled = form.hpMode === 'roll';

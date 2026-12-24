@@ -16,7 +16,7 @@ function Improvement({ char, form, setForm, feats }) {
   const change = patch => setForm(f => ({ ...f, ...patch }));
   const selectMode = asiMode => {
     const { attr1, attr2 } = levelForm(char, form.name);
-    change({ asiMode, attr1, attr2, featId: '' });
+    change({ asiMode, attr1, attr2, featId: '', featAbility: '' });
   };
   const points = form.asiMode === '+2' ? 2 : 1;
   const options = ATTRS.filter(a => Number(char.stats[a.key]) + points <= 20)
@@ -51,7 +51,10 @@ function Improvement({ char, form, setForm, feats }) {
         </div>
       )}
       {form.asiMode === 'feat' && <FeatPicker feats={feats} value={form.featId}
-        onChange={featId => change({ featId })} />}
+        ability={form.featAbility}
+        stats={char.stats}
+        onChange={featId => change({ featId, featAbility: '' })}
+        onAbilityChange={featAbility => change({ featAbility })} />}
       {form.asiMode === 'none' && <p className="mt-xs text-accent-gold">Subirás sin aplicar esta mejora.</p>}
     </fieldset>
   );

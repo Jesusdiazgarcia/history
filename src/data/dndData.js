@@ -1223,12 +1223,14 @@ export const FEATS = [
     name: 'Lanzador en combate',
     legacyName: 'Conjurador de Guerra',
     category: 'general',
+    abilities: ['int','sab','car'],
     desc: 'Ventaja en salvaciones de Constitución para mantener la concentración y puedes usar conjuros como ataque de oportunidad.',
   },
   {
     id: 'centinela',
     name: 'Centinela',
     category: 'general',
+    abilities: ['fue','des'],
     desc: 'Cuando impactas con un ataque de oportunidad, la velocidad de la criatura pasa a 0 el resto del turno.',
   },
   ...[
@@ -1270,7 +1272,6 @@ export const FEATS = [
     ['telequinetico','Telequinético','Mejora Inteligencia, Sabiduría o Carisma y aprendes empujón telequinético.','int,sab,car'],
     ['telepatico','Telepático','Mejora Inteligencia, Sabiduría o Carisma y puedes comunicarte mentalmente.','int,sab,car'],
     ['maestro-armas','Maestro de armas','Mejora Fuerza o Destreza y cambias propiedades de maestría de armas.','fue,des'],
-    ['mejora-caracteristica','Mejora de característica','Aumenta una característica en 2 o dos características en 1.','asi'],
   ].map(([id,name,desc,abilities,prerequisite]) => ({
     id,name,category:'general',desc,abilities:abilities.split(','),
     ...(prerequisite ? { prerequisite } : {}),
