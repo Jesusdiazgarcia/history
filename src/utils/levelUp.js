@@ -1,15 +1,16 @@
 import { featSummary } from '../data/featDetails';
-import { ATTRS, CLASSES, FEATS, SUBCLASSES } from '../data/dndData';
+import { ATTRS, CLASSES, FEATS, SKILLS, SPELLS, SUBCLASSES } from '../data/dndData';
 import { classAdvances } from '../data/classAdvances';
 import {
   asiLevelsForClass, characterPactSlots, characterSpellSlots, classSpellSlots,
-  computeArmorAc, effectiveMaxHp, getCharExp, hitDiceSpentByType, incrementClassLevel,
+  armorProficienciesFor, computeArmorAc, effectiveMaxHp, getCharExp, hitDiceSpentByType, incrementClassLevel,
   isThirdCasterSubclass, mergeSlotUsage, mod, parseClassLevels, profBonus, setClassSubclass,
 } from './character';
 import { advancementLine, classInfo, draconicHp, levelHitPoints } from './progression';
 import { scaleResources } from './classResources';
 import { rewardProgress } from './encounterRewards';
 import { applyLevelDecisions, levelDecisionPlan } from './levelDecisions';
+import { ELEMENTAL_DAMAGE_TYPES, FEAT_CHOICE_RULES, TOOL_PROFICIENCIES, WEAPON_MASTERY_OPTIONS } from '../data/featChoices';
 
 const names = CLASSES.map(cls => cls.name);
 const prerequisites = {
@@ -95,6 +96,7 @@ export function levelForm(char, name = levelChoices(char)[0]?.name) {
   return {
     name, heroId: char.id, fromLevel: Number(char.level), fromLine: char.classLine,
     hpMode: 'avg', rolledDie: null, asiMode: '', subclass: '', featId: '', featAbility: '',
+    featSkills: [], featTools: [], featExpertise: '', featSpells: [], featElement: '', featWeapons: [],
     attr1: first?.key, attr2: available.find(a => a.key !== first?.key)?.key,
     fightingStyles: [], maneuvers: [], invocations: [], metamagic: [], expertise: [],
     classFeatureChoices: {}, cantrips: [], spells: [], tomeCantrips: [], tomeRituals: [], replacements: {},
@@ -131,11 +133,24 @@ export function previewLevel(char, form, milestones = false) {
   const updated = parseClassLevels(updatedLine, names);
   const classLine = advancementLine(updatedLine, char.classLine || char.shortClass);
   const asi = asiLevelsForClass(name).includes(classLevel);
-  const feats = FEATS.filter(ft => ft.category === 'general' && (!ft.prerequisite ||
-    (ft.prerequisite === 'spellcasting' && updated.some(c =>
-      ['Bardo','Clérigo','Druida','Hechicero','Mago','Paladín','Explorador','Brujo'].includes(c.name) && c.level >= 1))) &&
-    !char.traits?.some(t =>
-    t.name === 'Dote: ' + ft.name || t.name === ft.name || (ft.legacyName && t.name === 'Dote: ' + ft.legacyName) || (ft.id === 'duro' && t.name?.includes('Duro'))));
+  const armorTraining = armorProficienciesFor({ ...char, classLine: updatedLine });
+  const meetsFeatPrerequisite = ft => {
+    if (!ft.prerequisite) return true;
+    if (ft.prerequisite === 'spellcasting') return updated.some(c =>
+      ['Bardo','Clérigo','Druida','Hechicero','Mago','Paladín','Explorador','Brujo'].includes(c.name) && c.level >= 1);
+    if (ft.prerequisite === 'light-armor') return armorTraining.has('light');
+    if (ft.prerequisite === 'medium-armor') return armorTraining.has('medium');
+    if (ft.prerequisite === 'heavy-armor') return armorTraining.has('heavy');
+    if (ft.prerequisite === 'shield-training') return armorTraining.has('shield');
+    if (ft.prerequisite === 'str-dex-13') return Number(char.stats?.fue) >= 13 || Number(char.stats?.des) >= 13;
+    if (ft.prerequisite === 'str-13') return Number(char.stats?.fue) >= 13;
+    if (ft.prerequisite === 'dex-13') return Number(char.stats?.des) >= 13;
+    return false;
+  };
+  const feats = FEATS.filter(ft => ft.category === 'general' && meetsFeatPrerequisite(ft) &&
+    (ft.repeatable || !char.traits?.some(t =>
+      t.name === 'Dote: ' + ft.name || t.name === ft.name ||
+      (ft.legacyName && t.name === 'Dote: ' + ft.legacyName) || (ft.id === 'duro' && t.name?.includes('Duro')))));
   const feat = asi && form.asiMode === 'feat' && feats.find(ft => ft.id === form.featId);
   const stats = { ...char.stats };
   let error = '';
@@ -167,6 +182,57 @@ export function previewLevel(char, form, milestones = false) {
     }
   }
 
+  const featChoices = {
+    skills: Array.isArray(form.featSkills) ? [...new Set(form.featSkills)] : [],
+    tools: Array.isArray(form.featTools) ? [...new Set(form.featTools)] : [],
+    expertise: form.featExpertise || '',
+    spells: Array.isArray(form.featSpells) ? [...new Set(form.featSpells.map(Number))] : [],
+    element: form.featElement || '',
+    weapons: Array.isArray(form.featWeapons) ? [...new Set(form.featWeapons)] : [],
+    spellAbility: form.featAbility || '',
+  };
+  if (!error && feat) {
+    const rule = FEAT_CHOICE_RULES[feat.id];
+    if (rule?.total) {
+      const existingTools = new Set(char.toolProficiencies || []);
+      const selectedTools = featChoices.tools.every(tool => TOOL_PROFICIENCIES.includes(tool) && !existingTools.has(tool));
+      const selectedSkills = featChoices.skills.every(key => SKILLS.some(skill => skill.key === key) && !Number(char.skills?.[key]));
+      if (featChoices.skills.length + featChoices.tools.length !== rule.total || !selectedSkills || !selectedTools) {
+        error = 'Elige tres habilidades o herramientas que todavía no domines.';
+      }
+    } else if (rule?.skillProficiency) {
+      const chosenSkill = featChoices.skills[0];
+      const expertiseSkill = featChoices.expertise;
+      const validSkill = key => SKILLS.some(skill => skill.key === key);
+      const existingExpertise = Number(char.skills?.[expertiseSkill]) >= 2 || char.expertise?.includes(expertiseSkill);
+      if (featChoices.skills.length !== 1 || !validSkill(chosenSkill) || Number(char.skills?.[chosenSkill]) > 0 ||
+          !validSkill(expertiseSkill) || (!(Number(char.skills?.[expertiseSkill]) > 0) && expertiseSkill !== chosenSkill) || existingExpertise) {
+        error = 'Elige una habilidad nueva y otra competente para recibir pericia.';
+      }
+    } else if (rule?.savingThrow && !ATTRS.some(attribute => attribute.key === form.featAbility && stats[attribute.key] <= 20)) {
+      error = 'Elige una característica válida para Resiliente.';
+    } else if (rule?.skillChoices && (featChoices.skills.length !== 1 ||
+        !rule.skillChoices.includes(featChoices.skills[0]) || Number(char.skills?.[featChoices.skills[0]]) > 0)) {
+      error = 'Elige una habilidad válida que todavía no domines.';
+    } else if (rule?.element && !ELEMENTAL_DAMAGE_TYPES.includes(featChoices.element)) {
+      error = 'Elige un tipo de daño elemental para Adepto elemental.';
+    } else if (rule?.spell === 'fey' || rule?.spell === 'shadow') {
+      const spell = SPELLS.find(entry => entry.id === featChoices.spells[0]);
+      const validSchool = rule.spell === 'fey' ? ['Adivinación', 'Encantamiento'] : ['Ilusión', 'Nigromancia'];
+      if (featChoices.spells.length !== 1 || !spell || spell.level !== 1 || !validSchool.includes(spell.school)) {
+        error = 'Elige un conjuro de nivel 1 de la escuela indicada.';
+      }
+    } else if (rule?.ritualSpells) {
+      const spells = featChoices.spells.map(id => SPELLS.find(entry => entry.id === id));
+      if (featChoices.spells.length !== rule.ritualSpells || spells.some(spell => !spell?.ritual || spell.level !== 1)) {
+        error = 'Elige dos conjuros rituales de nivel 1.';
+      }
+    } else if (rule?.weapons && (featChoices.weapons.length !== rule.weapons ||
+        featChoices.weapons.some(weapon => !WEAPON_MASTERY_OPTIONS.includes(weapon)))) {
+      error = 'Elige tres maestrías de arma válidas.';
+    }
+  }
+
   const rolled = form.hpMode === 'roll';
   if (rolled && (!Number.isInteger(form.rolledDie) || form.rolledDie < 1 || form.rolledDie > die)) {
     return { error: 'Repite la tirada de puntos de golpe con el dado de tu clase.' };
@@ -195,6 +261,11 @@ export function previewLevel(char, form, milestones = false) {
   const featUses = feat ? (feat.maxUsesByProf ? profBonus(target) : feat.maxUses) : 0;
   const trait = feat && {
     name: 'Dote: ' + feat.name, desc: featSummary(feat.id) || feat.desc,
+    featId: feat.id, featChoices,
+    ...(feat.id === 'tocado-hadas' ? { freeSpellIds: [200, ...featChoices.spells], freeSpellUses: Object.fromEntries([200, ...featChoices.spells].map(id => [id, 1])), resetOn: 'long' } : {}),
+    ...(feat.id === 'tocado-sombras' ? { freeSpellIds: [41, ...featChoices.spells], freeSpellUses: Object.fromEntries([41, ...featChoices.spells].map(id => [id, 1])), resetOn: 'long' } : {}),
+    ...(feat.id === 'lanzador-rituales' ? { freeSpellIds: featChoices.spells, freeSpellUses: Object.fromEntries(featChoices.spells.map(id => [id, 1])), resetOn: 'long' } : {}),
+    ...(feat.id === 'telepatico' ? { freeSpellIds: [201], freeSpellUses: { 201: 1 }, resetOn: 'long' } : {}),
     ...(featUses ? { maxUses: featUses, uses: featUses, resetOn: feat.resetOn } : {}),
   };
   const history = [
@@ -211,6 +282,32 @@ export function previewLevel(char, form, milestones = false) {
     shortClass: classLine.replace(/ \([^)]*\)(?= \d+)/g, ''),
     casting: ['car', 'sab', 'int'].includes(char.casting) ? char.casting : casting,
     traits: trait ? [...(char.traits || []), trait] : char.traits,
+    ...(feat && ['tocado-hadas', 'tocado-sombras', 'lanzador-rituales', 'telepatico'].includes(feat.id) ? {
+      preparedSpells: [...new Set([...(char.preparedSpells || []),
+        ...(feat.id === 'tocado-hadas' ? [200] : []), ...(feat.id === 'tocado-sombras' ? [41] : []),
+        ...(feat.id === 'telepatico' ? [201] : []), ...featChoices.spells])],
+    } : {}),
+    ...(feat?.id === 'habilidoso-general' ? {
+      skills: { ...(char.skills || {}), ...Object.fromEntries(featChoices.skills.map(key => [key, 1])) },
+      toolProficiencies: [...new Set([...(char.toolProficiencies || []), ...featChoices.tools])],
+    } : {}),
+    ...(feat?.id === 'experto-habilidades' ? {
+      skills: { ...(char.skills || {}), [featChoices.skills[0]]: 1,
+        [featChoices.expertise]: Math.max(2, Number(char.skills?.[featChoices.expertise]) || 0) },
+      expertise: [...new Set([...(char.expertise || []), featChoices.expertise])],
+    } : {}),
+    ...(feat?.id === 'resiliente' ? {
+      savesProf: { ...(char.savesProf || {}), [form.featAbility]: true },
+    } : {}),
+    ...(feat?.id === 'observador' ? {
+      skills: { ...(char.skills || {}), [featChoices.skills[0]]: 1 },
+    } : {}),
+    ...(feat?.id === 'chef' ? {
+      toolProficiencies: [...new Set([...(char.toolProficiencies || []), 'Utensilios de cocinero'])],
+    } : {}),
+    ...(feat?.id === 'maestro-armas' ? {
+      weaponMasteries: [...new Set([...(char.weaponMasteries || []), ...featChoices.weapons])],
+    } : {}),
     initBonus: feat?.id === 'alerta' ? (char.initBonus || 0) + profBonus(target) : char.initBonus,
     slots: Object.keys(slots.slots).length
       ? mergeSlotUsage(slots.slots, characterSpellSlots(char)) : characterSpellSlots(char),

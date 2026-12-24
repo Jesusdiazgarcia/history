@@ -2,8 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { playSound } from '../utils/gameSound';
 import { supabase } from '../lib/supabase';
 import { useGame } from '../context/GameContext';
-import { applyRest, effectiveMaxHp, signed } from '../utils/character';
+import { applyRest, effectiveMaxHp, mod, signed } from '../utils/character';
 import { campDice, campEvents, campStats, restSummary, spendCampDie, validateCampRoll } from '../utils/camp';
+import { hasFeat } from '../utils/featRules';
 import './TableTools.css';
 
 function CampSky() {
@@ -51,7 +52,8 @@ export default function Camp({ dm=false, heroes, hero }) {
   async function rollDie(h,sides) {
     setRolling(true);
     try {
-      const roll=await requestDiceRoll({title:h ? h.name+' · dado de golpe' : 'Suceso nocturno',dice:[sides]});
+      const chef = h && camp?.type==='short' && hasFeat(h,'chef');
+      const roll=await requestDiceRoll({title:h ? h.name+' · dado de golpe'+(chef?' · Chef d8':'') : 'Suceso nocturno',dice:chef?[sides,8]:[sides]});
       if (!roll) return;
       if (!h) {
         patch(()=>({event:campEvents[roll.rolls[0]-1]}));
@@ -76,8 +78,8 @@ export default function Camp({ dm=false, heroes, hero }) {
         return;
       }
       const member = latest.current.heroes.find(person => person.id === h.id);
-      const accepted = latest.current.updateCharacter(h.id, current => spendCampDie(current, sides, roll.rolls[0]));
-      if (accepted && spendCampDie(member, sides, roll.rolls[0]).hp.current > member.hp.current) playSound('heal');
+      const accepted = latest.current.updateCharacter(h.id, current => spendCampDie(current, sides, roll.rolls[0], chef ? roll.rolls[1] : null));
+      if (accepted && spendCampDie(member, sides, roll.rolls[0], chef ? roll.rolls[1] : null).hp.current > member.hp.current) playSound('heal');
     } catch {
       toast('No se pudo verificar el descanso. El dado de golpe sigue disponible.','danger');
     } finally { setRolling(false); }
@@ -85,10 +87,17 @@ export default function Camp({ dm=false, heroes, hero }) {
   function finish() {
     if (!dm || !party.length || ready.length!==party.length) return;
     const rows = restSummary(camp,party);
+    const speaker = party.find(h => hasFeat(h,'lider-inspirador'));
+    const inspirationAbility = speaker?.traits?.find(t => t.featId === 'lider-inspirador')?.featChoices?.spellAbility || 'car';
+    const temporaryHp = speaker ? Math.max(1, Number(speaker.level)||1) + mod(speaker.stats?.[inspirationAbility] ?? speaker.stats?.car ?? 10) : 0;
+    const inspiredIds = new Set(speaker ? [speaker.id, ...party.filter(h=>h.id!==speaker.id).slice(0,5).map(h=>h.id)] : []);
     let healed = false;
     for (const h of party) {
-      const accepted = updateCharacter(h.id, current => applyRest(current, camp.type));
-      if (accepted && applyRest(h, camp.type).hp.current > h.hp.current) healed = true;
+      const next = applyRest(h, camp.type);
+      const inspired = inspiredIds.has(h.id);
+      const result = inspired ? { ...next, hp: { ...next.hp, temp: Math.max(Number(next.hp?.temp)||0, temporaryHp) } } : next;
+      const accepted = updateCharacter(h.id, () => result);
+      if (accepted && result.hp.current > h.hp.current) healed = true;
     }
     if (healed) playSound('heal');
     updateCampaignState({camp:null,campReport:{id:camp.id,type:camp.type,rows,event:camp.event}});
@@ -121,7 +130,7 @@ export default function Camp({ dm=false, heroes, hero }) {
           return <div className="tool-row" key={h.id}>
             <strong>{h.name} · {h.hp.current}/{effectiveMaxHp(h)} PG</strong>
             {canEdit && !check?.ready && camp.type==='short' && campDice(h).map(d=>
-              <button key={d.sides} disabled={rolling || h.hp.current>=effectiveMaxHp(h)} onClick={()=>rollDie(h,d.sides)}>Gastar d{d.sides} · {d.left} disp.</button>)}
+              <button key={d.sides} disabled={rolling || h.hp.current>=effectiveMaxHp(h)} onClick={()=>rollDie(h,d.sides)}>Gastar d{d.sides}{hasFeat(h,'chef')?' + Chef d8':''} · {d.left} disp.</button>)}
             {canEdit ? <button aria-pressed={!!check?.ready} disabled={rolling} onClick={()=>patch(c=>({
               confirmations:{...c.confirmations,[h.id]:{by:actor,ready:!check?.ready}},
             }))}>{check?.ready?'Listo ✓':'Confirmar descanso'}</button> :

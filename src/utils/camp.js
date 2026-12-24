@@ -1,4 +1,5 @@
 import { applyRest, effectiveMaxHp, hitDiceCounts, hitDiceSpentByType, mod } from './character.js';
+import { hasFeat } from './featRules.js';
 
 export const campEvents = [
   'Huellas recientes cruzan el perímetro. La guardia decide si despierta al grupo.',
@@ -28,12 +29,15 @@ export async function validateCampRoll(campId, heroId, currentCamp, readRemote) 
   return available(currentCamp());
 }
 
-export function spendCampDie(hero,sides,roll) {
+export function spendCampDie(hero,sides,roll,chefRoll = null) {
   if (!hero || hero.dead || !Number.isInteger(roll) || roll<1 || roll>sides ||
       !campDice(hero).some(d=>d.sides===sides) || hero.hp.current>=effectiveMaxHp(hero)) return hero;
   const spent = hitDiceSpentByType(hero);
   spent[sides]=(spent[sides]||0)+1;
-  const current = Math.min(effectiveMaxHp(hero),hero.hp.current+Math.max(1,roll+mod(hero.stats.con)));
+  const conMod = mod(hero.stats.con);
+  const minimum = hasFeat(hero, 'durable') ? Math.max(2, conMod * 2) : 1;
+  const chefBonus = hasFeat(hero, 'chef') && Number.isInteger(chefRoll) && chefRoll >= 1 && chefRoll <= 8 ? chefRoll : 0;
+  const current = Math.min(effectiveMaxHp(hero),hero.hp.current+Math.max(minimum,roll+conMod)+chefBonus);
   return {...hero,hp:{...hero.hp,current},hitDiceSpentByType:spent,
     hitDiceSpent:Object.values(spent).reduce((sum,n)=>sum+n,0),
     ...(hero.hp.current===0 ? {deathSaves:{ok:0,fail:0,stable:false,dead:false}}:{})};

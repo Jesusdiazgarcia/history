@@ -15,7 +15,7 @@ import BeginnerTip from '../components/BeginnerTip';
 import RuleHint from '../components/RuleHint';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
-import { afterSpellCast, preparedIdsFor } from '../utils/subclassSpells';
+import { afterSpellCast, freeFeatSpell, preparedIdsFor } from '../utils/subclassSpells';
 import { portraitFocusStyle } from '../utils/portraitFocus';
 import {
   spellStats,
@@ -455,7 +455,14 @@ export default function GrimorioPage() {
     let outcome = null;
     const ok = updateCharacter(char.id, (c) => {
       const next = { ...c };
-      if (!ritual && spell.level > 0) {
+      const freeFeat = !ritual && spell.level > 0 && freeFeatSpell(c, spell.id);
+      if (freeFeat) {
+        next.traits = (c.traits || []).map(trait => trait === freeFeat ? {
+          ...trait,
+          freeSpellUses: { ...trait.freeSpellUses, [spell.id]: Number(trait.freeSpellUses?.[spell.id] || 0) - 1 },
+        } : trait);
+        outcome = 'beneficio de dote (sin ranura)';
+      } else if (!ritual && spell.level > 0) {
         if (usePact && c.pactLevel && desired <= c.pactLevel) {
           const pact = [...characterPactSlots(c)];
           const pactIdx = pact.findIndex(Boolean);

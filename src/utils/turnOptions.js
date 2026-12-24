@@ -1,6 +1,7 @@
-import { damagePool, effectiveSpeedMeters, effectiveRollMode, parseClassLevels } from './character';
-import { measure } from './tactics';
+import { damagePool, effectiveSpeedMeters, effectiveRollMode, parseClassLevels, profBonus } from './character';
+import { measure, point } from './tactics';
 import { inspirationPool } from './classResources';
+import { hasFeat } from './featRules';
 
 export function actorState(hero, entry) {
   return { ...hero, conditions: [...new Set([...(hero?.conditions || []), ...(entry?.conditions || [])])] };
@@ -69,8 +70,36 @@ export function attackDamage(hero, entry, attack, sneak = false) {
   }
   const dice = sneak && sneakDice(hero,entry,attack);
   if (dice) extras.push({label:'Furtivo', formula:dice});
+  const weaponName = String(attack?.name || '').toLowerCase();
+  const heavyWeapon = Boolean(attack?.heavy) || /gran hacha|greataxe|espada a dos manos|mandoble|greatsword|maul|martillo pesado|alabarda|halberd|glaive|pica|arco largo|longbow|ballesta pesada|heavy crossbow/.test(weaponName);
+  const meleeWeapon = !attack?.ranged && !/arco|ballesta|honda|dardo|descarga|rayo/i.test(weaponName);
+  const turnId = entry?.currentTurnId;
+  if (hasFeat(hero, 'gran-maestro-armas') && heavyWeapon && turnId != null && entry?.lastGreatWeaponMasterTurn !== turnId) {
+    extras.push({ label: 'Gran maestro de armas', formula: String(profBonus(hero.level)) });
+  }
+  const route = entry?.lastMoveRoute || [];
+  const steps = route.slice(1).map((tile, index) => {
+    const [x, y] = point(route[index]);
+    const [nextX, nextY] = point(tile);
+    return [nextX - x, nextY - y];
+  });
+  const lastTile = route.at(-1);
+  const targetTile = entry?.targetTile;
+  const [lastX, lastY] = point(lastTile);
+  const [targetX, targetY] = point(targetTile);
+  const [stepX, stepY] = steps.at(-1) || [];
+  const targetXDelta = targetX - lastX;
+  const targetYDelta = targetY - lastY;
+  const aimedAtTarget = Number.isFinite(targetXDelta) && stepX * targetXDelta + stepY * targetYDelta > 0 &&
+    stepX * targetYDelta === stepY * targetXDelta;
+  const straightCharge = steps.length >= 2 && aimedAtTarget &&
+    steps.every(([dx, dy]) => dx === steps[0][0] && dy === steps[0][1]);
+  if (hasFeat(hero, 'cargador') && meleeWeapon && straightCharge && Number(entry?.movedMeters) >= 3 && turnId != null &&
+      entry?.lastChargerTurn !== turnId) extras.push({ label: 'Cargador', formula: '1d8' });
   const formula = [attack?.dmg, ...extras.map(e=>e.formula)].join('+');
-  return { formula, extras, notation: damagePool(formula)?.notation, sneak: !!dice };
+  return { formula, extras, notation: damagePool(formula)?.notation, sneak: !!dice,
+    greatWeaponMaster: extras.some(extra => extra.label === 'Gran maestro de armas'),
+    charger: extras.some(extra => extra.label === 'Cargador') };
 }
 
 const abilities = { fuerza:'fue', destreza:'des', constitución:'con', inteligencia:'int', sabiduría:'sab', carisma:'car' };

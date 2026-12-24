@@ -46,6 +46,35 @@ describe('Asistente de nivel', () => {
     expect(plan(c, 'Mago', { hpMode: 'roll', rolledDie: 3 }).gain).toBe(9);
   });
 
+  it('muestra dotes por entrenamiento de armadura y permite repetir Habilidoso', () => {
+    const baseAtAsi = (classLine, extra = {}) => ({
+      ...hero, level: 3, classLine, exp: 2700, ...extra,
+    });
+    const available = (char, className = 'Guerrero') => plan(char, className).feats.map(feat => feat.id);
+
+    const fighter = available(baseAtAsi('Guerrero 3'));
+    expect(fighter).toEqual(expect.arrayContaining([
+      'maestro-armadura-pesada', 'maestro-armadura-media', 'moderadamente-acorazado',
+    ]));
+    const wizard = available(baseAtAsi('Mago 3'), 'Mago');
+    for (const feat of ['maestro-armadura-pesada', 'maestro-armadura-media', 'moderadamente-acorazado']) {
+      expect(wizard).not.toContain(feat);
+    }
+    const multiclass = available(baseAtAsi('Mago 1 / Guerrero 2'));
+    expect(multiclass).not.toContain('maestro-armadura-pesada');
+    expect(multiclass).toContain('maestro-armadura-media');
+
+    const alreadySkilled = baseAtAsi('Guerrero 3', {
+      traits: [{ name: 'Dote: Habilidoso' }],
+    });
+    expect(available(alreadySkilled)).toContain('habilidoso-general');
+    const repeated = plan(alreadySkilled, 'Guerrero', {
+      asiMode: 'feat', featId: 'habilidoso-general', featAbility: 'int',
+    });
+    expect(repeated.next?.stats.int).toBe(15);
+    expect(repeated.next?.traits.filter(trait => trait.name === 'Dote: Habilidoso')).toHaveLength(2);
+  });
+
   it('añade un lanzador con dado y atributo propios sin regalar mejoras del nivel total', () => {
     const result = plan(hero, 'Mago', { asiMode: '+2', attr1: 'con' });
     expect(result.next).toMatchObject({ level: 4, classLine: 'Humana · Guerrero 3 / Mago 1', hitDice: '3d10 + 1d6', casting: 'int',

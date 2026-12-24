@@ -3,7 +3,7 @@ import Icon from '../../components/Icon';
 import { useGame } from '../../context/GameContext';
 import { TacticalBoard } from '../../components/TacticalBoard';
 import { canRecharge, monsterHint, monsterProfile } from '../../utils/monsterRules';
-import { measure, obstructed, barriers } from '../../utils/tactics';
+import { measure, obstructed, barriers, validCell } from '../../utils/tactics';
 import { extraDamage, remainingMovement, opportunityTargets, turnActions } from '../../utils/turnOptions';
 import { turnSpells, labels } from '../../utils/combatSession';
 import { SPELLS } from '../../data/dndData';
@@ -12,6 +12,7 @@ import CombatPrompts from './CombatPrompts';
 import MonsterPanel from './MonsterPanel';
 import { effectiveRollMode } from '../../utils/character';
 import { isLairAction, matchesConcentration } from '../../utils/combatRules';
+import { hasFeat } from '../../utils/featRules';
 
 export default function DmTools({ entries, active, encounter, heroes, heroById, nameOf, setEncounter, offerReaction, session,
   recordUndo, setCover, selectArea, setQuick, quick, strike, addLog, changeHp, heroId, setHero, toggleCondition, save }) {
@@ -65,8 +66,18 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
     recordUndo('editar mapa táctico');
     const mover = move && entries.find(e=>e.id===move.id);
     if (move?.cost && isEncounterEnemy(mover)) {
-      const nearby = opportunityTargets(entries,move);
-      if (nearby.length) offerReaction(nearby,'opportunity','Un enemigo sale de tu alcance. ¿Ataque de oportunidad?');
+      const leaving = opportunityTargets(entries,move);
+      const entering = entries.filter(heroEntry => {
+        if (heroEntry.kind !== 'hero' || heroEntry.reactionUsed) return false;
+        const hero = heroById[heroEntry.charId];
+        const hasReachWeapon = hero?.attacks?.some(attack => /alabarda|lanza|pica|tridente|bast[oó]n|glaive|quarterstaff/i.test(attack.name));
+        if (!hasFeat(hero, 'maestro-astil') || !hasReachWeapon || !validCell(heroEntry.tile)) return false;
+        const route = [move.positions.get(move.id), ...(move.route?.path || [])];
+        return route.slice(1).some((tile, index) =>
+          measure(heroEntry.tile, route[index]) > 3 && measure(heroEntry.tile, tile) <= 3);
+      });
+      const candidates = [...new Map([...leaving, ...entering].map(entry => [entry.id, entry])).values()];
+      if (candidates.length) offerReaction(candidates,'opportunity','Hay un ataque de oportunidad disponible (movimiento o alcance de arma de asta).');
     }
     setEncounter(prev=>({...prev,terrain:terrain ? {...terrain,enabled:true} : undefined,entries:prev.entries.map(e=>{
       if (!positions.has(e.id)) return e;
@@ -74,6 +85,7 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
       if (move?.id===e.id && move.cost) {
         next.movedMeters = (e.movedMeters || 0)+move.cost;
         next.movementUsed = move.exhausted;
+        next.lastMoveRoute = [move.positions.get(move.id), ...(move.route?.path || [])];
       }
       return next;
     })}));

@@ -114,7 +114,7 @@ export const spellCastBlockReason = ({
   if (classLimits) {
     const reason = preparationBlockReason(spell, { characterClasses, classLimits, capacity, granted, styleSpells });
     if (reason) return reason;
-  } else if (!styleSpell && !isSpellAvailableToCharacter(spell, characterClasses)) return 'class';
+  } else if (!styleSpell && !granted?.has(spell?.id) && !isSpellAvailableToCharacter(spell, characterClasses)) return 'class';
 
   if (castingBlock) return castingBlock;
   const prepared = preparedSpellIds.includes(spell.id) || (!spell.custom && granted?.has(spell.id));

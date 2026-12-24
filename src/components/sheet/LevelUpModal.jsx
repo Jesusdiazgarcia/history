@@ -4,6 +4,7 @@ import { focusByClass } from '../../utils/guide';
 import Icon from '../Icon';
 import AppSelect from '../AppSelect';
 import FeatPicker from './FeatPicker';
+import FeatChoicePicker from './FeatChoicePicker';
 import SubclassOptions from './SubclassOptions';
 import LevelDecisions from './LevelDecisions';
 import { ATTRS, CLASSES } from '../../data/dndData';
@@ -16,7 +17,8 @@ function Improvement({ char, form, setForm, feats }) {
   const change = patch => setForm(f => ({ ...f, ...patch }));
   const selectMode = asiMode => {
     const { attr1, attr2 } = levelForm(char, form.name);
-    change({ asiMode, attr1, attr2, featId: '', featAbility: '' });
+    change({ asiMode, attr1, attr2, featId: '', featAbility: '', featSkills: [], featTools: [],
+      featExpertise: '', featSpells: [], featElement: '', featWeapons: [] });
   };
   const points = form.asiMode === '+2' ? 2 : 1;
   const options = ATTRS.filter(a => Number(char.stats[a.key]) + points <= 20)
@@ -53,8 +55,10 @@ function Improvement({ char, form, setForm, feats }) {
       {form.asiMode === 'feat' && <FeatPicker feats={feats} value={form.featId}
         ability={form.featAbility}
         stats={char.stats}
-        onChange={featId => change({ featId, featAbility: '' })}
+        onChange={featId => change({ featId, featAbility: '', featSkills: [], featTools: [], featExpertise: '',
+          featSpells: [], featElement: '', featWeapons: [] })}
         onAbilityChange={featAbility => change({ featAbility })} />}
+      {form.asiMode === 'feat' && <FeatChoicePicker featId={form.featId} char={char} form={form} setForm={setForm} />}
       {form.asiMode === 'none' && <p className="mt-xs text-accent-gold">Subirás sin aplicar esta mejora.</p>}
     </fieldset>
   );

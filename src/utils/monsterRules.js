@@ -1,3 +1,5 @@
+import { hasFeat, featChoicesFor } from './featRules.js';
+
 export const damageTypes = ['Ácido','Contundente','Cortante','Frío','Fuego','Fuerza','Necrótico','Perforante','Psíquico','Radiante','Relámpago','Trueno','Veneno'];
 const profiles = {
   Goblin: { skill:'Escapar u ocultarse', tactic:'Busca cobertura después de atacar.' },
@@ -61,13 +63,15 @@ export function initialForm(entry) {
   for (const key of ['originalForm','phaseStarted','reinforcementOf','pendingImpact','spellChecks']) delete original[key];
   return original;
 }
-export function adjustedDamage(entry, amount, type) {
+export function adjustedDamage(entry, amount, type, attacker = null) {
   const hit = Math.max(0, Math.trunc(Number(amount) || 0));
   if (entry?.kind !== 'npc' || !type) return hit;
   const damage = damageTypes.find(t=>String(type).toLowerCase().startsWith(t.toLowerCase()));
   const { immune, resist, weak } = monsterProfile(entry);
   if (!damage || immune.includes(damage)) return damage ? 0 : hit;
-  const afterResistance = resist.includes(damage) ? Math.floor(hit/2) : hit;
+  const elementalMastery = hasFeat(attacker, 'adepto-elemental') &&
+    featChoicesFor(attacker, 'adepto-elemental').element?.toLowerCase() === damage.toLowerCase();
+  const afterResistance = resist.includes(damage) && !elementalMastery ? Math.floor(hit/2) : hit;
   return weak.includes(damage) ? afterResistance * 2 : afterResistance;
 }
 

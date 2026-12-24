@@ -1,6 +1,7 @@
 import { STARTING_ITEM_PARTS, splitStartingItem } from '../data/startingItems.js';
 import { SKILLS } from '../data/skills.js';
 import { classifyItem } from './inventoryVisual.js';
+import { hasFeat, featChoicesFor } from './featRules.js';
 
 export const mod = (score) => Math.floor((score - 10) / 2);
 
@@ -519,7 +520,8 @@ export const saveTotal = (char, key, allies = []) =>
 export const passiveSkill = (char, skillKey, attr) => {
   const prof = Number(char.skills?.[skillKey]) || 0;
   const jack = prof === 0 ? jackOfAllTradesBonus(char) : 0;
-  return 10 + mod(char.stats[attr]) + prof * profBonus(char.level) + jack + feyCheckBonus(char, attr);
+  return 10 + mod(char.stats[attr]) + prof * profBonus(char.level) + jack + feyCheckBonus(char, attr) +
+    (hasFeat(char, 'observador') && ['percepcion', 'investigación'].includes(skillKey) ? 5 : 0);
 };
 
 export const passivePerception = (char) => passiveSkill(char, 'percepcion', 'sab');
@@ -578,6 +580,23 @@ const MULTICLASS_ARMOR_PROFICIENCIES = {
   'mago': [],
 };
 
+const proficienciesForClasses = (classes) => new Set(classes.flatMap((entry, index) =>
+    (index === 0
+      ? ARMOR_PROFICIENCIES[entry.name.toLowerCase()]
+      : MULTICLASS_ARMOR_PROFICIENCIES[entry.name.toLowerCase()]) || [],
+  ));
+
+export const armorProficienciesFor = (char) => {
+  const proficiencies = proficienciesForClasses(parseClassLevels(char?.classLine, Object.keys(ARMOR_PROFICIENCIES)));
+  if (hasFeat(char, 'ligeramente-acorazado')) proficiencies.add('light');
+  if (hasFeat(char, 'moderadamente-acorazado')) {
+    proficiencies.add('medium');
+    proficiencies.add('shield');
+  }
+  if (hasFeat(char, 'acorazado')) proficiencies.add('heavy');
+  return proficiencies;
+};
+
 const equippedArmorItems = (char) =>
   (char?.inventory || [])
     .filter((item) => item.equipped)
@@ -594,22 +613,16 @@ export const armorRuleEffects = (char) => {
   const equipped = equippedArmorItems(char);
   const armor = equipped.find((entry) => entry.armor)?.armor || null;
   const shield = equipped.some((entry) => entry.shield);
-  const classNames = Object.keys(ARMOR_PROFICIENCIES);
-  const classes = parseClassLevels(char?.classLine, classNames);
-  const proficiencies = new Set(
-    classes.flatMap((entry, index) =>
-      (index === 0
-        ? ARMOR_PROFICIENCIES[entry.name.toLowerCase()]
-        : MULTICLASS_ARMOR_PROFICIENCIES[entry.name.toLowerCase()]) || [],
-    ),
-  );
+  const classes = parseClassLevels(char?.classLine, Object.keys(ARMOR_PROFICIENCIES));
+  const proficiencies = armorProficienciesFor(char);
   const knownClass = classes.length > 0;
   const nonProficient =
     Boolean(knownClass && armor && !proficiencies.has(armor.category)) ||
     Boolean(knownClass && shield && !proficiencies.has('shield'));
   return {
     nonProficient,
-    stealthDisadvantage: Boolean(armor?.stealthDisadvantage),
+    shield,
+    stealthDisadvantage: Boolean(armor?.stealthDisadvantage && !(armor.category === 'medium' && hasFeat(char, 'maestro-armadura-media'))),
     speedPenalty: armor?.strength && Number(char?.stats?.fue || 10) < armor.strength ? 3 : 0,
   };
 };
@@ -621,6 +634,7 @@ export const effectiveRollMode = (char, kind, requested = 'normal', ability = nu
   if (kind === 'ability' && skillKey === 'atletismo' && ability === 'fue' &&
       specializationLevel(char, 'Guerrero', 'Campeón')) advantage = true;
   if (kind === 'ability' && skillKey === 'initiative' && initiativeProfile(char).advantage) advantage = true;
+  if (kind === 'ability' && hasFeat(char, 'actor') && ['engaño', 'interpretación'].includes(skillKey)) advantage = true;
   let disadvantage = requested === 'dis';
   const cannotAct =
     kind === 'attack' &&
@@ -713,8 +727,12 @@ export function undoHpChange(current, before, after) {
   return { ...current, ...Object.fromEntries(fields.map(key => [key, before[key]])) };
 }
 
-export const applyCharacterDamage = (char, rawDamage, critical = false) => {
-  const incoming = Math.max(0, Math.floor(Number(rawDamage) || 0));
+export const applyCharacterDamage = (char, rawDamage, critical = false, damageType = '') => {
+  let incoming = Math.max(0, Math.floor(Number(rawDamage) || 0));
+  if (hasFeat(char, 'maestro-armadura-pesada') && damageType && /contundente|perforante|cortante/i.test(String(damageType))) {
+    const armor = equippedArmorItems(char).some(entry => entry.armor?.category === 'heavy');
+    if (armor) incoming = Math.max(0, incoming - profBonus(char.level));
+  }
   const wardAbsorbed = char.arcaneWard > 0 && specializationLevel(char, 'Mago', 'Escuela de Abjuración')
     ? Math.min(incoming, char.arcaneWard) : 0;
   const damage = incoming - wardAbsorbed;
@@ -984,7 +1002,8 @@ export const effectiveSpeed = (char) => {
   if (ex >= 5) return 0;
   if (['Agarrado', 'Restringido', 'Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente']
     .some((condition) => char?.conditions?.includes(condition))) return 0;
-  const base = Math.max(0, (Number(char?.speed) || 9) + classSpeedBonus(char) - armorRuleEffects(char).speedPenalty);
+  const featBonus = hasFeat(char, 'veloz') ? 3 : 0;
+  const base = Math.max(0, (Number(char?.speed) || 9) + classSpeedBonus(char) + featBonus - armorRuleEffects(char).speedPenalty);
   return ex >= 2 ? base / 2 : base;
 };
 
@@ -998,7 +1017,9 @@ export const computeArmorAc = (char) => {
   for (const entry of equipped) {
     if (entry.shield) shieldBonus = Math.max(shieldBonus, 2 + entry.magicBonus);
     if (entry.armor) {
-      const dexBonus = entry.armor.dexCap === 0 ? 0 : Math.min(entry.armor.dexCap, dex);
+      const dexCap = entry.armor.category === 'medium' && hasFeat(char, 'maestro-armadura-media')
+        ? 3 : entry.armor.dexCap;
+      const dexBonus = dexCap === 0 ? 0 : Math.min(dexCap, dex);
       const armorAc = entry.armor.base + dexBonus + entry.magicBonus;
       baseAc = Math.max(baseAc ?? 0, armorAc);
     }
@@ -1102,7 +1123,7 @@ export const applyRest = (char, type) => {
       pactSlots: char.pactLevel ? pactSlots.map(() => true) : char.pactSlots,
       slots: ordinarySlots,
       traits: (char.traits || []).map((t) =>
-        t.maxUses && t.resetOn === 'short' ? { ...t, uses: t.maxUses } : t,
+        (t.maxUses && t.resetOn === 'short') || (t.maxUses && t.resetOn === 'short-or-long') ? { ...t, uses: t.maxUses } : t,
       ),
       resources: (char.resources || []).map((r) =>
         r.recoverOne ? { ...r, current: Math.min(r.max, r.current + 1) }
@@ -1126,8 +1147,10 @@ export const applyRest = (char, type) => {
     slots: Object.fromEntries(
       Object.entries(ordinarySlots).map(([lvl, arr]) => [lvl, arr.map(() => true)]),
     ),
-    traits: (char.traits || []).map((t) =>
-      t.maxUses ? { ...t, uses: t.maxUses } : t,
+    traits: (char.traits || []).map((t) => ({
+      ...(t.maxUses ? { ...t, uses: t.maxUses } : t),
+      ...(t.freeSpellUses ? { freeSpellUses: Object.fromEntries(Object.keys(t.freeSpellUses).map(id => [id, 1])) } : {}),
+    }),
     ),
     resources: (char.resources || []).map((r) => ({ ...r, current: r.max })),
   };
@@ -1144,6 +1167,15 @@ export const castingAbility = (char) =>
   ['car', 'sab', 'int'].includes(char?.casting) ? char.casting : 'car';
 
 export const castingAbilityForSpell = (char, spell) => {
+  const featSpellOwner = ['tocado-hadas', 'tocado-sombras', 'lanzador-rituales', 'telepatico']
+    .find(featId => hasFeat(char, featId) && (
+      featChoicesFor(char, featId).spells?.map(Number).includes(Number(spell?.id)) ||
+      (featId === 'tocado-hadas' && Number(spell?.id) === 200) ||
+      (featId === 'tocado-sombras' && Number(spell?.id) === 41) ||
+      (featId === 'telepatico' && Number(spell?.id) === 201)
+    ));
+  const featAbility = featSpellOwner && featChoicesFor(char, featSpellOwner).spellAbility;
+  if (['car', 'sab', 'int'].includes(featAbility)) return featAbility;
   const spellClasses = Array.isArray(spell?.classes) ? spell.classes : [];
   if (!spellClasses.length) return castingAbility(char);
   const known = parseClassLevels(String(char?.classLine || char?.shortClass || ''), Object.keys(CLASS_CASTING_ABILITY));

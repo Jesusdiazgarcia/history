@@ -26,6 +26,7 @@ import ArmorShield from '../components/ArmorShield';
 import CombatDirector from '../components/CombatDirector';
 import { newSession, logEvent, reactionOpen, undoCombatRequests, turnId as sharedTurn, reactionCandidates, turnSpells } from '../utils/combatSession';
 import { attackDamage, extraDamage, sneakDice } from '../utils/turnOptions';
+import { hasFeat } from '../utils/featRules';
 import AppSelect from '../components/AppSelect';
 import { useReturn } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
@@ -52,6 +53,7 @@ import {
   resolveDeathSave,
   effectiveCurrentHp,
   effectiveMaxHp,
+  armorRuleEffects,
   getAttackBonus,
   attackCriticalMinimum,
   initiativeProfile,
@@ -202,7 +204,7 @@ export default function CombatPage() {
   const canFinish = !playerView && activeCampaign?.role !== 'member' && !isCampaignLoading;
   const reviewing = canFinish && finishing === campaignId;
   const [encounterEnv, setEncounterEnv] = useState('Mazmorra');
-  const [aoeForm, setAoeForm] = useState({ attr: 'des', dc: 14, dmg: 20, targetGroup: 'all' });
+  const [aoeForm, setAoeForm] = useState({ attr: 'des', dc: 14, dmg: 20, targetGroup: 'all', spell: false, shieldMaster: false });
   const [explorationMins, setExplorationMins] = useState(0);
   const [effectForm, setEffectForm] = useState({ targetId: '', name: '', duration: 1, damage:'' });
   const [shortcuts, setShortcuts] = useState(() => {
@@ -1006,10 +1008,17 @@ export default function CombatPage() {
     }
     const dc = Math.max(1, Number(aoeForm.dc) || 10);
     const dmg = Math.max(0, Number(aoeForm.dmg) || 0);
-    const checks = targets.map((hero) => ({
-      hero,
-      ...effectiveRollMode(hero, 'save', 'normal', aoeForm.attr),
-    }));
+    const checks = targets.map((hero) => {
+      const entry = encounter.entries.find(item => item.kind === 'hero' && item.charId === hero.id);
+      const mageSlayerAdvantage = aoeForm.spell && hasFeat(hero, 'azote-magos');
+      return {
+        hero,
+        entry,
+        shieldMaster: aoeForm.shieldMaster && aoeForm.attr === 'des' && hasFeat(hero, 'maestro-escudos') &&
+          armorRuleEffects(hero).shield && !entry?.reactionUsed,
+        ...effectiveRollMode(hero, 'save', mageSlayerAdvantage ? 'adv' : 'normal', aoeForm.attr),
+      };
+    });
     const diceSides = checks.flatMap(({ mode }) => mode === 'normal' ? [20] : [20, 20]);
     const diceRoll = await requestDiceRoll({ title: 'Salvaciones de área', dice: diceSides });
     if (!diceRoll) return;
@@ -1017,7 +1026,7 @@ export default function CombatPage() {
     let failed = 0;
     const outcomes = [];
     let rollIndex = 0;
-    checks.forEach(({ hero, mode, autoFail }) => {
+    checks.forEach(({ hero, entry, mode, autoFail, shieldMaster }) => {
       const first = diceRoll.rolls[rollIndex++];
       const second = mode === 'normal' ? null : diceRoll.rolls[rollIndex++];
       const natural = second === null
@@ -1026,8 +1035,12 @@ export default function CombatPage() {
       const roll = natural + saveTotal(hero, aoeForm.attr);
       const ok = !autoFail && roll >= dc;
       if (!ok) failed += 1;
-      const taken = ok ? Math.floor(dmg / 2) : dmg;
+      const shieldMasterUsed = dmg > 0 && ok && shieldMaster;
+      const taken = shieldMasterUsed ? 0 : ok ? Math.floor(dmg / 2) : dmg;
       outcomes.push(`${hero.name}: ${roll} · ${ok ? 'éxito' : autoFail ? 'fallo automático' : 'fallo'} · ${taken} de daño`);
+      if (shieldMasterUsed && entry) setEncounter(prev => ({
+        ...prev, entries: prev.entries.map(item => item.id === entry.id ? { ...item, reactionUsed: true } : item),
+      }));
       if (taken > 0) {
         changeHp({ kind: 'hero', charId: hero.id, conditions: [] }, -taken, false);
       }
@@ -1160,6 +1173,12 @@ export default function CombatPage() {
         return options.some(option => (!option.needsReaction || !entry.reactionUsed) &&
           option.action.balance?.current >= Math.max(1, option.action.cost || 1));
       });
+      const sentinels = encounter.entries.filter(entry => {
+        if (entry.kind !== 'hero' || entry.charId === targetHero.id || entry.reactionUsed) return false;
+        const hero = heroById[entry.charId];
+        return hasFeat(hero, 'centinela') && closeAttack(entry, attackerEntry, false);
+      });
+      if (sentinels.length) offerReaction(sentinels, 'opportunity', `${attackerName} atacó a un aliado dentro de tu alcance. Puedes usar Centinela.`);
       const requestId = hit && dmgRes?.total>0 && !targetEntry.pendingImpact && (hasShield || defensive) &&
         offerReaction([targetEntry],'hit','Impacto '+total+' · '+dmgRes.total+' de daño. '+(hasShield ? 'Puedes lanzar Escudo.' : '¿Usar tu reacción defensiva?'));
       if (hit && dmgRes?.total>0 && !targetEntry.pendingImpact && (requestId || hasSubclassReaction)) {
@@ -1509,7 +1528,7 @@ export default function CombatPage() {
       if (amount < 0) {
         if (shouldRecord) recordUndo('daño al héroe');
         const dmg = Math.abs(amount);
-        const damageResult = applyCharacterDamage(hero, dmg, critical);
+        const damageResult = applyCharacterDamage(hero, dmg, critical, damageType);
         const actorEntry = encounter.entries.find(e=>e.charId===hero.id);
         const hasConc = Boolean(hero.concentration) || actorEntry?.conditions?.includes('Concentración');
         const clearEncounterConcentration = () =>
@@ -1521,7 +1540,7 @@ export default function CombatPage() {
                 : item,
             ),
           }));
-        if (!updateCharacter(hero.id, c => applyCharacterDamage(c, dmg, critical).character)) return;
+        if (!updateCharacter(hero.id, c => applyCharacterDamage(c, dmg, critical, damageType).character)) return;
         // El golpe queda anotado en la entrada del héroe para mostrarlo en la mesa.
         const attackerEntry = sourceId
           ? encounter.entries.find((item) => item.id === sourceId)
@@ -1687,6 +1706,8 @@ export default function CombatPage() {
       ]
       : [];
     if (attack && target) {
+      if (hasFeat(hero, 'luchador') && targetConditions.includes('Agarrado')) hasAdvantage = true;
+      if (selectedAttack?.ranged && nearby && !hasFeat(hero, 'experto-ballestas')) hasDisadvantage = true;
       if (hero.subclassEffects?.vow?.enemy === target.id) hasAdvantage = true;
       if (['Cegado', 'Paralizado', 'Petrificado', 'Restringido', 'Aturdido', 'Inconsciente']
         .some((condition) => targetConditions.includes(condition))) {
@@ -1705,7 +1726,7 @@ export default function CombatPage() {
     const mode = hasAdvantage === hasDisadvantage ? 'normal' : hasAdvantage ? 'adv' : 'dis';
     const attacker = encounter.entries.find(e=>e.charId===hero.id);
     const weapon = {...selectedAttack,dmg:String(form.damage || '').trim() || selectedAttack?.dmg || '1d8'};
-    const attackPool = attackDamage(hero,attacker,weapon,form.sneak && mode!=='dis');
+    const attackPool = attackDamage(hero,{...attacker,currentTurnId:encounter.turnId,targetTile:target?.tile},weapon,form.sneak && mode!=='dis');
     const damageFormula = attackPool.formula;
     const attackRoll = await requestDiceRoll({
       attack, mode, damage: attack ? damagePool(damageFormula) : null,
@@ -1724,7 +1745,8 @@ export default function CombatPage() {
     const targetArmorClass = attack
       ? Number(targetHero?.ac ?? target?.ac ?? 10) + (target?.shieldActive ? 5 : 0)
       : Math.max(1, Number(form.dc) || 10);
-    const cover = attack ? Number(target?.cover) || 0 : 0;
+    const cover = attack && !(selectedAttack?.ranged && hasFeat(hero, 'tirador-certero'))
+      ? Number(target?.cover) || 0 : 0;
     const dc = targetArmorClass + cover;
     const attackResult = attack
       ? resolveAttackRoll(natural, bonus, targetArmorClass, cover, attackCriticalMinimum(hero, selectedAttack))
@@ -1771,7 +1793,7 @@ export default function CombatPage() {
       manual: attackRoll.manual || Boolean(damageRoll?.manual),
       critical,
       targetName: target ? nameOf(target) : '',
-      damage: damage ? adjustedDamage(target,damage.total,selectedAttack?.type) : null,
+      damage: damage ? adjustedDamage(target,damage.total,selectedAttack?.type,hero) : null,
     };
     setQuickCheckResult(result);
     setQuickCheckContext({
@@ -1799,6 +1821,13 @@ export default function CombatPage() {
     if (attack && success && attackPool.sneak && attacker) {
       setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id===attacker.id?{...e,sneakUsed:true}:e)}));
       setQuickCheckForm(current=>({...current,sneak:false}));
+    }
+    if (attack && success && attacker && (attackPool.greatWeaponMaster || attackPool.charger)) {
+      setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id===attacker.id?{
+        ...e,
+        ...(attackPool.greatWeaponMaster ? { lastGreatWeaponMasterTurn: encounter.turnId } : {}),
+        ...(attackPool.charger ? { lastChargerTurn: encounter.turnId } : {}),
+      }:e)}));
     }
     if (!result.manual) {
       addCombatLog(`${hero.name}: ${result.label} ${total} vs CD ${dc} (${success ? 'éxito' : 'fallo'})${critical ? ' · ¡crítico!' : ''}${mode !== 'normal' ? ` · ${mode === 'adv' ? 'ventaja' : 'desventaja'}` : ''}${autoFail ? ' · fallo automático' : ''}${attack ? ` contra ${result.targetName}` : ''}`);
@@ -1851,7 +1880,7 @@ export default function CombatPage() {
         const damage = rollDamageFormula(ctx.damageFormula, ctx.critical, damageRoll?.rolls || null) ||
           parseAndRollFormula(ctx.damageFormula, ctx.critical, damageRoll?.rolls || null);
         hitTarget = encounter.entries.find(item => item.id === ctx.targetId) || null;
-        if (damage && hitTarget) nowDamage = adjustedDamage(hitTarget, damage.total, ctx.damageType);
+        if (damage && hitTarget) nowDamage = adjustedDamage(hitTarget, damage.total, ctx.damageType, modifierHero);
       }
       recordUndo('modificador · ' + option.action.title);
       const updated = outcome.characters.find(character => character.id === modifierHero.id);
@@ -4418,6 +4447,14 @@ export default function CombatPage() {
                   <option value="Centro">Solo centro</option>
                   <option value="Retaguardia">Solo retaguardia</option>
                 </select>
+                </label>
+                <label className="col-span-2 flex min-h-11 items-center gap-xs text-label-sm text-text-secondary">
+                  <input type="checkbox" checked={aoeForm.spell} onChange={e => setAoeForm(f => ({ ...f, spell: e.target.checked }))} />
+                  El efecto proviene de un conjuro (Azote de magos)
+                </label>
+                <label className="col-span-2 flex min-h-11 items-center gap-xs text-label-sm text-text-secondary">
+                  <input type="checkbox" checked={aoeForm.shieldMaster} onChange={e => setAoeForm(f => ({ ...f, shieldMaster: e.target.checked }))} />
+                  Usar reacción de Maestro de escudos si supero la salvación
                 </label>
                 <label className="flex min-w-0 flex-col gap-xs text-label-sm text-text-secondary">Dificultad (CD)
                 <input

@@ -31,6 +31,7 @@ import { BUILTIN_CAMPAIGN_MODULES, BUILTIN_PDFS } from '../data/builtinCampaigns
 import { buildBuiltinLibraryEntry } from '../utils/campaignLibrary';
 import { countPlayerPollVotes, normalizePlayerPoll, revealPendingClue } from '../utils/sessionBoard';
 import { analyzeSessionWrapUp } from '../utils/sessionWrapUp';
+import { applyReward, splitRewards } from '../utils/encounterRewards';
 import { buildSessionContinuityNotices, buildSessionResumeBrief } from '../utils/sessionContinuity';
 import { appendCampaignActivity, assignLootOffer } from '../utils/campaignInteractions';
 import { clearTableCall as removeTableCall, normalizeTableCalls, tableCallLabel } from '../utils/tableCalls';
@@ -60,6 +61,43 @@ import {
 } from '../utils/character';
 
 const CAMPAIGN_OPTIONS = [...CAMPAIGN_MODULES, ...BUILTIN_CAMPAIGN_MODULES];
+
+function DirectorExperienceAward({ heroes, onAward }) {
+  const [amount, setAmount] = useState('');
+  const total = Number(amount);
+  const valid = Number.isSafeInteger(total) && total > 0 && heroes.length > 0;
+  const submit = event => {
+    event.preventDefault();
+    if (!valid) return;
+    onAward(total);
+    setAmount('');
+  };
+  return (
+    <form onSubmit={submit} className="mb-md rounded-lg border border-accent-gold/35 bg-surface-1 p-md">
+      <div className="flex flex-col gap-sm sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="epic-heading text-title-md text-accent-gold">Repartir experiencia</h2>
+          <p className="mt-xs text-label-sm text-text-secondary">
+            Los PX se distribuyen entre los {heroes.length} personajes presentes en la sesión.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-end gap-sm">
+          <label className="flex min-w-36 flex-col gap-1 text-label-sm text-text-secondary">
+            PX totales
+            <input type="number" min="1" max="999999999" step="1" inputMode="numeric"
+              value={amount} onChange={event => setAmount(event.target.value)}
+              className="min-h-11 rounded border-subtle bg-surface-2 px-sm text-text-primary tabular-data"
+              aria-label="Puntos de experiencia totales para repartir" />
+          </label>
+          <button type="submit" disabled={!valid}
+            className="min-h-11 rounded bg-accent-gold px-md font-semibold text-on-accent-gold enabled:hover:brightness-110 disabled:opacity-50">
+            Repartir PX
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
 
 const DEFAULT_TOPICS = {
   quests: [],
@@ -687,6 +725,15 @@ export default function DmPage() {
   const sessionParticipants = characters.filter(
     (character) => topics.attendance[character.id] !== false,
   );
+  const awardDirectorExperience = total => {
+    const rows = splitRewards(sessionParticipants, { xp: total });
+    if (!rows.length) {
+      toast('Selecciona al menos un personaje presente y una cantidad válida de PX.', 'danger');
+      return;
+    }
+    rows.forEach(row => updateCharacter(row.id, character => applyReward(character, row)));
+    toast(`${total.toLocaleString('es-ES')} PX repartidos entre ${rows.length} personajes.`, 'heal');
+  };
   const readinessByCharacter = campaignState.sessionReadiness || {};
   const pendingTableCalls = Object.values(normalizeTableCalls(campaignState.tableCalls))
     .sort((a, b) => (a.at < b.at ? 1 : -1));
@@ -1629,25 +1676,29 @@ export default function DmPage() {
           )}
         </section>}
         {dmArea === 'director' && (
-          <DirectorMode
-            {...directorProps}
-            heroes={sessionParticipants}
-            loot={lootOffers}
-            onReviewEncounter={sceneEncounter => navigate('/combate', { state: { sceneEncounter, campaign: activeCampaign?.id || 'baldur' } })}
-            sessionPrep={sessionPrep}
-            prepClues={prepClues}
-            activeLiveTurn={activeLiveTurn}
-            liveTable={liveTable}
-            decisionDraft={decisionDraft}
-            setDecisionDraft={setDecisionDraft}
-            key={topicsKey + (activeBook?.id || '')}
-            onClear={clearPublishedScene}
-            onPublishScene={publishScene}
-            onRevealClue={revealSessionClue}
-            onAddDecision={addCampaignDecision}
-            onOpenCombat={npc => navigate('/combate', { state: npc?.name ? { npc, campaign: activeCampaign?.id || 'baldur' } : null })}
-            onOpenPlayerView={() => window.open('/mesa?projector=1', 'dm-projector', 'popup=yes,width=1280,height=800')}
-          />
+          <>
+            {activeCampaign?.role !== 'member' && campaignState.progression !== 'milestones' && sessionParticipants.length > 0 &&
+              <DirectorExperienceAward heroes={sessionParticipants} onAward={awardDirectorExperience} />}
+            <DirectorMode
+              {...directorProps}
+              heroes={sessionParticipants}
+              loot={lootOffers}
+              onReviewEncounter={sceneEncounter => navigate('/combate', { state: { sceneEncounter, campaign: activeCampaign?.id || 'baldur' } })}
+              sessionPrep={sessionPrep}
+              prepClues={prepClues}
+              activeLiveTurn={activeLiveTurn}
+              liveTable={liveTable}
+              decisionDraft={decisionDraft}
+              setDecisionDraft={setDecisionDraft}
+              key={topicsKey + (activeBook?.id || '')}
+              onClear={clearPublishedScene}
+              onPublishScene={publishScene}
+              onRevealClue={revealSessionClue}
+              onAddDecision={addCampaignDecision}
+              onOpenCombat={npc => navigate('/combate', { state: npc?.name ? { npc, campaign: activeCampaign?.id || 'baldur' } : null })}
+              onOpenPlayerView={() => window.open('/mesa?projector=1', 'dm-projector', 'popup=yes,width=1280,height=800')}
+            />
+          </>
         )}
 
         {pendingTableCalls.length > 0 && (
