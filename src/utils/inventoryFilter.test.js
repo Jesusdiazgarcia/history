@@ -33,6 +33,11 @@ describe('needsRemovalConfirm', () => {
 });
 
 describe('EQUIPMENT_CATALOG', () => {
+  it('mantiene disponibles todos los niveles de rareza en los selectores', () => {
+    expect(RARITY_OPTIONS.map((option) => option.value)).toEqual([
+      'comun', 'pocoComun', 'raro', 'muyRaro', 'legendario', 'artefacto',
+    ]);
+  });
   it.each(EQUIPMENT_CATALOG)('$name es un borrador válido', (entry) => {
     expect(validateInventoryDraft({ ...entry, quantity: 1 }).valid).toBe(true);
     expect(CATEGORY_OPTIONS.map((o) => o.value)).toContain(entry.category);

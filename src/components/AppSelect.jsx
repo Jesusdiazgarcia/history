@@ -5,7 +5,7 @@ export default function AppSelect({ value, options, onChange, ariaLabel, classNa
   const normalized = options.map((option) => (
     typeof option === 'string' || typeof option === 'number'
       ? { value: String(option), label: String(option) }
-      : { value: String(option.value), label: option.label, description: option.description }
+      : { ...option, value: String(option.value), label: option.label }
   ));
   const selected = normalized.find((option) => option.value === String(value)) || normalized[0];
 
