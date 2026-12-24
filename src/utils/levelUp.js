@@ -131,7 +131,10 @@ export function previewLevel(char, form, milestones = false) {
   const updated = parseClassLevels(updatedLine, names);
   const classLine = advancementLine(updatedLine, char.classLine || char.shortClass);
   const asi = asiLevelsForClass(name).includes(classLevel);
-  const feats = FEATS.filter(ft => !char.traits?.some(t =>
+  const feats = FEATS.filter(ft => ft.category === 'general' && (!ft.prerequisite ||
+    (ft.prerequisite === 'spellcasting' && updated.some(c =>
+      ['Bardo','Clérigo','Druida','Hechicero','Mago','Paladín','Explorador','Brujo'].includes(c.name) && c.level >= 1))) &&
+    !char.traits?.some(t =>
     t.name === 'Dote: ' + ft.name || t.name === ft.name || (ft.legacyName && t.name === 'Dote: ' + ft.legacyName) || (ft.id === 'duro' && t.name?.includes('Duro'))));
   const feat = asi && form.asiMode === 'feat' && feats.find(ft => ft.id === form.featId);
   const stats = { ...char.stats };

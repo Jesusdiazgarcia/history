@@ -51,6 +51,13 @@ export default function FeatPicker({ feats, value, onChange }) {
                     </div>
                   ))}
                 </dl>
+                {feat.category === 'general' && feat.abilities?.length > 0 && feat.abilities[0] !== 'asi' && (
+                  <p className="rounded bg-surface-1 p-sm text-text-secondary">
+                    Mejora +1 en {feat.abilities.includes('any') ? 'una característica a tu elección' :
+                      feat.abilities.map(key => ({fue:'Fuerza',des:'Destreza',con:'Constitución',int:'Inteligencia',sab:'Sabiduría',car:'Carisma'}[key])).join(' o ')}.
+                    {feat.abilities.includes('any') && ' La app no aplica esa mejora automáticamente.'}
+                  </p>
+                )}
                 {info?.asi && (
                   <p className="rounded bg-surface-1 p-sm text-semantic-warning">
                     También da +1 a {info.asi} (máximo 20). La app no lo suma sola: anótalo en tu ficha.
