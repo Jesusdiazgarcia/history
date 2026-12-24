@@ -1,0 +1,149 @@
+diff --git a/src/components/sheet/FeatPicker.jsx b/src/components/sheet/FeatPicker.jsx
+new file mode 100644
+index 0000000..80e00ab
+--- /dev/null
++++ b/src/components/sheet/FeatPicker.jsx
+@@ -0,0 +1,47 @@
++import Icon from '../Icon';
++import { FEAT_DETAILS } from '../../data/featDetails';
++
++export default function FeatPicker({ feats, value, onChange }) {
++  return (
++    <div role="group" aria-label="Nueva dote" className="mt-sm flex flex-col gap-xs">
++      {feats.map((feat) => {
++        const info = FEAT_DETAILS[feat.id];
++        const selected = value === feat.id;
++        return (
++          <div key={feat.id} className={`rounded-lg border ${selected ? 'border-accent-gold bg-surface-2' : 'border-outline/30'}`}>
++            <button type="button" aria-pressed={selected} onClick={() => onChange(feat.id)}
++              className="flex min-h-11 w-full items-center gap-sm p-sm text-left">
++              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border ${selected ? 'border-accent-gold bg-accent-gold text-on-accent-gold' : 'border-accent-gold/40 text-accent-gold'}`}>
++                <Icon name={info?.icon || 'auto_awesome'} size={22} />
++              </span>
++              <span className="min-w-0 flex-1">
++                <span className="epic-heading block text-label-lg text-text-primary">{feat.name}</span>
++                <span className="block text-label-sm text-text-secondary">{info?.tag}</span>
++              </span>
++              <span className="text-label-sm text-text-muted">{feat.category === 'origin' ? 'Origen' : 'General'}</span>
++            </button>
++            {selected && (
++              <div className="border-t border-accent-gold/30 p-sm text-body-sm">
++                {info?.manual && <p className="mb-xs text-text-muted">En el manual: {info.manual}</p>}
++                {info?.req && <p className="mb-xs text-semantic-warning">Requisito: {info.req}</p>}
++                <dl className="flex flex-col gap-sm">
++                  {(info?.b || [['Beneficio', feat.desc]]).map(([title, text]) => (
++                    <div key={title} className="border-l-2 border-accent-gold/60 pl-sm">
++                      <dt className="font-semibold text-accent-gold">{title}</dt>
++                      <dd className="text-text-primary">{text}</dd>
++                    </div>
++                  ))}
++                </dl>
++                {info?.asi && (
++                  <p className="mt-sm rounded bg-surface-1 p-sm text-semantic-warning">
++                    También da +1 a {info.asi} (máximo 20). La app no lo suma sola: anótalo en tu ficha.
++                  </p>
++                )}
++              </div>
++            )}
++          </div>
++        );
++      })}
++    </div>
++  );
++}
+diff --git a/src/components/sheet/LevelUpModal.jsx b/src/components/sheet/LevelUpModal.jsx
+index 54a490a..e38fa85 100644
+--- a/src/components/sheet/LevelUpModal.jsx
++++ b/src/components/sheet/LevelUpModal.jsx
+@@ -3,6 +3,7 @@ import { useGame } from '../../context/GameContext';
+ import { focusByClass } from '../../utils/guide';
+ import Icon from '../Icon';
+ import AppSelect from '../AppSelect';
++import FeatPicker from './FeatPicker';
+ import SubclassOptions from './SubclassOptions';
+ import LevelDecisions from './LevelDecisions';
+ import { ATTRS, CLASSES } from '../../data/dndData';
+@@ -49,8 +50,7 @@ function Improvement({ char, form, setForm, feats }) {
+             options={options.filter(opt => opt.value !== form.attr1)} onChange={attr2 => change({ attr2 })} />}
+         </div>
+       )}
+-      {form.asiMode === 'feat' && <AppSelect className="mt-xs" ariaLabel="Nueva dote" value={form.featId}
+-        options={[{ value: '', label: 'Elegir dote' }, ...feats.map(ft => ({ value: ft.id, label: ft.name }))]}
++      {form.asiMode === 'feat' && <FeatPicker feats={feats} value={form.featId}
+         onChange={featId => change({ featId })} />}
+       {form.asiMode === 'none' && <p className="mt-xs text-accent-gold">Subirás sin aplicar esta mejora.</p>}
+     </fieldset>
+diff --git a/src/data/featDetails.js b/src/data/featDetails.js
+new file mode 100644
+index 0000000..1017aec
+--- /dev/null
++++ b/src/data/featDetails.js
+@@ -0,0 +1,50 @@
++// Resumen propio del Manual del Jugador 2024, capítulo 5 (Dotes).
++// b: [beneficio, explicación]
++export const FEAT_DETAILS = {
++  alerta: { icon: 'bolt', tag: 'Actúa antes en combate', b: [
++    ['Iniciativa', 'Sumas tu bonificador por competencia a la tirada.'],
++    ['Intercambio', 'Justo tras tirar, puedes cambiar tu iniciativa con un aliado dispuesto del mismo combate, si ninguno está incapacitado.']] },
++  artesano: { manual: 'Fabricante', icon: 'backpack', tag: 'Fabrica y compra más barato', b: [
++    ['Herramientas', 'Competencia con 3 herramientas de artesano de la tabla de fabricación rápida.'],
++    ['Descuento', '20 % menos al comprar objetos no mágicos.'],
++    ['Fabricación rápida', 'Tras un descanso largo creas un objeto de la tabla, con sus herramientas y competencia. Dura hasta que acabes otro descanso largo.']] },
++  curandero: { manual: 'Sanador', icon: 'favorite', tag: 'Curas con útiles de sanador', b: [
++    ['Médico de batalla', 'Con la acción de utilizar, gastas 1 uso de los útiles en una criatura a 1,5 m. Ella puede gastar un dado de golpe: tú lo tiras y recupera el resultado más tu competencia.'],
++    ['Repetir unos', 'Al curar con un conjuro o con este beneficio, repites los 1 y usas el nuevo resultado.']] },
++  afortunado: { icon: 'casino', tag: 'Altera la suerte', b: [
++    ['Puntos de suerte', 'Tantos como tu competencia. Se recuperan con un descanso largo.'],
++    ['Ventaja', 'Gasta 1 punto para tener ventaja en una prueba con d20 tuya.'],
++    ['Desventaja', 'Gasta 1 punto para dar desventaja a un ataque contra ti.']] },
++  'iniciado-magia': { icon: 'auto_stories', tag: 'Un poco de magia', b: [
++    ['Dos trucos', 'De la lista de clérigo, druida o mago. Eliges Inteligencia, Sabiduría o Carisma como aptitud mágica.'],
++    ['Conjuro de nivel 1', 'De la misma lista, siempre preparado. Una vez por descanso largo sin gastar espacio; también con tus espacios.'],
++    ['Cambio', 'Al subir de nivel puedes reemplazar uno de los conjuros por otro del mismo nivel y lista.']] },
++  musico: { icon: 'music_note', tag: 'Inspira al grupo', b: [
++    ['Instrumentos', 'Competencia con 3 instrumentos musicales.'],
++    ['Canción alentadora', 'Al terminar un descanso corto o largo, das inspiración heroica a tantos aliados como tu competencia, si te oyen tocar.']] },
++  'atacante-salvaje': { icon: 'swords', tag: 'Golpes más dañinos', b: [
++    ['Doble tirada', 'Una vez por turno, al acertar con un arma, tiras dos veces sus dados de daño y eliges el resultado.']] },
++  diestro: { manual: 'Habilidoso', icon: 'school', tag: 'Más competencias', b: [
++    ['Competencias', '3 habilidades o herramientas en cualquier combinación.']] },
++  pendenciero: { manual: 'Matón de taberna', icon: 'handshake', tag: 'Pelea sin armas', b: [
++    ['Golpe mejorado', 'Tu ataque sin armas puede hacer 1d4 + FUE de daño contundente.'],
++    ['Repetir unos', 'Repites los 1 del dado de daño sin armas y usas el nuevo resultado.'],
++    ['Armas improvisadas', 'Tienes competencia con ellas.'],
++    ['Empujar', 'Al acertar sin armas en tu acción de atacar, además de dañar empujas 1,5 m. Una vez por turno.']] },
++  duro: { icon: 'shield', tag: 'Más puntos de golpe', b: [
++    ['Al adquirirla', 'PG máximos + el doble de tu nivel.'],
++    ['En adelante', '+2 PG máximos por cada nivel nuevo.']] },
++  'conjurador-guerra': { manual: 'Lanzador en combate', icon: 'auto_awesome', tag: 'Magia cuerpo a cuerpo',
++    req: 'Nivel 4+ y rasgo Lanzamiento de conjuros o Magia del pacto', asi: 'Inteligencia, Sabiduría o Carisma', b: [
++      ['Concentración', 'Ventaja en las salvaciones de Constitución para mantenerla.'],
++      ['Conjuro reactivo', 'Si un enemigo provoca tu ataque de oportunidad, puedes usar tu reacción para lanzarle un conjuro de 1 acción que solo le afecte a él.'],
++      ['Gestos con manos ocupadas', 'Haces los componentes somáticos aunque lleves armas o escudo.']] },
++  centinela: { icon: 'visibility', tag: 'Frena a los enemigos', req: 'Nivel 4+ y Fuerza o Destreza 13+', asi: 'Fuerza o Destreza', b: [
++    ['Guardián', 'Ataque de oportunidad cuando una criatura a 1,5 m se destraba, o acierta a alguien que no seas tú.'],
++    ['Detener', 'Si aciertas un ataque de oportunidad, su velocidad es 0 el resto del turno.']] },
++};
++
++export const featSummary = (id) => {
++  const d = FEAT_DETAILS[id];
++  return d && d.b.map(([title, text]) => `${title}: ${text}`).join(' ');
++};
+diff --git a/src/utils/levelUp.js b/src/utils/levelUp.js
+index e5dd691..af58140 100644
+--- a/src/utils/levelUp.js
++++ b/src/utils/levelUp.js
+@@ -1,3 +1,4 @@
++import { featSummary } from '../data/featDetails';
+ import { ATTRS, CLASSES, FEATS, SUBCLASSES } from '../data/dndData';
+ import { classAdvances } from '../data/classAdvances';
+ import {
+@@ -179,7 +180,7 @@ export function previewLevel(char, form, milestones = false) {
+   const abilities = classAdvances(name, classLevel, classes, resolvedSubclass);
+   const featUses = feat ? (feat.maxUsesByProf ? profBonus(target) : feat.maxUses) : 0;
+   const trait = feat && {
+-    name: 'Dote: ' + feat.name, desc: feat.desc,
++    name: 'Dote: ' + feat.name, desc: featSummary(feat.id) || feat.desc,
+     ...(featUses ? { maxUses: featUses, uses: featUses, resetOn: feat.resetOn } : {}),
+   };
+   const history = [

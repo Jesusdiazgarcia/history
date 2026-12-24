@@ -1,0 +1,198 @@
+diff --git a/src/components/sheet/FeatPicker.jsx b/src/components/sheet/FeatPicker.jsx
+index 80e00ab..113728e 100644
+--- a/src/components/sheet/FeatPicker.jsx
++++ b/src/components/sheet/FeatPicker.jsx
+@@ -22,7 +22,6 @@ export default function FeatPicker({ feats, value, onChange }) {
+             </button>
+             {selected && (
+               <div className="border-t border-accent-gold/30 p-sm text-body-sm">
+-                {info?.manual && <p className="mb-xs text-text-muted">En el manual: {info.manual}</p>}
+                 {info?.req && <p className="mb-xs text-semantic-warning">Requisito: {info.req}</p>}
+                 <dl className="flex flex-col gap-sm">
+                   {(info?.b || [['Beneficio', feat.desc]]).map(([title, text]) => (
+diff --git a/src/data/dndData.js b/src/data/dndData.js
+index 404e3c8..768d5ec 100644
+--- a/src/data/dndData.js
++++ b/src/data/dndData.js
+@@ -1156,19 +1156,22 @@ export const FEATS = [
+   },
+   {
+     id: 'artesano',
+-    name: 'Artesano',
++    name: 'Fabricante',
++    legacyName: 'Artesano',
+     category: 'origin',
+     desc: 'Ganas competencia con tres herramientas de artesano, un 20 % de descuento en equipo no mágico y fabricación rápida durante un descanso largo.',
+   },
+   {
+     id: 'curandero',
+-    name: 'Curandero',
++    name: 'Sanador',
++    legacyName: 'Curandero',
+     category: 'origin',
+     desc: 'Al usar un kit de sanador en una criatura a 1,5 m puede gastar un dado de golpe y sumar tu competencia; además puedes repetir los 1 al tirar dados de curación.',
+   },
+   {
+     id: 'afortunado',
+-    name: 'Afortunado (Lucky)',
++    name: 'Afortunado',
++    legacyName: 'Afortunado (Lucky)',
+     category: 'origin',
+     desc: 'Tienes puntos de suerte iguales a tu bonificador de competencia por descanso largo para ganar ventaja en una prueba d20 o imponer desventaja a un ataque contra ti.',
+     maxUsesByProf: true,
+@@ -1194,26 +1197,30 @@ export const FEATS = [
+   },
+   {
+     id: 'diestro',
+-    name: 'Diestro',
++    name: 'Habilidoso',
++    legacyName: 'Diestro',
+     category: 'origin',
+     desc: 'Ganas competencia en cualquier combinación de tres habilidades o herramientas a tu elección.',
+     repeatable: true,
+   },
+   {
+     id: 'pendenciero',
+-    name: 'Pendenciero',
++    name: 'Matón de taberna',
++    legacyName: 'Pendenciero',
+     category: 'origin',
+     desc: 'Tus golpes desarmados infligen 1d4 + FUE de daño contundente, tienes competencia con armas improvisadas y 1/turno puedes empujar 1,5 m al objetivo.',
+   },
+   {
+     id: 'duro',
+-    name: 'Duro (Tough)',
++    name: 'Duro',
++    legacyName: 'Duro (Tough)',
+     category: 'origin',
+     desc: 'Tus PG máximos aumentan en +2 por cada nivel que tengas y +2 por cada nivel que subas en adelante.',
+   },
+   {
+     id: 'conjurador-guerra',
+-    name: 'Conjurador de Guerra',
++    name: 'Lanzador en combate',
++    legacyName: 'Conjurador de Guerra',
+     category: 'general',
+     desc: 'Ventaja en salvaciones de Constitución para mantener la concentración y puedes usar conjuros como ataque de oportunidad.',
+   },
+diff --git a/src/data/featDetails.js b/src/data/featDetails.js
+index 1017aec..f0bdd27 100644
+--- a/src/data/featDetails.js
++++ b/src/data/featDetails.js
+@@ -4,11 +4,11 @@ export const FEAT_DETAILS = {
+   alerta: { icon: 'bolt', tag: 'Actúa antes en combate', b: [
+     ['Iniciativa', 'Sumas tu bonificador por competencia a la tirada.'],
+     ['Intercambio', 'Justo tras tirar, puedes cambiar tu iniciativa con un aliado dispuesto del mismo combate, si ninguno está incapacitado.']] },
+-  artesano: { manual: 'Fabricante', icon: 'backpack', tag: 'Fabrica y compra más barato', b: [
++  artesano: { icon: 'backpack', tag: 'Fabrica y compra más barato', b: [
+     ['Herramientas', 'Competencia con 3 herramientas de artesano de la tabla de fabricación rápida.'],
+     ['Descuento', '20 % menos al comprar objetos no mágicos.'],
+     ['Fabricación rápida', 'Tras un descanso largo creas un objeto de la tabla, con sus herramientas y competencia. Dura hasta que acabes otro descanso largo.']] },
+-  curandero: { manual: 'Sanador', icon: 'favorite', tag: 'Curas con útiles de sanador', b: [
++  curandero: { icon: 'favorite', tag: 'Curas con útiles de sanador', b: [
+     ['Médico de batalla', 'Con la acción de utilizar, gastas 1 uso de los útiles en una criatura a 1,5 m. Ella puede gastar un dado de golpe: tú lo tiras y recupera el resultado más tu competencia.'],
+     ['Repetir unos', 'Al curar con un conjuro o con este beneficio, repites los 1 y usas el nuevo resultado.']] },
+   afortunado: { icon: 'casino', tag: 'Altera la suerte', b: [
+@@ -24,9 +24,9 @@ export const FEAT_DETAILS = {
+     ['Canción alentadora', 'Al terminar un descanso corto o largo, das inspiración heroica a tantos aliados como tu competencia, si te oyen tocar.']] },
+   'atacante-salvaje': { icon: 'swords', tag: 'Golpes más dañinos', b: [
+     ['Doble tirada', 'Una vez por turno, al acertar con un arma, tiras dos veces sus dados de daño y eliges el resultado.']] },
+-  diestro: { manual: 'Habilidoso', icon: 'school', tag: 'Más competencias', b: [
++  diestro: { icon: 'school', tag: 'Más competencias', b: [
+     ['Competencias', '3 habilidades o herramientas en cualquier combinación.']] },
+-  pendenciero: { manual: 'Matón de taberna', icon: 'handshake', tag: 'Pelea sin armas', b: [
++  pendenciero: { icon: 'handshake', tag: 'Pelea sin armas', b: [
+     ['Golpe mejorado', 'Tu ataque sin armas puede hacer 1d4 + FUE de daño contundente.'],
+     ['Repetir unos', 'Repites los 1 del dado de daño sin armas y usas el nuevo resultado.'],
+     ['Armas improvisadas', 'Tienes competencia con ellas.'],
+@@ -34,7 +34,7 @@ export const FEAT_DETAILS = {
+   duro: { icon: 'shield', tag: 'Más puntos de golpe', b: [
+     ['Al adquirirla', 'PG máximos + el doble de tu nivel.'],
+     ['En adelante', '+2 PG máximos por cada nivel nuevo.']] },
+-  'conjurador-guerra': { manual: 'Lanzador en combate', icon: 'auto_awesome', tag: 'Magia cuerpo a cuerpo',
++  'conjurador-guerra': { icon: 'auto_awesome', tag: 'Magia cuerpo a cuerpo',
+     req: 'Nivel 4+ y rasgo Lanzamiento de conjuros o Magia del pacto', asi: 'Inteligencia, Sabiduría o Carisma', b: [
+       ['Concentración', 'Ventaja en las salvaciones de Constitución para mantenerla.'],
+       ['Conjuro reactivo', 'Si un enemigo provoca tu ataque de oportunidad, puedes usar tu reacción para lanzarle un conjuro de 1 acción que solo le afecte a él.'],
+diff --git a/src/pages/CombatPage.jsx b/src/pages/CombatPage.jsx
+index c88af19..6e9c8a6 100644
+--- a/src/pages/CombatPage.jsx
++++ b/src/pages/CombatPage.jsx
+@@ -1464,7 +1464,7 @@ export default function CombatPage() {
+     if (!latestEntry?.pendingSaves?.some(s=>s.id===check.id) ||
+         !matchesConcentration(latestEntry,latestCombat.current.characters.find(h=>h.id===entry.charId),check)) return;
+     const hero = heroById[entry.charId];
+-    const hasWarCaster = hero?.traits?.some(t=>t.name?.includes('Conjurador de Guerra'));
++    const hasWarCaster = hero?.traits?.some(t=>/Conjurador de Guerra|Lanzador en combate/.test(t.name));
+     const {mode} = hero ? effectiveRollMode(hero,'save',hasWarCaster?'adv':'normal','con') : {mode:'normal'};
+     const bonus = hero ? saveTotal(hero,'con') : Number(entry.profile?.conSave || 0);
+     const roll = await requestDiceRoll({title:'Concentración · '+nameOf(entry),mode,dice:mode==='normal'?[20]:[20,20]});
+diff --git a/src/pages/DmPage.jsx b/src/pages/DmPage.jsx
+index 5b5bf6b..2ea5e16 100644
+--- a/src/pages/DmPage.jsx
++++ b/src/pages/DmPage.jsx
+@@ -869,7 +869,7 @@ export default function DmPage() {
+             label: `Tirar CON (${signed(bonus)})`,
+             onClick: async () => {
+               const hasWarCaster = (hero.traits || []).some((trait) =>
+-                trait.name.includes('Conjurador de Guerra'),
++                /Conjurador de Guerra|Lanzador en combate/.test(trait.name),
+               );
+               const { mode } = effectiveRollMode(hero, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
+               const roll = await requestDiceRoll({
+diff --git a/src/pages/SheetPage.jsx b/src/pages/SheetPage.jsx
+index 914fd2f..d009d3c 100644
+--- a/src/pages/SheetPage.jsx
++++ b/src/pages/SheetPage.jsx
+@@ -687,7 +687,7 @@ export default function SheetPage() {
+             label: `Tirar CON (CD ${dc})`,
+             onClick: async () => {
+               const hasWarCaster = (char.traits || []).some((t) =>
+-                t.name.includes('Conjurador de Guerra'),
++                /Conjurador de Guerra|Lanzador en combate/.test(t.name),
+               );
+               const { mode } = effectiveRollMode(char, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
+               const roll = await requestDiceRoll({
+diff --git a/src/utils/combatSession.js b/src/utils/combatSession.js
+index 8f10e99..53b2a4c 100644
+--- a/src/utils/combatSession.js
++++ b/src/utils/combatSession.js
+@@ -106,7 +106,7 @@ export function logEvent(session, event) {
+ export function checkInfo(req, hero) {
+   const skill = SKILLS.find(s => s.key === req.skill);
+   const attr = req.kind === 'concentration' ? 'con' : req.ability;
+-  const advantage = req.kind === 'concentration' && hero.traits?.some(t => t.name?.includes('Conjurador de Guerra'));
++  const advantage = req.kind === 'concentration' && hero.traits?.some(t => /Conjurador de Guerra|Lanzador en combate/.test(t.name));
+   const roll = effectiveRollMode(hero, req.kind === 'skill' ? 'ability' : 'save', advantage ? 'adv' : 'normal',
+     req.kind === 'skill' ? skill?.attr : attr, req.kind === 'skill' ? skill?.key : null);
+   switch (req.kind) {
+diff --git a/src/utils/levelUp.js b/src/utils/levelUp.js
+index af58140..289f699 100644
+--- a/src/utils/levelUp.js
++++ b/src/utils/levelUp.js
+@@ -132,7 +132,7 @@ export function previewLevel(char, form, milestones = false) {
+   const classLine = advancementLine(updatedLine, char.classLine || char.shortClass);
+   const asi = asiLevelsForClass(name).includes(classLevel);
+   const feats = FEATS.filter(ft => !char.traits?.some(t =>
+-    t.name === 'Dote: ' + ft.name || t.name === ft.name || (ft.id === 'duro' && t.name?.includes('Duro'))));
++    t.name === 'Dote: ' + ft.name || t.name === ft.name || (ft.legacyName && t.name === 'Dote: ' + ft.legacyName) || (ft.id === 'duro' && t.name?.includes('Duro'))));
+   const feat = asi && form.asiMode === 'feat' && feats.find(ft => ft.id === form.featId);
+   const stats = { ...char.stats };
+   let error = '';
+diff --git a/src/utils/speciesChoices.test.js b/src/utils/speciesChoices.test.js
+index 75e7b32..5817c2a 100644
+--- a/src/utils/speciesChoices.test.js
++++ b/src/utils/speciesChoices.test.js
+@@ -28,10 +28,10 @@ describe('speciesChoices (D&D 2024)', () => {
+     expect(tough.inspiration).toBe(true);
+     expect(tough.extraSkills).toEqual(['persuasión']);
+     expect(tough.hpBonus).toBe(6);
+-    expect(tough.traits.some((t) => t.name === 'Dote: Duro (Tough)')).toBe(true);
++    expect(tough.traits.some((t) => t.name === 'Dote: Duro')).toBe(true);
+ 
+     const lucky = buildSpeciesOutcome({ name: 'Humano', speed: 9 }, { size: 'Mediano', skill: 'sigilo', originFeatId: 'afortunado' }, 5);
+-    expect(lucky.traits.find((t) => t.name === 'Dote: Afortunado (Lucky)')).toMatchObject({ maxUses: 3, uses: 3, resetOn: 'long' });
++    expect(lucky.traits.find((t) => t.name === 'Dote: Afortunado')).toMatchObject({ maxUses: 3, uses: 3, resetOn: 'long' });
+ 
+     const alert = buildSpeciesOutcome({ name: 'Humano', speed: 9 }, { size: 'Mediano', skill: 'percepción', originFeatId: 'alerta' }, 1);
+     expect(alert.initBonus).toBe(2);
