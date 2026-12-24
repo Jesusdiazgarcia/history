@@ -93,6 +93,87 @@ body:has(.level-celebration[open], .level-picker[open]) { overflow: hidden; }
 @media (max-height: 500px) {
   .level-picker form { display: block; overflow: auto; }
 }
+/* Ventana de nivel: cabecera, secciones y lista de desbloqueos */
+.level-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 3.5rem 1rem clamp(.8rem, 4vw, 1.5rem);
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-gold) 30%, transparent);
+  background: radial-gradient(circle at 12% 50%, color-mix(in srgb, var(--accent-gold) 16%, transparent), transparent 65%);
+}
+.level-close {
+  position: absolute;
+  top: .4rem;
+  right: .4rem;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.level-close:hover { color: var(--accent-gold); }
+.level-portrait {
+  flex: none;
+  width: 5rem;
+  height: 5rem;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: top;
+  border: 2px solid var(--accent-gold);
+  outline: 1px solid color-mix(in srgb, var(--accent-gold) 40%, transparent);
+  outline-offset: 3px;
+}
+.level-step {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  margin-top: .25rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.level-step i {
+  width: 3rem;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent-gold));
+}
+.level-step strong { font-size: 1.6rem; line-height: 1; color: var(--accent-gold); }
+.level-picker-body { gap: 0; }
+.level-picker-body > * { min-width: 0; padding-block: 1rem; }
+.level-picker-body > * + * { border-top: 1px solid color-mix(in srgb, var(--outline) 35%, transparent); }
+.level-picker-body > :first-child { padding-top: 0; }
+.level-option strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.level-unlocks { border-block: 0; }
+.level-unlocks .promotion-row {
+  position: relative;
+  display: flex;
+  gap: .75rem;
+  margin-top: .75rem;
+}
+.level-unlocks .promotion-row > :first-child {
+  box-sizing: content-box;
+  flex: none;
+  padding: .45rem;
+  border: 1px solid color-mix(in srgb, var(--accent-gold) 45%, transparent);
+  border-radius: 50%;
+  color: var(--accent-gold);
+  align-self: flex-start;
+}
+.level-unlocks .promotion-row + .promotion-row::before {
+  content: "";
+  position: absolute;
+  left: 1.03rem;
+  top: -.75rem;
+  height: .75rem;
+  width: 1px;
+  background: color-mix(in srgb, var(--accent-gold) 35%, transparent);
+}
+@media (max-height: 500px) {
+  .level-portrait { width: 3rem; height: 3rem; }
+  .level-step { display: none; }
+}
+
 .level-celebration[open] {
   display: flex;
   flex-direction: column;

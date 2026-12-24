@@ -82,18 +82,20 @@ export default function LevelUpModal({ preview, onClose, onConfirm, char, form, 
         if (event.key === 'Escape' && event.target.closest('details[open]')) event.preventDefault();
       }}>
       <form onSubmit={onConfirm}>
-        <header className="flex items-center gap-sm border-b border-outline/40 p-sm sm:px-lg">
-          {art && <img className="size-14 shrink-0 rounded-lg object-cover object-top" src={art} alt="" />}
-          <div className="min-w-0 flex-1">
+        <header className="level-hero">
+          <button type="button" onClick={onClose} aria-label="Cerrar asistente de nivel" className="level-close">
+            <Icon name="close" size={20} />
+          </button>
+          {art && <img className="level-portrait" src={art} alt="" />}
+          <div className="min-w-0">
             <h2 id="levelup-modal-title" className="epic-heading text-headline-lg text-accent-gold">
               Subir a nivel {Number(char.level) + 1}
             </h2>
-            <p className="text-text-secondary">{char.name} · {char.shortClass || char.classLine}</p>
+            <p className="text-label-sm text-text-secondary">{char.name}, {char.shortClass || char.classLine}</p>
+            <p className="level-step" aria-hidden="true">
+              <span>{Number(char.level)}</span><i /><strong>{Number(char.level) + 1}</strong>
+            </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Cerrar asistente de nivel"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded hover:text-accent-gold">
-            <Icon name="close" size={20} />
-          </button>
         </header>
 
         {choice && <div className="level-picker-body">
