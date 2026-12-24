@@ -101,7 +101,9 @@ export default function InventoryPanel({
     const base = EQUIPMENT_CATALOG.find((entry) => entry.name === name);
     if (!base) return;
     setFormError('');
-    setItemForm({ quantity: itemForm.quantity ?? 1, ...base });
+    // Elegir un objeto del catálogo no borra la rareza que ya se eligió.
+    const rarity = itemForm.rarity && itemForm.rarity !== 'comun' ? itemForm.rarity : base.rarity || 'comun';
+    setItemForm({ quantity: itemForm.quantity ?? 1, ...base, rarity });
   };
   const handleAddSubmit = (event) => {
     event.preventDefault();
@@ -488,13 +490,6 @@ export default function InventoryPanel({
                 className="min-h-11 w-full rounded-md border border-outline/20 bg-surface-2 px-sm text-body-sm text-text-primary tabular-data focus:border-accent-gold focus:outline-none"
               />
             </label>
-            <button
-              type="submit"
-              className="col-span-4 flex min-h-11 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-gold sm:col-span-4"
-            >
-              <Icon name="add" size={17} />
-              Añadir objeto
-            </button>
           </div>
         </section>
         <section className="rounded-lg border border-outline/20 bg-surface-1/50 p-sm">
@@ -549,6 +544,13 @@ export default function InventoryPanel({
             {formError}
           </p>
         )}
+        <button
+          type="submit"
+          className="col-span-4 flex min-h-11 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-gold sm:col-span-4"
+        >
+          <Icon name="add" size={17} />
+          Añadir objeto
+        </button>
       </form>
       </details>
       <ConfirmDialog
