@@ -7,6 +7,20 @@ const ALL_SKILL_KEYS = SKILLS.map((skill) => skill.key);
 const SKILL_NAME_BY_KEY = new Map(SKILLS.map((skill) => [skill.key, skill.name]));
 
 export const SPECIES_RULES = {
+  Aasimar: {
+    sizes: ['Mediano', 'Pequeño'],
+    defaultSize: 'Mediano',
+    extraTraits: [
+      { name: 'Manos curativas', desc: 'Como acción de magia, tocas a una criatura y tiras tantos d4 como tu competencia; recupera ese total de PG. Una vez por descanso largo.' },
+      { name: 'Portador de luz', desc: 'Conoces el truco Luz. Tu aptitud mágica para lanzarlo es Carisma.' },
+      { name: 'Resistencia celestial', desc: 'Resistencia al daño necrótico y radiante.' },
+      { name: 'Visión en la oscuridad', desc: 'Ves en oscuridad hasta 18 m.' },
+      { name: 'Revelación celestial (nv. 3)', desc: 'Acción adicional: te transformas durante 1 minuto (una vez por descanso largo) y eliges forma. Una vez en cada turno tuyo sumas tu competencia como daño a un objetivo que dañes con un ataque o conjuro.' },
+      { name: 'Alas celestiales (nv. 3)', desc: 'Forma de Revelación: vuelas a tu velocidad. El daño extra es radiante.' },
+      { name: 'Fulgor interior (nv. 3)', desc: 'Forma de Revelación: luz brillante 3 m y tenue 3 m más. Al final de cada turno tuyo, las criaturas a 3 m reciben daño radiante igual a tu competencia. El daño extra es radiante.' },
+      { name: 'Mortaja necrótica (nv. 3)', desc: 'Forma de Revelación: quienes no sean tus aliados a 3 m salvan Carisma (CD 8 + mod. Carisma + competencia) o quedan asustados hasta el final de tu siguiente turno. El daño extra es necrótico.' },
+    ],
+  },
   Dragonborn: {
     sizes: ['Mediano'],
     defaultSize: 'Mediano',
@@ -234,7 +248,10 @@ export function buildSpeciesOutcome(lineage, selection, level = 1) {
   }
 
   // Recursos de especie automáticos según D&D 2024
-  if (lineage?.name === 'Dragonborn') {
+  if (lineage?.name === 'Aasimar') {
+    resources.push({ name: 'Manos curativas', current: 1, max: 1, resetOn: 'long' });
+    resources.push({ name: 'Revelación celestial (nv. 3)', current: 1, max: 1, resetOn: 'long' });
+  } else if (lineage?.name === 'Dragonborn') {
     resources.push({ name: 'Arma de aliento', current: pb, max: pb, resetOn: 'long' });
   } else if (lineage?.name === 'Enano') {
     resources.push({ name: 'Sentir la piedra', current: pb, max: pb, resetOn: 'long' });

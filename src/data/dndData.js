@@ -27,6 +27,7 @@ const LINEAGES_DEFS = [
   { name: 'Humano', bonuses: {}, bonusLabel: 'Versátil', speed: 9, short: 'Inspiración · 9 m', traits: 'Inspiración heroica tras descansos largos, competencia en una habilidad y una dote de origen adicional.', desc: 'Adaptable y ambicioso, capaz de destacar en cualquier senda.', artSlug: 'humano' },
   { name: 'Orco', bonuses: {}, bonusLabel: 'Implacable', speed: 9, short: 'Visión 36 m · 9 m', traits: 'Visión en la oscuridad 36 m, carrera de adrenalina con PG temporales y resistencia implacable.', desc: 'Viajero resistente, impulsado por gran aguante y determinación.', artSlug: 'semiorco' },
   { name: 'Tiefling', bonuses: {}, bonusLabel: 'Legado infernal', speed: 9, short: 'Visión 18 m · 9 m', traits: 'Visión en la oscuridad, taumaturgia y legado abisal, ctónico o infernal con resistencia y magia propia.', desc: 'Herencia de los Planos Inferiores con magia nacida de su linaje.', artSlug: 'tiefling' },
+  { name: 'Aasimar', bonuses: {}, bonusLabel: 'Herencia celestial', speed: 9, short: 'Manos curativas · 9 m', traits: 'Manos curativas, truco luz, resistencia al daño necrótico y radiante, visión en la oscuridad y revelación celestial desde nivel 3.', desc: 'Mortal con una chispa de los Planos Superiores, capaz de curar y revelar su poder celestial.', artSlug: 'aasimar' },
 ];
 
 const BACKGROUND_DEFS = [
@@ -422,7 +423,7 @@ const CLASS_SLUG = {
   'Pícaro': 'picaro',
 };
 
-export const LINEAGES = LINEAGES_DEFS.map((l) => ({ ...l, art: raceArt(l.artSlug) }));
+export const LINEAGES = LINEAGES_DEFS.map((l) => ({ ...l, art: raceArt(l.artSlug) || raceArt('humano') }));
 export const CLASSES = CLASSES_DEFS.map((c) => ({ ...c, art: classArt(CLASS_SLUG[c.name]) }));
 
 export const POINT_COST = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };

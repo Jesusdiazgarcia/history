@@ -226,6 +226,7 @@ const LINEAGE_GLOWS = {
   Goliat: 'rgba(144, 126, 102, 0.2)',
   Orco: 'rgba(104, 137, 65, 0.2)',
   Tiefling: 'rgba(166, 74, 84, 0.2)',
+  Aasimar: 'rgba(196, 164, 92, 0.2)',
 };
 
 const playStyles = {
