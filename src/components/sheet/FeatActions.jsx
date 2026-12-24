@@ -34,8 +34,8 @@ export default function FeatActions({ char }) {
   if (!owned.length) return null;
   const mod = key => Math.floor(((Number(char.stats?.[key]) || 10) - 10) / 2);
   return (
-    <section className="panel flex flex-col gap-sm rounded-lg border border-accent-gold/30 p-sm">
-      <h3 className="epic-heading text-title-md text-accent-gold">Tus dotes en juego</h3>
+    <details className="panel flex flex-col gap-sm rounded-lg border border-accent-gold/30 p-sm">
+      <summary className="epic-heading min-h-11 cursor-pointer text-title-md text-accent-gold">Tus dotes en juego ({owned.length})</summary>
       {['En combate', 'Fuera de combate'].map((title, out) => {
         const list = owned.filter(action => action[2] === out);
         return list.length > 0 && (
@@ -55,6 +55,6 @@ export default function FeatActions({ char }) {
           </div>
         );
       })}
-    </section>
+    </details>
   );
 }

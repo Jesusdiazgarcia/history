@@ -651,7 +651,11 @@ function Forge({ draftKey, onReset }) {
                           <span className="text-label-sm text-accent-gold font-semibold">
                             {l.bonusLabel}
                           </span>
-                          <span className="text-body-sm text-text-secondary pb-md">{l.desc}</span>
+                          <span className="text-body-sm text-text-secondary">{l.desc}</span>
+                          <span className="border-t border-outline/30 pt-xs pb-md text-label-sm text-text-primary">
+                            <strong className="block text-accent-gold">Rasgos · velocidad {l.speed} m</strong>
+                            {l.traits}
+                          </span>
                         </span>
                       </button>
                     ))}
@@ -874,7 +878,14 @@ function Forge({ draftKey, onReset }) {
                             </span>
                           }
                         />
-                        <span className="px-md py-md text-body-sm text-text-secondary">{c.desc}</span>
+                        <span className="px-md py-md flex flex-col gap-xs text-body-sm text-text-secondary">
+                          {c.desc}
+                          <span className="border-t border-outline/30 pt-xs text-label-sm text-text-primary">
+                            {[['Rasgos', c.features], ['Armas', c.weapons], ['Armadura', c.armor], ['Magia', c.magic ? 'Sí' : 'No de base']].map(([label, text]) => (
+                              <span key={label} className="block"><strong className="text-accent-gold">{label}: </strong>{text}</span>
+                            ))}
+                          </span>
+                        </span>
                       </button>
                     ))}
                   </div>

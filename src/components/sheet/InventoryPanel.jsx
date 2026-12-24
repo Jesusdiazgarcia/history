@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Icon from '../Icon';
 import AppSelect from '../AppSelect';
 import RarityBadge from '../RarityBadge';
+import ItemIcon from './ItemIcon';
 import { coinsWeight } from '../../utils/character';
 import {
   CATEGORY_OPTIONS,
@@ -26,11 +27,6 @@ const STATUS_CHIPS = [
   { id: 'equipped', label: 'Equipados' },
   { id: 'attuned', label: 'Sintonizados' },
 ];
-
-const CATEGORY_ICONS = {
-  weapon: 'swords', armor: 'shield', shield: 'shield', wearable: 'auto_awesome',
-  magic: 'auto_awesome', consumable: 'favorite', gear: 'backpack', treasure: 'currency_exchange',
-};
 
 const chipClass = (active) => `min-h-9 shrink-0 rounded-full border px-sm rounded-full border px-sm text-label-sm font-semibold ${
   active
@@ -221,7 +217,7 @@ export default function InventoryPanel({
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 bg-surface-1"
                   style={{ borderColor: visual.rarity.color, color: visual.rarity.color }}
                 >
-                  <Icon name={CATEGORY_ICONS[category] || 'backpack'} size={22} />
+                  <ItemIcon name={item.name} category={category} size={26} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={`block truncate ${item.equipped ? 'font-medium text-accent-gold' : 'text-text-primary'}`}>
