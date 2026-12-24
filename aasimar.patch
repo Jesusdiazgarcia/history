@@ -1,0 +1,70 @@
+diff --git a/src/data/dndData.js b/src/data/dndData.js
+index 768d5ec..7151c95 100644
+--- a/src/data/dndData.js
++++ b/src/data/dndData.js
+@@ -27,6 +27,7 @@ const LINEAGES_DEFS = [
+   { name: 'Humano', bonuses: {}, bonusLabel: 'Versátil', speed: 9, short: 'Inspiración · 9 m', traits: 'Inspiración heroica tras descansos largos, competencia en una habilidad y una dote de origen adicional.', desc: 'Adaptable y ambicioso, capaz de destacar en cualquier senda.', artSlug: 'humano' },
+   { name: 'Orco', bonuses: {}, bonusLabel: 'Implacable', speed: 9, short: 'Visión 36 m · 9 m', traits: 'Visión en la oscuridad 36 m, carrera de adrenalina con PG temporales y resistencia implacable.', desc: 'Viajero resistente, impulsado por gran aguante y determinación.', artSlug: 'semiorco' },
+   { name: 'Tiefling', bonuses: {}, bonusLabel: 'Legado infernal', speed: 9, short: 'Visión 18 m · 9 m', traits: 'Visión en la oscuridad, taumaturgia y legado abisal, ctónico o infernal con resistencia y magia propia.', desc: 'Herencia de los Planos Inferiores con magia nacida de su linaje.', artSlug: 'tiefling' },
++  { name: 'Aasimar', bonuses: {}, bonusLabel: 'Herencia celestial', speed: 9, short: 'Manos curativas · 9 m', traits: 'Manos curativas, truco luz, resistencia al daño necrótico y radiante, visión en la oscuridad y revelación celestial desde nivel 3.', desc: 'Mortal con una chispa de los Planos Superiores, capaz de curar y revelar su poder celestial.', artSlug: 'aasimar' },
+ ];
+ 
+ const BACKGROUND_DEFS = [
+@@ -422,7 +423,7 @@ const CLASS_SLUG = {
+   'Pícaro': 'picaro',
+ };
+ 
+-export const LINEAGES = LINEAGES_DEFS.map((l) => ({ ...l, art: raceArt(l.artSlug) }));
++export const LINEAGES = LINEAGES_DEFS.map((l) => ({ ...l, art: raceArt(l.artSlug) || raceArt('humano') }));
+ export const CLASSES = CLASSES_DEFS.map((c) => ({ ...c, art: classArt(CLASS_SLUG[c.name]) }));
+ 
+ export const POINT_COST = { 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 };
+diff --git a/src/pages/BuilderPage.jsx b/src/pages/BuilderPage.jsx
+index 4f6073f..e7c09a9 100644
+--- a/src/pages/BuilderPage.jsx
++++ b/src/pages/BuilderPage.jsx
+@@ -226,6 +226,7 @@ const LINEAGE_GLOWS = {
+   Goliat: 'rgba(144, 126, 102, 0.2)',
+   Orco: 'rgba(104, 137, 65, 0.2)',
+   Tiefling: 'rgba(166, 74, 84, 0.2)',
++  Aasimar: 'rgba(196, 164, 92, 0.2)',
+ };
+ 
+ const playStyles = {
+diff --git a/src/utils/speciesChoices.js b/src/utils/speciesChoices.js
+index 23ac978..db19d93 100644
+--- a/src/utils/speciesChoices.js
++++ b/src/utils/speciesChoices.js
+@@ -7,6 +7,20 @@ const ALL_SKILL_KEYS = SKILLS.map((skill) => skill.key);
+ const SKILL_NAME_BY_KEY = new Map(SKILLS.map((skill) => [skill.key, skill.name]));
+ 
+ export const SPECIES_RULES = {
++  Aasimar: {
++    sizes: ['Mediano', 'Pequeño'],
++    defaultSize: 'Mediano',
++    extraTraits: [
++      { name: 'Manos curativas', desc: 'Como acción de magia, tocas a una criatura y tiras tantos d4 como tu competencia; recupera ese total de PG. Una vez por descanso largo.' },
++      { name: 'Portador de luz', desc: 'Conoces el truco Luz. Tu aptitud mágica para lanzarlo es Carisma.' },
++      { name: 'Resistencia celestial', desc: 'Resistencia al daño necrótico y radiante.' },
++      { name: 'Visión en la oscuridad', desc: 'Ves en oscuridad hasta 18 m.' },
++      { name: 'Revelación celestial (nv. 3)', desc: 'Acción adicional: te transformas durante 1 minuto (una vez por descanso largo) y eliges forma. Una vez en cada turno tuyo sumas tu competencia como daño a un objetivo que dañes con un ataque o conjuro.' },
++      { name: 'Alas celestiales (nv. 3)', desc: 'Forma de Revelación: vuelas a tu velocidad. El daño extra es radiante.' },
++      { name: 'Fulgor interior (nv. 3)', desc: 'Forma de Revelación: luz brillante 3 m y tenue 3 m más. Al final de cada turno tuyo, las criaturas a 3 m reciben daño radiante igual a tu competencia. El daño extra es radiante.' },
++      { name: 'Mortaja necrótica (nv. 3)', desc: 'Forma de Revelación: quienes no sean tus aliados a 3 m salvan Carisma (CD 8 + mod. Carisma + competencia) o quedan asustados hasta el final de tu siguiente turno. El daño extra es necrótico.' },
++    ],
++  },
+   Dragonborn: {
+     sizes: ['Mediano'],
+     defaultSize: 'Mediano',
+@@ -234,7 +248,10 @@ export function buildSpeciesOutcome(lineage, selection, level = 1) {
+   }
+ 
+   // Recursos de especie automáticos según D&D 2024
+-  if (lineage?.name === 'Dragonborn') {
++  if (lineage?.name === 'Aasimar') {
++    resources.push({ name: 'Manos curativas', current: 1, max: 1, resetOn: 'long' });
++    resources.push({ name: 'Revelación celestial (nv. 3)', current: 1, max: 1, resetOn: 'long' });
++  } else if (lineage?.name === 'Dragonborn') {
+     resources.push({ name: 'Arma de aliento', current: pb, max: pb, resetOn: 'long' });
+   } else if (lineage?.name === 'Enano') {
+     resources.push({ name: 'Sentir la piedra', current: pb, max: pb, resetOn: 'long' });
