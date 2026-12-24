@@ -1464,7 +1464,7 @@ export default function CombatPage() {
     if (!latestEntry?.pendingSaves?.some(s=>s.id===check.id) ||
         !matchesConcentration(latestEntry,latestCombat.current.characters.find(h=>h.id===entry.charId),check)) return;
     const hero = heroById[entry.charId];
-    const hasWarCaster = hero?.traits?.some(t=>t.name?.includes('Conjurador de Guerra'));
+    const hasWarCaster = hero?.traits?.some(t=>/Conjurador de Guerra|Lanzador en combate/.test(t.name));
     const {mode} = hero ? effectiveRollMode(hero,'save',hasWarCaster?'adv':'normal','con') : {mode:'normal'};
     const bonus = hero ? saveTotal(hero,'con') : Number(entry.profile?.conSave || 0);
     const roll = await requestDiceRoll({title:'Concentración · '+nameOf(entry),mode,dice:mode==='normal'?[20]:[20,20]});

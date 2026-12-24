@@ -28,10 +28,10 @@ describe('speciesChoices (D&D 2024)', () => {
     expect(tough.inspiration).toBe(true);
     expect(tough.extraSkills).toEqual(['persuasión']);
     expect(tough.hpBonus).toBe(6);
-    expect(tough.traits.some((t) => t.name === 'Dote: Duro (Tough)')).toBe(true);
+    expect(tough.traits.some((t) => t.name === 'Dote: Duro')).toBe(true);
 
     const lucky = buildSpeciesOutcome({ name: 'Humano', speed: 9 }, { size: 'Mediano', skill: 'sigilo', originFeatId: 'afortunado' }, 5);
-    expect(lucky.traits.find((t) => t.name === 'Dote: Afortunado (Lucky)')).toMatchObject({ maxUses: 3, uses: 3, resetOn: 'long' });
+    expect(lucky.traits.find((t) => t.name === 'Dote: Afortunado')).toMatchObject({ maxUses: 3, uses: 3, resetOn: 'long' });
 
     const alert = buildSpeciesOutcome({ name: 'Humano', speed: 9 }, { size: 'Mediano', skill: 'percepción', originFeatId: 'alerta' }, 1);
     expect(alert.initBonus).toBe(2);

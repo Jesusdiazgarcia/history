@@ -687,7 +687,7 @@ export default function SheetPage() {
             label: `Tirar CON (CD ${dc})`,
             onClick: async () => {
               const hasWarCaster = (char.traits || []).some((t) =>
-                t.name.includes('Conjurador de Guerra'),
+                /Conjurador de Guerra|Lanzador en combate/.test(t.name),
               );
               const { mode } = effectiveRollMode(char, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
               const roll = await requestDiceRoll({

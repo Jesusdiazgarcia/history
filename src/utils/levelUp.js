@@ -1,3 +1,4 @@
+import { featSummary } from '../data/featDetails';
 import { ATTRS, CLASSES, FEATS, SUBCLASSES } from '../data/dndData';
 import { classAdvances } from '../data/classAdvances';
 import {
@@ -131,7 +132,7 @@ export function previewLevel(char, form, milestones = false) {
   const classLine = advancementLine(updatedLine, char.classLine || char.shortClass);
   const asi = asiLevelsForClass(name).includes(classLevel);
   const feats = FEATS.filter(ft => !char.traits?.some(t =>
-    t.name === 'Dote: ' + ft.name || t.name === ft.name || (ft.id === 'duro' && t.name?.includes('Duro'))));
+    t.name === 'Dote: ' + ft.name || t.name === ft.name || (ft.legacyName && t.name === 'Dote: ' + ft.legacyName) || (ft.id === 'duro' && t.name?.includes('Duro'))));
   const feat = asi && form.asiMode === 'feat' && feats.find(ft => ft.id === form.featId);
   const stats = { ...char.stats };
   let error = '';
@@ -179,7 +180,7 @@ export function previewLevel(char, form, milestones = false) {
   const abilities = classAdvances(name, classLevel, classes, resolvedSubclass);
   const featUses = feat ? (feat.maxUsesByProf ? profBonus(target) : feat.maxUses) : 0;
   const trait = feat && {
-    name: 'Dote: ' + feat.name, desc: feat.desc,
+    name: 'Dote: ' + feat.name, desc: featSummary(feat.id) || feat.desc,
     ...(featUses ? { maxUses: featUses, uses: featUses, resetOn: feat.resetOn } : {}),
   };
   const history = [

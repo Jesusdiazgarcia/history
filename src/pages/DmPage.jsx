@@ -869,7 +869,7 @@ export default function DmPage() {
             label: `Tirar CON (${signed(bonus)})`,
             onClick: async () => {
               const hasWarCaster = (hero.traits || []).some((trait) =>
-                trait.name.includes('Conjurador de Guerra'),
+                /Conjurador de Guerra|Lanzador en combate/.test(trait.name),
               );
               const { mode } = effectiveRollMode(hero, 'save', hasWarCaster ? 'adv' : 'normal', 'con');
               const roll = await requestDiceRoll({

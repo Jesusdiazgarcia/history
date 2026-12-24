@@ -3,6 +3,7 @@ import { useGame } from '../../context/GameContext';
 import { focusByClass } from '../../utils/guide';
 import Icon from '../Icon';
 import AppSelect from '../AppSelect';
+import FeatPicker from './FeatPicker';
 import SubclassOptions from './SubclassOptions';
 import LevelDecisions from './LevelDecisions';
 import { ATTRS, CLASSES } from '../../data/dndData';
@@ -49,8 +50,7 @@ function Improvement({ char, form, setForm, feats }) {
             options={options.filter(opt => opt.value !== form.attr1)} onChange={attr2 => change({ attr2 })} />}
         </div>
       )}
-      {form.asiMode === 'feat' && <AppSelect className="mt-xs" ariaLabel="Nueva dote" value={form.featId}
-        options={[{ value: '', label: 'Elegir dote' }, ...feats.map(ft => ({ value: ft.id, label: ft.name }))]}
+      {form.asiMode === 'feat' && <FeatPicker feats={feats} value={form.featId}
         onChange={featId => change({ featId })} />}
       {form.asiMode === 'none' && <p className="mt-xs text-accent-gold">Subirás sin aplicar esta mejora.</p>}
     </fieldset>

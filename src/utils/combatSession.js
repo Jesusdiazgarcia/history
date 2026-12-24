@@ -106,7 +106,7 @@ export function logEvent(session, event) {
 export function checkInfo(req, hero) {
   const skill = SKILLS.find(s => s.key === req.skill);
   const attr = req.kind === 'concentration' ? 'con' : req.ability;
-  const advantage = req.kind === 'concentration' && hero.traits?.some(t => t.name?.includes('Conjurador de Guerra'));
+  const advantage = req.kind === 'concentration' && hero.traits?.some(t => /Conjurador de Guerra|Lanzador en combate/.test(t.name));
   const roll = effectiveRollMode(hero, req.kind === 'skill' ? 'ability' : 'save', advantage ? 'adv' : 'normal',
     req.kind === 'skill' ? skill?.attr : attr, req.kind === 'skill' ? skill?.key : null);
   switch (req.kind) {
