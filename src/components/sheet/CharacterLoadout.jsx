@@ -1,4 +1,5 @@
 import Icon from '../Icon';
+import RarityBadge from '../RarityBadge';
 import { EQUIPMENT_SLOTS, equipmentBySlot } from '../../utils/inventoryVisual';
 import './Loadout.css';
 
@@ -32,9 +33,7 @@ export default function CharacterLoadout({ char, toggleEquip }) {
                 <span className="loadout__slot-name" title={first?.item.name}>
                   {first ? first.item.name : 'Vacío'}
                 </span>
-                {first && <span className="loadout__slot-rarity" style={{ color: first.rarity.color }}>
-                  {first.rarity.label}
-                </span>}
+                {first && <RarityBadge rarity={first.rarity} compact className="mt-1" />}
               </span>
               {first && (
                 <span className="loadout__slot-actions">
@@ -43,7 +42,6 @@ export default function CharacterLoadout({ char, toggleEquip }) {
                       +{equipped.length - 1}
                     </span>
                   )}
-                  <Icon name={first.rarity.icon} size={14} style={{ color: first.rarity.color }} />
                   {toggleEquip && (
                     <button
                       type="button"

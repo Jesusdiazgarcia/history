@@ -22,6 +22,7 @@ import EmptyState from '../components/EmptyState';
 import CampaignModuleLoadDialog from '../components/CampaignModuleLoadDialog';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
 import CampaignSharingStatus from '../components/CampaignSharingStatus';
+import RarityBadge from '../components/RarityBadge';
 import NarrativeConsequences from '../components/NarrativeConsequences';
 import SessionWrapUpPreview from '../components/SessionWrapUpPreview';
 import { useGame } from '../context/GameContext';
@@ -3094,7 +3095,10 @@ export default function DmPage() {
                     {lootOffers.map((offer) => (
                       <div key={offer.id} className="flex flex-col gap-xs rounded bg-surface-2 p-sm sm:flex-row sm:items-center sm:justify-between">
                         <div>
-                          <p className="text-body-sm font-semibold text-text-primary">{offer.name}</p>
+                          <div className="flex flex-wrap items-center gap-xs">
+                            <p className="text-body-sm font-semibold text-text-primary">{offer.name}</p>
+                            <RarityBadge item={offer.name} compact />
+                          </div>
                           <p className="text-label-sm text-text-secondary">
                             {offer.status === 'assigned'
                               ? `Entregado a ${characters.find((character) => character.id === offer.assignedTo)?.name || 'personaje'}`

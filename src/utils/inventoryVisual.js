@@ -40,6 +40,7 @@ export const SLOT_OPTIONS = [
 export const RARITY_OPTIONS = Object.values(RARITIES).map((rarity) => ({
   value: rarity.id,
   label: rarity.label,
+  color: rarity.color,
 }));
 
 export const CATEGORY_OPTIONS = [

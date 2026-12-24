@@ -49,6 +49,26 @@ export const CONTEXTUAL_TIPS = {
     icon: 'inventory_2',
     text: 'Los objetos consumibles gastan una unidad o una carga al usarse. Puedes deshacer el uso desde el aviso que aparece.',
   },
+  'item-rarity': {
+    title: 'Rareza',
+    icon: 'diamond',
+    text: 'El color identifica qué tan excepcional es el objeto. La rareza por sí sola no añade bonificadores; revisa el efecto descrito en la ficha.',
+  },
+  'item-consumable': {
+    title: 'Objeto consumible',
+    icon: 'inventory_2',
+    text: 'Marca esta opción para indicar que el objeto se gasta al usarlo. «Usar ahora» descuenta una unidad y ofrece deshacer el cambio.',
+  },
+  'item-charges': {
+    title: 'Cargas',
+    icon: 'bolt',
+    text: 'Añade cargas si el objeto tiene usos limitados. Los botones ajustan el contador; no activan el efecto del objeto.',
+  },
+  'item-attunement': {
+    title: 'Sintonía',
+    icon: 'auto_awesome',
+    text: 'Marca los objetos que requieren vínculo. La ficha cuenta hasta tres sintonizados; el efecto mecánico se describe en el objeto.',
+  },
   'level-up': {
     title: 'Subir de nivel',
     icon: 'trending_up',

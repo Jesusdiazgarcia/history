@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Icon from '../Icon';
 import AppSelect from '../AppSelect';
+import RarityBadge from '../RarityBadge';
 import { coinsWeight } from '../../utils/character';
 import {
   CATEGORY_OPTIONS,
@@ -118,7 +119,6 @@ export default function InventoryPanel({
       <div className="flex flex-wrap items-center justify-between gap-xs">
         <div className="flex items-center gap-xs">
           <h2 className="epic-heading text-title-md text-accent-gold">Inventario</h2>
-          <MechanicHelp ids={['item-use']}/>
         </div>
         <div className="flex flex-wrap items-center gap-sm text-label-sm tabular-data">
           <span className="inline-flex items-center gap-1 text-semantic-magic font-semibold">
@@ -225,17 +225,17 @@ export default function InventoryPanel({
                   <span className={`block truncate ${item.equipped ? 'font-medium text-accent-gold' : 'text-text-primary'}`}>
                     {item.name}
                   </span>
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-label-sm">
-                    {item.equipped && <span className="font-semibold text-accent-gold">Equipado</span>}
-                    <span style={{ color: visual.rarity.color }}>{visual.rarity.label}</span>
-                    <span className="text-text-muted">{categoryMeta.label}</span>
+                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-label-sm">
+                    {item.equipped && <span className="rounded-full bg-accent-gold/15 px-xs py-0.5 font-semibold text-accent-gold">Equipado</span>}
+                    <RarityBadge rarity={visual.rarity} />
+                    <span className="rounded-full bg-surface-1 px-xs py-0.5 text-text-muted">{categoryMeta.label}</span>
                     {item.attuned && (
-                      <span className="text-semantic-magic font-semibold">Sintonizado</span>
+                      <span className="rounded-full bg-semantic-magic/10 px-xs py-0.5 font-semibold text-semantic-magic">Sintonizado</span>
                     )}
                   </span>
-                  <span className="block truncate text-label-sm text-text-muted">{info.effect}</span>
+                  <span className="mt-1 block truncate text-label-sm text-text-secondary">{info.effect}</span>
                 </span>
-                <span className="shrink-0 text-label-sm text-text-secondary">
+                <span className="shrink-0 rounded-full bg-surface-1 px-xs py-1 text-label-sm font-semibold text-text-secondary tabular-data">
                   ×{item.quantity ?? 1}{item.maxUses ? ` · ${item.uses ?? item.maxUses}/${item.maxUses}` : ''}
                 </span>
                 <Icon name="expand_more" size={16} className="text-text-muted transition-transform group-open:rotate-180" />
@@ -283,17 +283,26 @@ export default function InventoryPanel({
                       options={SLOT_OPTIONS}
                       onChange={(nextSlot) => updateItemMeta(index, { slot: nextSlot })}
                     />
-                    <AppSelect
-                      ariaLabel={`Rareza de ${item.name}`}
-                      value={item.rarity || visual.rarity.id}
-                      options={RARITY_OPTIONS}
-                      onChange={(nextRarity) => updateItemMeta(index, { rarity: nextRarity })}
-                    />
+                    <div className="flex min-w-0 flex-col gap-1">
+                      <span className="flex items-center justify-between gap-xs text-label-sm text-text-secondary">
+                        Rareza
+                        <MechanicHelp ids={['item-rarity']} />
+                      </span>
+                      <AppSelect
+                        ariaLabel={`Rareza de ${item.name}`}
+                        value={item.rarity || visual.rarity.id}
+                        options={RARITY_OPTIONS}
+                        onChange={(nextRarity) => updateItemMeta(index, { rarity: nextRarity })}
+                      />
+                    </div>
                   </div>
                   </details>
                 )}
                 <section className="col-span-2 grid grid-cols-2 gap-xs rounded-lg border border-outline/20 bg-surface-1/50 p-xs sm:col-span-4 sm:grid-cols-4">
-                  <h3 className="col-span-2 px-xs text-label-sm font-semibold uppercase tracking-wide text-accent-gold sm:col-span-4">Estado y cantidad</h3>
+                  <div className="col-span-2 flex items-center justify-between gap-xs px-xs sm:col-span-4">
+                    <h3 className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">Estado y cantidad</h3>
+                    <MechanicHelp ids={['item-consumable']} />
+                  </div>
                 <button
                   type="button"
                   onClick={() => toggleEquip(index)}
@@ -345,7 +354,10 @@ export default function InventoryPanel({
                 </label>
                 </section>
                 <section className="col-span-2 grid grid-cols-2 gap-xs border-t border-outline/20 pt-sm sm:col-span-4 sm:grid-cols-3">
-                  <h3 className="col-span-2 px-xs text-label-sm font-semibold uppercase tracking-wide text-text-secondary sm:col-span-3">Acciones del objeto</h3>
+                  <div className="col-span-2 flex items-center justify-between gap-xs px-xs sm:col-span-3">
+                    <h3 className="text-label-sm font-semibold uppercase tracking-wide text-text-secondary">Acciones del objeto</h3>
+                    <MechanicHelp ids={['item-use', 'item-charges', 'item-attunement']} />
+                  </div>
                 {(item.consumable || Number(item.maxUses) > 0) && (
                   <button
                     type="button"
@@ -429,75 +441,109 @@ export default function InventoryPanel({
       <details className="rounded-lg border border-dashed border-accent-gold/40" open={addOpen}>
       <summary className="flex min-h-11 cursor-pointer items-center justify-center text-label-sm font-semibold text-accent-gold">Añadir objeto</summary>
       <form onSubmit={handleAddSubmit} className="flex flex-col gap-xs p-sm">
-        <AppSelect
-          ariaLabel="Usar objeto base (opcional)"
-          value=""
-          options={CATALOG_OPTIONS}
-          onChange={applyCatalogItem}
-        />
-        <div className="flex flex-wrap items-center gap-xs">
-          <input
-            type="text"
-            value={itemForm.name}
-            onChange={(e) => { setFormError(''); setItemForm({ ...itemForm, name: e.target.value }); }}
-            placeholder="Nuevo objeto"
-            aria-label="Nombre del nuevo objeto"
-            className="min-h-11 flex-1 min-w-[9rem] px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
-          />
-          <input
-            type="number"
-            value={itemForm.quantity ?? 1}
-            min="1"
-            step="1"
-            onChange={(e) => { setFormError(''); setItemForm({ ...itemForm, quantity: e.target.value }); }}
-            aria-label="Cantidad del nuevo objeto"
-            className="min-h-11 w-16 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-accent-gold tabular-data focus:border-accent-gold focus:outline-none"
-          />
-          <input
-            type="number"
-            value={itemForm.weight}
-            min="0"
-            step="0.5"
-            onChange={(e) => { setFormError(''); setItemForm({ ...itemForm, weight: e.target.value }); }}
-            aria-label="Peso del nuevo objeto"
-            className="min-h-11 w-20 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary tabular-data focus:border-accent-gold focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="min-h-11 px-md py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold hover:brightness-110"
-          >
-            Añadir
-          </button>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-xs">
+        <div className="flex flex-col gap-1">
+          <span className="text-label-sm font-semibold text-text-secondary">Objeto del catálogo <span className="font-normal text-text-muted">· opcional</span></span>
           <AppSelect
-            ariaLabel="Categoría del nuevo objeto"
-            value={itemForm.category || ''}
-            options={CATEGORY_OPTIONS}
-            onChange={(category) => { setFormError(''); setItemForm({ ...itemForm, category, consumable: category === 'consumable' }); }}
-          />
-          <AppSelect
-            ariaLabel="Ranura del nuevo objeto"
-            value={itemForm.slot || ''}
-            options={SLOT_OPTIONS}
-            onChange={(slot) => { setFormError(''); setItemForm({ ...itemForm, slot }); }}
-          />
-          <AppSelect
-            ariaLabel="Rareza del nuevo objeto"
-            value={itemForm.rarity || 'comun'}
-            options={RARITY_OPTIONS}
-            onChange={(rarity) => { setFormError(''); setItemForm({ ...itemForm, rarity }); }}
+            ariaLabel="Usar objeto base (opcional)"
+            value=""
+            options={CATALOG_OPTIONS}
+            onChange={applyCatalogItem}
           />
         </div>
-        <textarea
-          rows={2}
-          maxLength={240}
-          value={itemForm.notes || ''}
-          onChange={(e) => setItemForm({ ...itemForm, notes: e.target.value })}
-          placeholder="Notas (opcional)"
-          aria-label="Notas del nuevo objeto"
-          className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
-        />
+        <section className="rounded-lg border border-outline/20 bg-surface-1/50 p-sm">
+          <h3 className="mb-xs text-label-sm font-semibold uppercase tracking-wide text-accent-gold">Datos del objeto</h3>
+          <div className="grid grid-cols-4 gap-xs">
+            <label className="col-span-4 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-2">
+              Nombre
+              <input
+                type="text"
+                value={itemForm.name}
+                onChange={(e) => { setFormError(''); setItemForm({ ...itemForm, name: e.target.value }); }}
+                placeholder="Ej.: Espada de plata"
+                aria-label="Nombre del nuevo objeto"
+                className="min-h-11 w-full rounded-md border border-outline/20 bg-surface-2 px-sm text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+              />
+            </label>
+            <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-1">
+              Cantidad
+              <input
+                type="number"
+                value={itemForm.quantity ?? 1}
+                min="1"
+                step="1"
+                onChange={(e) => { setFormError(''); setItemForm({ ...itemForm, quantity: e.target.value }); }}
+                aria-label="Cantidad del nuevo objeto"
+                className="min-h-11 w-full rounded-md border border-outline/20 bg-surface-2 px-sm text-body-sm text-accent-gold tabular-data focus:border-accent-gold focus:outline-none"
+              />
+            </label>
+            <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary sm:col-span-1">
+              Peso · kg
+              <input
+                type="number"
+                value={itemForm.weight}
+                min="0"
+                step="0.5"
+                onChange={(e) => { setFormError(''); setItemForm({ ...itemForm, weight: e.target.value }); }}
+                aria-label="Peso del nuevo objeto"
+                className="min-h-11 w-full rounded-md border border-outline/20 bg-surface-2 px-sm text-body-sm text-text-primary tabular-data focus:border-accent-gold focus:outline-none"
+              />
+            </label>
+            <button
+              type="submit"
+              className="col-span-4 flex min-h-11 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-gold sm:col-span-4"
+            >
+              <Icon name="add" size={17} />
+              Añadir objeto
+            </button>
+          </div>
+        </section>
+        <section className="rounded-lg border border-outline/20 bg-surface-1/50 p-sm">
+          <h3 className="mb-xs text-label-sm font-semibold uppercase tracking-wide text-text-secondary">Clasificación</h3>
+          <div className="grid grid-cols-1 gap-xs sm:grid-cols-3">
+            <div className="flex flex-col gap-1 text-label-sm text-text-secondary">
+              <span>Categoría</span>
+              <AppSelect
+                ariaLabel="Categoría del nuevo objeto"
+                value={itemForm.category || ''}
+                options={CATEGORY_OPTIONS}
+                onChange={(category) => { setFormError(''); setItemForm({ ...itemForm, category, consumable: category === 'consumable' }); }}
+              />
+            </div>
+            <div className="flex flex-col gap-1 text-label-sm text-text-secondary">
+              <span>Ranura</span>
+              <AppSelect
+                ariaLabel="Ranura del nuevo objeto"
+                value={itemForm.slot || ''}
+                options={SLOT_OPTIONS}
+                onChange={(slot) => { setFormError(''); setItemForm({ ...itemForm, slot }); }}
+              />
+            </div>
+            <div className="flex flex-col gap-1 text-label-sm text-text-secondary">
+              <span className="flex items-center justify-between gap-xs">
+                Rareza
+                <MechanicHelp ids={['item-rarity']} />
+              </span>
+              <AppSelect
+                ariaLabel="Rareza del nuevo objeto"
+                value={itemForm.rarity || 'comun'}
+                options={RARITY_OPTIONS}
+                onChange={(rarity) => { setFormError(''); setItemForm({ ...itemForm, rarity }); }}
+              />
+            </div>
+          </div>
+        </section>
+        <label className="flex flex-col gap-1 text-label-sm text-text-secondary">
+          Notas <span className="font-normal text-text-muted">· opcional</span>
+          <textarea
+            rows={2}
+            maxLength={240}
+            value={itemForm.notes || ''}
+            onChange={(e) => setItemForm({ ...itemForm, notes: e.target.value })}
+            placeholder="Detalles adicionales del objeto"
+            aria-label="Notas del nuevo objeto"
+            className="rounded-md border border-outline/20 bg-surface-2 px-sm py-xs text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+          />
+        </label>
         {formError && (
           <p role="alert" className="text-label-sm text-semantic-danger">
             {formError}

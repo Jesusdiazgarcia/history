@@ -52,6 +52,7 @@ import {
   readQuickSkills,
 } from './sheet/sheetData';
 import { portraitFocusStyle } from '../utils/portraitFocus';
+import { getSyncStatusLabel } from '../utils/syncStatus';
 import { suggestActionChecks } from '../utils/actionGuidance';
 import { actionPlan, resolveSubclassAction, subclassKits } from '../utils/subclassActions';
 import { modifierOptionsFor } from '../utils/subclassReactions';
@@ -165,6 +166,11 @@ export default function SheetPage() {
     beginnerMode,
     requestDiceRoll,
     updateCampaignState,
+    isCloudSync,
+    syncStatus,
+    onlineCount,
+    lastSyncedAt,
+    syncReview,
   } = useGame();
   const char = characters.find((c) => c.id === id);
   const recentCharacterId = char?.id;
@@ -327,6 +333,46 @@ export default function SheetPage() {
   }, [log, id]);
 
   if (!char) return <Navigate to="/" replace />;
+
+  const remoteSave = Boolean(isCloudSync && activeCampaign?.isRemote);
+  const saveStatus = syncReview
+    ? {
+      label: 'Conflicto por revisar',
+      icon: 'sync_problem',
+      detail: 'Tu copia local está protegida. Usa el aviso de sincronización para comparar los cambios.',
+      tone: 'border-semantic-danger/40 bg-semantic-danger/10 text-semantic-danger',
+    }
+    : !remoteSave
+      ? {
+        label: 'Guardado en este dispositivo',
+        icon: 'save',
+        detail: 'La ficha se conserva localmente en este dispositivo.',
+        tone: 'border-outline/30 bg-surface-2 text-text-secondary',
+      }
+      : syncStatus === 'error'
+        ? {
+          label: 'Error · copia local protegida',
+          icon: 'sync_problem',
+          detail: 'La copia local se conserva. Revisa el aviso de sincronización y vuelve a intentarlo.',
+          tone: 'border-semantic-danger/40 bg-semantic-danger/10 text-semantic-danger',
+        }
+        : syncStatus === 'offline'
+          ? {
+            label: 'Sin conexión · guardado local',
+            icon: 'cloud_off',
+            detail: 'Los cambios pendientes se sincronizarán al recuperar la conexión.',
+            tone: 'border-semantic-warning/40 bg-semantic-warning/10 text-semantic-warning',
+          }
+          : {
+            label: getSyncStatusLabel(syncStatus, onlineCount, lastSyncedAt),
+            icon: syncStatus === 'synced' ? 'cloud_done' : 'sync',
+            detail: syncStatus === 'synced'
+              ? 'La ficha ya está sincronizada con la campaña.'
+              : 'Los cambios se están enviando a la campaña compartida.',
+            tone: syncStatus === 'synced'
+              ? 'border-semantic-hp/40 bg-semantic-hp/10 text-semantic-hp'
+              : 'border-outline/30 bg-surface-2 text-text-secondary',
+          };
 
   const update = (updater) => updateCharacter(char.id, updater);
   const personalNotes = personalNotesState.key === personalNotesKey
@@ -1369,6 +1415,16 @@ export default function SheetPage() {
               </p>
             </div>
           </button>
+
+          <div
+            role="status"
+            aria-live="polite"
+            title={saveStatus.detail}
+            className={`inline-flex min-h-9 max-w-full items-center gap-xs rounded-full border px-sm py-1 text-label-sm font-semibold ${saveStatus.tone}`}
+          >
+            <Icon name={saveStatus.icon} size={15} className="shrink-0" />
+            <span className="truncate">{saveStatus.label}</span>
+          </div>
 
           <div className="flex items-center gap-sm flex-wrap">
             {canLevelUp && (

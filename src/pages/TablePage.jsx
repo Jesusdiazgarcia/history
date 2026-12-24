@@ -5,6 +5,7 @@ import PlayGuide from '../components/PlayGuide';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import RarityBadge from '../components/RarityBadge';
 import AppSelect from '../components/AppSelect';
 import EmptyState from '../components/EmptyState';
 import BeginnerTip from '../components/BeginnerTip';
@@ -1370,7 +1371,10 @@ export default function TablePage() {
                       interested ? 'bg-accent-gold/15 text-accent-gold' : 'bg-surface-2 text-text-primary'
                     } disabled:opacity-50`}
                   >
-                    <span>{offer.name}</span>
+                    <span className="flex min-w-0 flex-wrap items-center gap-xs">
+                      <span>{offer.name}</span>
+                      <RarityBadge item={offer.name} compact />
+                    </span>
                     <span className="text-label-sm">{interested ? 'Me interesa' : `${offer.interestedCharacterIds?.length || 0} interesados`}</span>
                   </button>
                 );

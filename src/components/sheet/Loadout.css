@@ -80,23 +80,15 @@
 }
 
 .loadout__slot-name {
-  display: block;
+  display: -webkit-box;
   overflow: hidden;
   color: var(--text-primary);
   font-size: .74rem;
   font-weight: 600;
   line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.loadout__slot-rarity {
-  display: block;
-  overflow: hidden;
-  font-size: .64rem;
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .loadout__slot--empty .loadout__slot-name { color: var(--text-muted); font-weight: 400; }
@@ -135,4 +127,6 @@
   .loadout { grid-template-columns: 1fr; }
   .loadout__silhouette { min-height: 6.5rem; }
   .loadout__silhouette svg { max-height: 5.2rem; width: auto; }
+  .loadout__slots { grid-template-columns: 1fr; }
+  .loadout__slot { min-height: 3.25rem; }
 }

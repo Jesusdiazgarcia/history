@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { readCreature } from '../utils/sceneGuide';
 import { linkScene } from '../utils/sceneLinks';
 import SceneEncounter from './SceneEncounter';
+import RarityBadge from './RarityBadge';
 
 export function PrepareCreature({ block, onOpenCombat }) {
   const npc = block.npc || readCreature(block);
@@ -11,13 +12,16 @@ export function PrepareCreature({ block, onOpenCombat }) {
   </div>;
 }
 
-function References({ title, entries, pdfUrl }) {
+function References({ title, entries, pdfUrl, showRarity = false }) {
   if (!entries.length) return null;
   return <details className="border-t border-outline/30">
     <summary className="cursor-pointer py-sm">{title} · {entries.length}</summary>
     <ul className="max-h-60 overflow-auto">
       {entries.map(({ name, detail, page }) => <li key={name} className="pb-sm">
-        <strong>{name}</strong>
+        <div className="flex flex-wrap items-center gap-xs">
+          <strong>{name}</strong>
+          {showRarity && <RarityBadge item={name} compact />}
+        </div>
         {page && (pdfUrl
           ? <a className="ml-sm text-accent-gold underline" href={pdfUrl + '#page=' + page} target="_blank" rel="noopener noreferrer">PDF · pág. {page}</a>
           : <small> · pág. {page}</small>)}
@@ -39,7 +43,7 @@ export default function ScenePaths({ scenes, scene, book, director, draft, edit,
     <p className="mb-sm text-label-sm text-text-secondary">Sugerencias privadas del director. Revisa las coincidencias antes de jugar.</p>
     {encounters.map(fight => <SceneEncounter key={fight.id} {...{ fight, draft, edit, heroes, onReviewEncounter }} />)}
     <References title="PNJ" entries={people} />
-    <References title="Objetos y botín" entries={items} />
+    <References title="Objetos y botín" entries={items} showRarity />
     <References title="Mapas" entries={maps} pdfUrl={pdfUrl} />
     <details className="border-t border-outline/30">
       <summary className="cursor-pointer py-sm">Fichas de criaturas · {matches.length}</summary>
