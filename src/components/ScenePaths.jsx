@@ -41,7 +41,8 @@ export default function ScenePaths({ scenes, scene, book, director, draft, edit,
   return <article className="text-body-sm">
     <h3 className="epic-heading text-accent-gold">En esta escena</h3>
     <p className="mb-sm text-label-sm text-text-secondary">Sugerencias privadas del director. Revisa las coincidencias antes de jugar.</p>
-    {encounters.map(fight => <SceneEncounter key={fight.id} {...{ fight, draft, edit, heroes, onReviewEncounter }} />)}
+    {encounters.map(fight => <SceneEncounter key={fight.id} {...{ fight, draft, edit, heroes }}
+      onReviewEncounter={template => onReviewEncounter({ ...template, sceneEncounterId: fight.id })} />)}
     <References title="PNJ" entries={people} />
     <References title="Objetos y botín" entries={items} showRarity />
     <References title="Mapas" entries={maps} pdfUrl={pdfUrl} />

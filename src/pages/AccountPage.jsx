@@ -16,7 +16,14 @@ export default function AccountPage() {
     accountReady,
     isPermanentAccount,
     accountCampaigns,
+    accountCampaignsStatus,
+    accountCampaignsError,
+    refreshAccountCampaigns,
     localCampaignSummaries,
+    activeCampaign,
+    syncStatus,
+    switchCampaign,
+    setDashboardRole,
     linkAccount,
     signInAccount,
     requestAccountPasswordReset,
@@ -135,6 +142,12 @@ export default function AccountPage() {
     }
   };
 
+  const openCampaign = (campaign) => {
+    setDashboardRole(campaign.role === 'owner' ? 'dm' : 'player');
+    switchCampaign(campaign.id);
+    navigate('/');
+  };
+
   return (
     <>
       <AppHeader>
@@ -190,21 +203,53 @@ export default function AccountPage() {
                 </div>
                 <span className="rounded-full border border-outline/40 bg-surface-2 px-sm py-xs text-label-sm tabular-data text-text-secondary">{accountCampaigns.length}</span>
               </div>
-              {accountCampaigns.length ? (
+              {accountCampaignsStatus === 'loading' ? (
+                <p className="mt-md rounded-lg border border-outline/30 bg-surface-2 p-sm text-body-sm text-text-secondary" role="status" aria-live="polite">
+                  <Icon name="progress_activity" size={17} className="mr-xs inline motion-safe:animate-spin text-accent-gold" />
+                  Cargando tus campañas…
+                </p>
+              ) : accountCampaignsStatus === 'error' ? (
+                <div className="mt-md rounded-lg border border-semantic-danger/35 bg-semantic-danger/10 p-sm" role="alert">
+                  <p className="text-body-sm text-text-primary">{accountCampaignsError || 'No se pudo cargar la lista de campañas.'}</p>
+                  <button
+                    type="button"
+                    onClick={refreshAccountCampaigns}
+                    className="mt-sm inline-flex min-h-11 items-center gap-xs rounded border border-outline/40 bg-surface-1 px-sm text-label-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold"
+                  >
+                    <Icon name="refresh" size={17} /> Reintentar
+                  </button>
+                </div>
+              ) : accountCampaigns.length ? (
                 <ul className="mt-md grid gap-xs sm:grid-cols-2">
                   {accountCampaigns.map((campaign) => (
-                    <li key={campaign.id} className="flex min-h-14 items-center justify-between gap-sm rounded-lg border border-outline/25 bg-surface-2 px-sm py-xs">
-                      <span className="min-w-0 truncate text-body-sm font-semibold text-text-primary">{campaign.name}</span>
-                      <span className={`shrink-0 rounded-full px-sm py-0.5 text-label-sm font-semibold ${campaign.role === 'owner' ? 'bg-accent-gold/15 text-accent-gold' : 'bg-semantic-info/15 text-semantic-info'}`}>
-                        {campaign.role === 'owner' ? 'DM' : 'Jugador'}
-                      </span>
+                    <li key={campaign.id} className="flex min-h-28 flex-col items-start justify-between gap-sm rounded-lg border border-outline/25 bg-surface-2 p-sm">
+                      <div className="flex w-full min-w-0 items-start justify-between gap-sm">
+                        <div className="min-w-0">
+                          <span className="block break-words text-body-sm font-semibold text-text-primary">{campaign.name}</span>
+                          <span className="mt-xs block text-label-sm text-text-secondary">
+                            {campaign.id === activeCampaign?.id
+                              ? syncStatus === 'synced' ? 'Sincronizada' : syncStatus === 'syncing' ? 'Sincronizando…' : syncStatus === 'error' ? 'Revisar sincronización' : syncStatus === 'offline' ? 'Sin conexión' : 'Campaña compartida'
+                              : 'Campaña compartida'}
+                          </span>
+                        </div>
+                        <span className={`shrink-0 rounded-full px-sm py-0.5 text-label-sm font-semibold ${campaign.role === 'owner' ? 'bg-accent-gold/15 text-accent-gold' : 'bg-semantic-info/15 text-semantic-info'}`}>
+                          {campaign.role === 'owner' ? 'DM' : 'Jugador'}
+                        </span>
+                      </div>
+                      <button type="button" onClick={() => openCampaign(campaign)} className="inline-flex min-h-11 w-full items-center justify-center gap-xs rounded border border-accent-gold/40 bg-accent-gold/10 px-sm text-label-sm font-semibold text-accent-gold transition-colors hover:bg-accent-gold/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/70">
+                        <Icon name="play_arrow" size={18} /> Abrir campaña
+                      </button>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="mt-md rounded-lg border border-dashed border-outline/35 bg-surface-2/50 p-sm text-body-sm text-text-secondary">
-                  Aún no aparecen campañas remotas. Si acabas de iniciar sesión, espera un momento y vuelve a cargar esta página.
-                </p>
+                <div className="mt-md rounded-lg border border-dashed border-outline/35 bg-surface-2/50 p-md">
+                  <p className="text-body-sm text-text-primary">Todavía no hay campañas vinculadas a esta cuenta.</p>
+                  <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">Si eres DM, vuelve al grupo y crea una campaña compartida. Si eres jugador, pide al DM un enlace de invitación y únete desde el menú de campañas.</p>
+                  <button type="button" onClick={() => navigate('/')} className="mt-sm inline-flex min-h-11 items-center gap-xs rounded border border-outline/40 bg-surface-1 px-sm text-label-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold">
+                    <Icon name="arrow_back" size={17} /> Volver al grupo
+                  </button>
+                </div>
               )}
             </section>
 

@@ -326,6 +326,9 @@ export function GameProvider({ children }) {
   const [syncNotice, setSyncNotice] = useState('');
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
   const [authUser, setAuthUser] = useState(null);
+  const [accountCampaignsStatus, setAccountCampaignsStatus] = useState('idle');
+  const [accountCampaignsError, setAccountCampaignsError] = useState('');
+  const accountCampaignsRequestRef = useRef(0);
   const [combatUserId, setCombatUserId] = useState('');
   const [preferredRole, setDashboardRole] = useState(() => {
     try { return localStorage.getItem('dd5e-dashboard-role-v1') === 'dm' ? 'dm' : 'player'; }
@@ -603,19 +606,24 @@ export function GameProvider({ children }) {
     };
   }, [reportCloudError, syncRetryCount]);
 
-  useEffect(() => {
-    if (!isSupabaseConfigured || !supabase || !authReady || !authUser || authUser.is_anonymous) return undefined;
-    let cancelled = false;
-    const loadAccountCampaigns = async () => {
+  const refreshAccountCampaigns = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase || !authReady || !authUser || authUser.is_anonymous) {
+      return { ok: false, error: 'Inicia sesión con una cuenta para recuperar campañas.' };
+    }
+    const requestId = accountCampaignsRequestRef.current + 1;
+    accountCampaignsRequestRef.current = requestId;
+    setAccountCampaignsStatus('loading');
+    setAccountCampaignsError('');
+    try {
       const { data, error } = await supabase.rpc('list_my_campaigns');
-      if (cancelled) return;
+      if (requestId !== accountCampaignsRequestRef.current) return { ok: false, cancelled: true };
       if (error) {
-        if (error.code === 'PGRST202' || error.code === '42883') {
-          toastRef.current?.('Aplica supabase_accounts.sql para recuperar tus campañas al iniciar sesión.', 'danger');
-        } else {
-          reportCloudError(error);
-        }
-        return;
+        const message = error.code === 'PGRST202' || error.code === '42883'
+          ? 'La lista de campañas necesita la migración supabase_accounts.sql en Supabase.'
+          : 'No se pudo recuperar la lista. Revisa la conexión e inténtalo otra vez.';
+        setAccountCampaignsError(message);
+        setAccountCampaignsStatus('error');
+        return { ok: false, error: message };
       }
       const remoteCampaigns = (Array.isArray(data) ? data : []).map((row) => ({
         id: row.campaign_id,
@@ -634,10 +642,26 @@ export function GameProvider({ children }) {
           ...current.filter((campaign) => campaign.isRemote && !remoteById.has(campaign.id)),
         ];
       });
-    };
-    loadAccountCampaigns();
-    return () => { cancelled = true; };
-  }, [authReady, authUser, reportCloudError]);
+      setAccountCampaignsStatus('ready');
+      return { ok: true, campaigns: remoteCampaigns };
+    } catch {
+      if (requestId !== accountCampaignsRequestRef.current) return { ok: false, cancelled: true };
+      const message = 'No se pudo recuperar la lista. Revisa la conexión e inténtalo otra vez.';
+      setAccountCampaignsError(message);
+      setAccountCampaignsStatus('error');
+      return { ok: false, error: message };
+    }
+  }, [authReady, authUser]);
+
+  useEffect(() => {
+    if (!authReady || !authUser || authUser.is_anonymous) {
+      accountCampaignsRequestRef.current += 1;
+      setAccountCampaignsStatus('idle');
+      setAccountCampaignsError('');
+      return;
+    }
+    refreshAccountCampaigns();
+  }, [authReady, authUser, refreshAccountCampaigns]);
 
   const changeSound = useCallback(patch => {
     const next = { ...soundSettings, ...patch, lastVolume: patch.volume || soundSettings.lastVolume };
@@ -1962,6 +1986,9 @@ export function GameProvider({ children }) {
     isPermanentAccount: Boolean(authUser && !authUser.is_anonymous),
     localCampaignSummaries,
     accountCampaigns: campaigns.filter((campaign) => campaign.isRemote),
+    accountCampaignsStatus,
+    accountCampaignsError,
+    refreshAccountCampaigns,
     linkAccount,
     signInAccount,
     requestAccountPasswordReset,

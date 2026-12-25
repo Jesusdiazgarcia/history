@@ -1,6 +1,6 @@
-# Crónicas de Obsidiana
+# Death & Plays
 
-Aplicación para jugar D&D con el grupo. Sirve para crear héroes, dirigir la campaña y llevar el combate en la mesa.
+Aplicación para jugar D&D con el grupo. Sirve para crear héroes, dirigir la campaña y llevar el combate en la mesa. Consulta la [guía funcional del proyecto](PROJECT_GUIDE.md) para el mapa detallado de apartados, capacidades existentes y criterios de trabajo.
 
 Funciona en el teléfono y en la computadora. Puede usarse sola, guardando todo en ese navegador, o compartir una campaña entre varios teléfonos con Supabase.
 
@@ -35,7 +35,7 @@ npm install --prefix tools --no-save --no-package-lock --ignore-scripts @electri
 node tools/validate-multiplayer.mjs
 ```
 
-La prueba utiliza tres identidades simuladas, una del DM y dos de jugadores. Ejecuta las políticas y los disparadores de PostgreSQL, prueba escrituras sobre versiones antiguas y combina los cambios con la misma función que usa la app. No lee `.env` ni envía datos a Supabase.
+La prueba utiliza cuatro identidades simuladas: un DM, dos jugadores y un usuario ajeno a la campaña. Ejecuta las políticas y los disparadores de PostgreSQL, prueba escrituras sobre versiones antiguas y combina los cambios con la misma función que usa la app. No lee `.env` ni envía datos a Supabase.
 
 Para comprobar Supabase Realtime en una campaña de prueba, usa perfiles de navegador independientes. Invita a dos jugadores y vincula una ficha distinta en cada perfil. Pide una tirada grupal, comprueba que llegan ambas respuestas sin recargar, prueba una tirada oculta y cierra el encuentro. Verifica que cada ficha recibe su recompensa una sola vez, incluso después de reconectar.
 

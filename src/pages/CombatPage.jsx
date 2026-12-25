@@ -137,6 +137,8 @@ export default function CombatPage() {
   }, [campaignId]);
   const { state: transfer } = useLocation();
   const sceneEncounter = transfer?.campaign === campaignId && transfer.sceneEncounter;
+  const [sceneEncounterLoading, setSceneEncounterLoading] = useState(false);
+  const sceneEncounterLock = useRef(false);
   const dismissSceneEncounter = () => navigate('/combate', { replace: true, state: null });
   const [fromGuide] = useState(() => transfer?.campaign === campaignId && transfer.npc);
   const [npcForm, setNpcForm] = useState(fromGuide || {
@@ -2134,6 +2136,11 @@ export default function CombatPage() {
   };
 
   const loadEncounterTemplate = async (template) => {
+    if (template.sceneRef?.encounterId && encounter.sceneRef?.encounterId === template.sceneRef.encounterId &&
+      encounter.sceneRef?.bookId === template.sceneRef.bookId && encounter.sceneRef?.sceneId === template.sceneRef.sceneId) {
+      toast('Este encuentro de escena ya se cargó en la mesa.', 'gold');
+      return false;
+    }
     const creatures=template.entries.map(entry=>({...entry,kind:'npc'}));
     const dice=creatures.filter(e=>!isLairAction(e)).map(()=>20);
     const roll = dice.length
@@ -2159,6 +2166,7 @@ export default function CombatPage() {
     setEncounter((prev) => ({
       ...prev,
       entries: [...prev.entries, ...entries],
+      sceneRef: template.sceneRef || null,
       log: [`R${prev.round} · Encuentro cargado: ${template.name}`, ...(prev.log || [])].slice(0, 35),
     }));
     if (template.environment) setEncounterEnv(template.environment);
@@ -2220,7 +2228,7 @@ export default function CombatPage() {
     } : null;
     recordUndo('finalizar encuentro', result.id, { loot: lootForm, shared });
     grantRewards(result.rows);
-    const summary = { ...result, rows: combineRewards(encounter.granted,
+    const summary = { ...result, ...(encounter.sceneRef ? { sceneRef: encounter.sceneRef } : {}), rows: combineRewards(encounter.granted,
       result.rows.map(row => ({ ...row, name: heroById[row.id]?.name }))) };
     const offers = result.items.map((name, index) => ({
       id: result.id + '-' + index, encounterId: result.id, name, status: 'open',
@@ -2403,8 +2411,23 @@ export default function CombatPage() {
             </ul>
             <EncounterBalance heroes={presentCharacters} enemies={[...activeNpcs, ...sceneEncounter.entries]} />
             <div className="flex flex-wrap gap-sm">
-              <button type="button" className="min-h-11 rounded bg-accent-gold px-md font-semibold text-on-accent-gold"
-                onClick={async () => { if (await loadEncounterTemplate(sceneEncounter)) dismissSceneEncounter(); }}>Tirar iniciativa y añadir</button>
+              <button type="button" disabled={sceneEncounterLoading}
+                className="min-h-11 rounded bg-accent-gold px-md font-semibold text-on-accent-gold disabled:cursor-wait disabled:opacity-60"
+                onClick={async () => {
+                  if (sceneEncounterLock.current) return;
+                  sceneEncounterLock.current = true;
+                  setSceneEncounterLoading(true);
+                  try {
+                    if (await loadEncounterTemplate(sceneEncounter)) dismissSceneEncounter();
+                  } catch {
+                    toast('No se pudo añadir el encuentro. La mesa no se modificó; puedes volver a intentarlo.', 'danger');
+                  } finally {
+                    sceneEncounterLock.current = false;
+                    setSceneEncounterLoading(false);
+                  }
+                }}>
+                {sceneEncounterLoading ? 'Preparando iniciativa…' : 'Revisar y añadir a la mesa'}
+              </button>
               <button type="button" className="min-h-11 rounded border-subtle px-md" onClick={dismissSceneEncounter}>Descartar propuesta</button>
             </div>
           </section>

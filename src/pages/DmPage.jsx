@@ -39,6 +39,7 @@ import { buildCampaignModuleLoadPatch, buildChapterSessionPrepPatch } from '../u
 import { reconcileDmTopics, splitDmTopics } from '../utils/dmTopicState';
 import { applyNarrativeConsequence } from '../utils/narrativeConsequences';
 import { readImageFile } from '../utils/imageFile';
+import { latestEncounterForScene, normalizeSceneStatus, sceneStatusLabel } from '../utils/sceneProgress';
 import { areSyncValuesEqual, formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 import './DmPage.css';
@@ -215,6 +216,7 @@ function DirectorMode({
   heroes,
   loot,
   onReviewEncounter,
+  encounterResults = [],
   sessionPrep,
   prepClues,
   activeLiveTurn,
@@ -274,9 +276,12 @@ function DirectorMode({
   const board = topics.playerBoard;
   const sceneId = scene ? book.id + '/' + scene.id : 'manual-' + (topics.session.id || 'prep');
   const draft = director.drafts?.[sceneId] || {};
+  const status = normalizeSceneStatus(draft.status);
   const sceneTitle = draft.title ?? (scene?.title || board.sceneTitle || topics.session.sceneTitle || sessionPrep.startingPlace || '');
   const sceneText = draft.text ?? (scene ? '' : board.sceneText || topics.session.openingScene || '');
   const note = draft.note ?? (scene ? (scene.notes || []).join('\n\n') : sessionPrep.obstacle || sessionPrep.climax || '');
+  const currentSceneRef = scene ? { bookId, sceneId, title: sceneTitle } : null;
+  const latestSceneEncounter = latestEncounterForScene(encounterResults, currentSceneRef);
   const edit = patch => onSave({ drafts: { ...director.drafts, [sceneId]: { ...draft, title: sceneTitle, text: sceneText, note, ...patch } } });
   const published = board.sceneId === sceneId;
   const unchanged = published && board.sceneText === sceneText && board.sceneTitle === sceneTitle;
@@ -312,6 +317,9 @@ function DirectorMode({
                   className={'director-mode__scene-status w-full text-left' + (i === index ? ' is-current' : '')}
                   onClick={() => onDirect(book.id, item.id)}>
                   <span>{i + 1}</span><b title={item.privateTitle || item.title}>{director.drafts?.[book.id + '/' + item.id]?.optional && '◇ '}{item.privateTitle || item.title}</b>
+                  <small className="shrink-0 text-label-sm text-text-muted">
+                    {sceneStatusLabel(director.drafts?.[book.id + '/' + item.id]?.status)}
+                  </small>
                   {i === index && <Icon name="play_circle" size={18} />}
                 </button>
               ))}
@@ -324,6 +332,26 @@ function DirectorMode({
 
         <section className="director-mode__stage">
           {reader}
+          {(scene || sceneTitle.trim()) && <div className="flex flex-col gap-xs rounded-lg border border-outline/30 bg-surface-1 p-sm sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-col gap-1 text-label-sm text-text-secondary sm:flex-row sm:items-center sm:gap-sm">
+              <span>Progreso de esta escena</span>
+              <AppSelect ariaLabel="Progreso de la escena" value={status} onChange={value => edit({
+                status: value,
+                ...(value === 'completed' ? { completedAt: new Date().toISOString() } : { completedAt: '' }),
+              })} options={[
+                { value: 'pending', label: 'Pendiente' },
+                { value: 'in_progress', label: 'En curso' },
+                { value: 'completed', label: 'Completada' },
+              ]} className="w-full sm:w-40" />
+            </div>
+            {latestSceneEncounter && status !== 'completed' && <span className="text-label-sm text-text-secondary">
+              Combate cerrado: {latestSceneEncounter.outcome || 'resultado guardado'}.
+              <button type="button" className="ml-xs min-h-11 font-semibold text-accent-gold underline underline-offset-2"
+                onClick={() => edit({ status: 'completed', completedAt: new Date().toISOString() })}>
+                Marcar escena completada
+              </button>
+            </span>}
+          </div>}
           <details key={sceneId} className="director-mode__editor" open={!scene}>
           <summary className="cursor-pointer py-sm font-semibold text-accent-gold">
             {scene ? 'Preparar texto para los jugadores' : 'Escribir escena manual'}
@@ -371,7 +399,11 @@ function DirectorMode({
             <SceneMusic />
             <div className="mt-sm"><DynamicAmbienceControl /></div>
           </article>
-          {scene && <ScenePaths key={sceneId} {...{ scene, scenes, book, director, draft, edit, onDirect, onOpenCombat, heroes, loot, onReviewEncounter }}
+          {scene && <ScenePaths key={sceneId} {...{ scene, scenes, book, director, draft, edit, onDirect, onOpenCombat, heroes, loot }}
+            onReviewEncounter={template => onReviewEncounter({
+              ...template,
+              sceneRef: { ...currentSceneRef, encounterId: template.sceneEncounterId },
+            })}
             index={source.links} pdfUrl={source.pdfUrl} npcs={topics.npcs}
             text={[sceneTitle, sceneText, note, ...(scene.passages || [scene.narration])].join('\n')} />}
           {!!stats.length && <article>
@@ -1684,6 +1716,7 @@ export default function DmPage() {
               heroes={sessionParticipants}
               loot={lootOffers}
               onReviewEncounter={sceneEncounter => navigate('/combate', { state: { sceneEncounter, campaign: activeCampaign?.id || 'baldur' } })}
+              encounterResults={campaignState.encounterResults || []}
               sessionPrep={sessionPrep}
               prepClues={prepClues}
               activeLiveTurn={activeLiveTurn}

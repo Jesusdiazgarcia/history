@@ -1,0 +1,177 @@
+# Death & Plays · guía funcional del proyecto
+
+> Documento de orientación para personas y asistentes de IA. Describe el producto y las funciones que ya existen para que el trabajo futuro parta del sistema real y no vuelva a proponerlas como si faltaran.
+>
+> **Mantener al día:** cuando una función cambie, actualiza la sección correspondiente y, si cambia un flujo importante, añade una nota a «Estado de las capacidades». No copies secretos, `.env`, datos personales ni credenciales en este documento.
+
+## Identidad y propósito
+
+**Nombre del producto:** Death & Plays. Es el nombre del manifiesto PWA y de la marca usada en la interfaz.
+
+**Qué es:** una aplicación web instalable para crear personajes y dirigir/jugar campañas de D&D. Reúne fichas, reglas y dados, dirección narrativa y combate táctico. Se puede usar en un dispositivo en modo local o compartir una campaña mediante Supabase.
+
+**Audiencia:** DM y jugadores. La app debe dejar claro quién controla cada acción, qué información es pública y qué queda en manos del DM.
+
+**Dirección de UX:** fantasía medieval oscura, mesa de rol viva, miniaturas, cartas, mapas y pergaminos. La interfaz tiene que sentirse como un juego sin volverse difícil de leer o manejar. Mantén los temas y colores actuales salvo petición expresa. Prioriza las acciones frecuentes y evita sumar secciones principales cuando un control dentro del flujo existente sirve.
+
+**Reglas:** el producto está orientado a D&D 5e 2024. No asumas que toda regla o dote está automatizada: comprueba los datos, cálculos y pruebas existentes antes de ampliar cobertura o afirmar compatibilidad completa.
+
+**Nombre legado:** «Crónicas de Obsidiana» aparece en archivos históricos de marca. No es el nombre actual de la app ni debe usarse para renombrar la campaña del usuario. El nombre del producto es Death & Plays; cada campaña tiene su propio nombre.
+
+## Mapa de navegación
+
+| Ruta | Apartado | Para qué sirve |
+| --- | --- | --- |
+| `/` | Inicio / Grupo | Elegir campaña y rol, consultar personajes y abrir las acciones de campaña. |
+| `/#personajes` | Personajes | Buscar, filtrar, ordenar, importar y abrir fichas. |
+| `/forja` | Forja | Crear un personaje con un proceso guiado. |
+| `/hoja/:id` | Ficha | Consultar y administrar un personaje. |
+| `/grimorio/:id` | Grimorio | Consultar y administrar los conjuros de un personaje. |
+| `/combate` | Combate | Preparar y resolver encuentros tácticos. |
+| `/dm` | Campaña / DM | Preparar, narrar y administrar la campaña como DM. |
+| `/mesa` | Mesa del jugador | Ver el estado compartido y participar en la sesión. |
+| `/mesa?projector=1` | Proyector | Mostrar contenido público de la mesa sin navegación de control. |
+| `/aprender` | Aprender | Practicar tiradas y consultar minitutoriales sin alterar la campaña. |
+| `/cuenta` | Cuenta | Vincular una sesión invitada, iniciar sesión o transferir campañas locales. |
+| `/cuenta/recuperar` | Recuperar acceso | Establecer una contraseña nueva desde el enlace de Supabase. |
+
+La navegación principal adapta sus accesos al rol y al personaje seleccionado. En móvil usa una barra compacta; **Más** contiene destinos secundarios. En la pantalla inicial, **Gestión** agrupa la ayuda de inicio, la cuenta y preferencias como instalación, guía y sonido.
+
+## Apartados y funciones
+
+### 1. Inicio y grupo (`/`)
+
+Es la entrada para escoger con qué campaña y rol se va a trabajar. Presenta una acción recomendada para retomar la partida, el grupo de personajes y utilidades de gestión.
+
+- Crear una campaña local/remota, cambiar de campaña, unirse mediante invitación y compartir o renovar la invitación del DM.
+- Elegir entre la perspectiva de DM y jugador. En una campaña compartida, la membresía limita el rol; el selector no concede permisos de base de datos.
+- Buscar, filtrar y ordenar personajes; marcar favoritos y abrir ficha o Grimorio.
+- Crear una ficha nueva, importar/exportar fichas y gestionar la portada/tema de campaña según permisos.
+- Consultar diario, botín, recompensas e historial de campaña, además de exportar/restaurar respaldos.
+- Abrir búsqueda global con `Ctrl+K`.
+
+### 2. Forja (`/forja`)
+
+Asistente guiado para crear personaje. Reúne especie/linaje, clase, trasfondo, atributos, habilidades, equipo y opciones iniciales. Conserva lo escrito al moverse entre pasos y muestra ayuda contextual. La Forja prepara una ficha; la administración normal continúa en la Hoja.
+
+### 3. Ficha de personaje (`/hoja/:id`)
+
+Vista principal de un personaje para revisar y modificar su estado.
+
+- Datos, atributos, salvaciones, habilidades, PG, CA, velocidad, iniciativa, sentidos y defensas.
+- Combate: ataques, armas, fórmulas, acciones de clase/dote compatibles y tiradas.
+- Equipo e inventario: equipar, cantidad, peso, consumibles, cargas, sintonización, rareza y monedas. El inventario aplica operaciones de oro y muestra el saldo/cambio.
+- Progresión: experiencia o hitos, subir de nivel, decisiones de clase, dotes, mejoras de característica, subclase y multiclase según las opciones disponibles para esa ficha.
+- Grimorio y recursos: espacios, conjuros preparados/conocidos y recursos de clase.
+- Estado rápido: condiciones, concentración, agotamiento, descansos, dados de golpe y salvaciones contra muerte.
+- Objetivos, notas privadas del personaje, historial local de tiradas, modo lectura y estado de preparación para sesión.
+
+Las fichas y el estado de personaje participan en guardado local y, cuando corresponde, en la sincronización de la campaña.
+
+### 4. Grimorio (`/grimorio/:id`)
+
+Libro de conjuros del personaje. Permite buscar y filtrar conjuros, consultar sus reglas y administrar preparados/conocidos y espacios. El uso desde otros flujos debe consumir el recurso que se muestra y confirmar el mismo coste que finalmente se aplica. El DM puede consultar la biblioteca durante la preparación y el juego.
+
+### 5. Combate (`/combate`)
+
+Mesa para preparar y llevar un encuentro. Guarda el encuentro de cada campaña localmente y sincroniza el estado compartido cuando el DM activa esa función.
+
+- Preparar criaturas desde bestiario SRD, PNJ propios, duplicados y plantillas. Los perfiles pueden ajustarse para el encuentro.
+- Tirar iniciativa, ordenar turnos y seguir ronda, turno actual y siguientes.
+- Llevar acciones, acción adicional, movimiento, reacción, PG, daño, curación, condiciones, concentración, salvaciones contra muerte, efectos temporales y dados de daño.
+- Aplicar opciones avanzadas disponibles para clases, dotes, armas y efectos activos. Las reglas que no estén modeladas siguen necesitando decisión del DM.
+- Usar mapa táctico, miniaturas, distancias, medición, áreas, terreno y vista compartida. El mapa y la geometría son ayudas; el DM conserva la decisión de reglas.
+- Consultar asistente del DM, acciones del turno, reacciones, ayudas de combate, dados y registro de actividad.
+- Deshacer acciones recientes cuando sea posible y reiniciar el encuentro.
+- Finalizar mediante una revisión: resultado, participantes, PX/hitos, monedas, botín y nota. Al confirmar, registra el resultado y aplica las recompensas una vez. Hay una ruta separada para repartir PX sin cerrar el encuentro; no dupliques XP al añadir automatizaciones.
+- Si se abre desde una escena del Director, recibe la propuesta del encuentro para revisarla antes de añadirla. Al cerrar, devuelve un resultado asociado a esa escena.
+
+### 6. Campaña y herramientas del DM (`/dm`)
+
+La navegación interna tiene tres áreas: **Preparar**, **Director** y **Grupo**.
+
+**Preparar** concentra configuración y materiales: guía de sesión, campaña/aventura, escenas, PDF, personajes no jugadores, lugares, pistas, relaciones, misiones, objetos y encuentros. Puede cargar módulos de ejemplo. El formateador/lector de campaña interpreta material importado para ayudar a organizar capítulos, escenas, fichas y encuentros; la interpretación se revisa porque los PDF varían y pueden perder orden o contexto. Los originales se almacenan en IndexedDB local.
+
+**Director** permite navegar la trama, conservar la posición de lectura, preparar el texto que se comparte, mantener notas privadas, revelar pistas, registrar decisiones y consecuencias y revisar vínculos sugeridos entre escenas, PNJ, objetos, mapas y encuentros. El lector distingue el borrador del DM del texto publicado al grupo. Cada escena narrativa puede marcarse como pendiente, en curso o completada. Los encuentros identificados desde una escena pasan a Combate como propuesta editable; el resultado vuelve a Director y el DM decide si completa la escena.
+
+**Grupo** reúne asistencia, preparación/listo/ayuda, estado de la sesión, temporizadores, recursos, progresión, votaciones, misiones, botín, descansos y seguimiento del grupo. El DM puede ensayar escenas/encuentros y cerrar una sesión con resumen, decisiones, recompensas y archivo.
+
+El DM también puede abrir la vista de jugador para revisar qué información es pública. Notas, tramas y secretos del DM se guardan en el estado privado de campaña; no se deben mover a estado público para resolver un problema de interfaz.
+
+### 7. Mesa del jugador (`/mesa`)
+
+Vista para quien juega, no para administrar las herramientas del DM.
+
+- Elegir personaje de la campaña y vincularlo con la sesión compartida.
+- Ver escena, misiones, diario, pistas conocidas, botín disponible, decisiones/votaciones y notas compartidas.
+- Ver ronda, turno, orden, personajes, condiciones, PG, objetivo actual y acciones disponibles cuando hay combate compartido.
+- Enviar avisos al DM: listo, pregunta o ayuda; indicar interés/participación cuando el flujo lo permita.
+- Responder propuestas de acciones, tiradas, descansos o recompensas que requieran la confirmación del jugador.
+- Abrir proyector (`?projector=1`) para mostrar escena y datos públicos. No debe mostrar secretos del DM, tiradas ocultas ni controles administrativos.
+
+### 8. Aprender (`/aprender`)
+
+Área segura de práctica para prueba, ataque y daño. Las tiradas usan el sistema de dados pero no alteran fichas, recursos ni campaña. Contiene nueve minitutoriales de turno, acciones, ataques, 0 PG, concentración, descansos, dificultad, presupuesto de encuentro y bloque de estadísticas. Las ayudas contextuales también aparecen junto a mecánicas relevantes.
+
+### 9. Cuenta (`/cuenta`)
+
+La cuenta es opcional; el juego local y las sesiones anónimas siguen siendo válidos.
+
+- Vincular el usuario anónimo de este dispositivo a correo/contraseña para conservar su identidad y membresías.
+- Iniciar sesión con una cuenta existente o recuperar contraseña.
+- Listar campañas asociadas a la identidad y mostrar su rol DM/jugador.
+- Elegir campañas locales para transferirlas a la cuenta. La transferencia crea una campaña remota y conserva la copia local.
+- Al cerrar sesión, se protegen campañas remotas y cambios pendientes antes de volver al modo invitado.
+
+Las campañas locales se migran por elección. Los PDF importados no se transfieren: sus archivos originales siguen en el navegador. La lista de campañas necesita `supabase_accounts.sql` aplicado en el proyecto Supabase y el proveedor Email/URLs configurados; preparar el SQL en el repo no significa que esté aplicado remotamente.
+
+## Funciones transversales y datos
+
+- **Campaña:** unidad que separa personajes, estado público y estado privado del DM. Cambiar campaña no debe mezclar fichas, progreso, encuentros ni registros.
+- **Sincronización:** Supabase Realtime/DB para campañas compartidas. Hay guardado local, estado de sincronización, reintento y revisión de conflictos por cambios. No se debe sobrescribir una copia local pendiente sin comparar.
+- **Identidad:** se puede jugar anónimamente. Una cuenta permanente permite recuperar membresías en otros dispositivos, pero no convierte automáticamente cada archivo local (por ejemplo, PDF de IndexedDB) en almacenamiento remoto.
+- **Permisos:** rol DM/propietario y rol jugador se aplican por campaña. Los secretos y datos privados requieren RLS y almacenamiento privado, no solamente ocultarse en React.
+- **PWA/offline:** instalable, adapta móvil/escritorio, conserva cambios locales y reintenta sincronizar al volver la conexión. Accesibilidad incluye tamaño/contraste, foco/teclado y respeto a movimiento reducido.
+- **Temas:** Obsidiana, Pergamino y Bosque. Conserva identidad y tokens de `src/index.css` y `tailwind.config.js`.
+
+## Estado de capacidades: ya existe, no duplicar
+
+Antes de proponer o implementar una función, comprueba esta lista y el código actual. Un cambio puede pulir o corregir el flujo existente, pero no debería crear una segunda versión del mismo sistema.
+
+- Fichas, Forja, inventario, rarezas, monedas, Grimorio, descansos, experiencia/hitos y flujo de nivelación.
+- Roles DM/jugador, campañas, invitaciones, sesiones anónimas, cuenta opcional, lista de campañas de cuenta y transferencia seleccionada de campañas locales.
+- Mesa de combate con iniciativa, turnos, daño/curación, efectos, estado de personajes, dados, mapa táctico, compartir con jugadores, recompensas y cierre confirmado.
+- Director de campaña con PDF/formateador, lector, posición narrativa, borradores/publicación, notas privadas, escenas vinculadas a recursos y paso revisable del encuentro a Combate.
+- Mesa del jugador con estado de combate/escena, avisos, misiones, votaciones, botín y proyector público.
+- Guardado local, sincronización y revisión de conflictos, respaldos, historiales, PWA, accesibilidad, preferencias de guía y práctica/tutoriales.
+- Desde el flujo de escena a combate ya se revisa la propuesta, se confirma el cierre y se puede devolver el resultado. No rehagas esa integración para añadir el progreso de escena.
+
+## Límites que una IA debe respetar
+
+1. No presentar una función existente como ausente sin buscar su pantalla, componente, utilidad y pruebas.
+2. No cambiar reglas, economía, progresión, permisos, formato de datos ni almacenamiento para resolver un problema visual. Si una decisión cambiaría una partida, aclarar primero.
+3. No añadir complejidad de navegación innecesaria. Reutilizar el flujo/pantalla y componentes existentes.
+4. No hacer que el parser de PDF avance la historia, otorgue PX, cierre escenas o cargue enemigos sin revisión del DM.
+5. No volver a otorgar recompensas al reintentar, reconectar o cerrar un mismo encuentro.
+6. Mantener separadas las vistas e información del DM y de jugadores, también en SQL/RLS.
+7. Mantener compatibles campañas y fichas existentes; incluir normalización para campos opcionales nuevos.
+8. No afirmar que una migración SQL fue aplicada, una prueba pasó, o un flujo visual fue verificado si no hay evidencia.
+9. No introducir credenciales ni secretos. Nunca usar una clave Supabase `service_role` en el frontend.
+10. Conservar trabajo local previo; revisar `git status`, `git diff` y `git diff --cached` antes de editar.
+
+## Dónde buscar en el código
+
+- Rutas y shell global: `src/App.jsx`, `src/components/AdventureNav.jsx`.
+- Estado de partida, campañas, autenticación y sincronización: `src/context/GameContext.jsx`.
+- Inicio/personajes: `src/pages/RosterPage.jsx`; creación: `src/pages/BuilderPage.jsx`; ficha: `src/pages/SheetPage.jsx`; Grimorio: `src/pages/GrimorioPage.jsx`.
+- Combate: `src/pages/CombatPage.jsx`, `src/pages/combat/`, `src/components/SceneEncounter.jsx`, `src/components/EncounterBalance.jsx`.
+- Dirección y campaña: `src/pages/DmPage.jsx`, `src/pages/TablePage.jsx`, `src/components/CampaignReader.jsx`, `src/components/ScenePaths.jsx`, `src/components/CampaignPdfPanel.jsx`.
+- Reglas y cálculos: `src/utils/`, datos: `src/data/`. Reutiliza funciones de reglas y recompensas en vez de calcular distinto en cada vista.
+- Cuentas: `src/pages/AccountPage.jsx`, `src/lib/supabase.js`, `supabase_accounts.sql`.
+- Mapa rápido para instalación y comprobaciones: `README.md`. Guía de identidad gráfica: `brand/death-and-plays/README.md`.
+
+## Comprobaciones de entrega
+
+Elige las pruebas según el cambio y comunica resultados reales. Para una interfaz, revisar el flujo en móvil y escritorio si hay navegador disponible; si no, indicar el límite. Para progresión/recompensas, probar caso válido, cancelación y reintento sin doble aplicación. Para la mesa remota, revisar perfiles independientes/RLS y distinguir prueba local de cambio remoto.
+
+Comandos base del repo: `npm run lint`, `npm test` y `npm run build`. La validación de Supabase usa `node tools/validate-multiplayer.mjs` con Node 22 y PostgreSQL efímero. No afirmar que prueba Realtime si solo valida SQL.
