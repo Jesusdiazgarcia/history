@@ -430,7 +430,7 @@
 .director-mode__narration:focus { border-color: var(--accent-gold); box-shadow: 0 0 0 2px var(--ambient-gold); }
 .director-mode__narration-actions { margin-top: 0.55rem; color: var(--text-muted); font-size: 0.75rem; }
 .director-mode__narration-actions span { display: inline-flex; align-items: center; gap: 0.3rem; }
-.director-mode__narration-actions button { min-height: 2.25rem; }
+.director-mode__narration-actions button { min-height: 2.75rem; }
 .director-mode__scene-grid { display: grid; grid-template-columns: 1fr 0.92fr; gap: 0.65rem; margin-top: 0.8rem; }
 .director-mode__private-note, .director-mode__markers { min-width: 0; min-height: 10rem; padding: 0.8rem; border: 1px solid var(--border-subtle); border-radius: 0.5rem; }
 .director-mode__private-note { background: linear-gradient(135deg, color-mix(in srgb, var(--semantic-danger) 10%, var(--bg-surface-1)), var(--bg-surface-1)); }
@@ -438,12 +438,12 @@
 .director-mode__private-note > div span { display: inline-flex; align-items: center; gap: 0.3rem; }
 .director-mode__private-note h3 { margin-top: 0.75rem; color: var(--text-primary); font-family: var(--font-display); font-size: 1.25rem; }
 .director-mode__private-note p { margin-top: 0.35rem; color: var(--text-secondary); font-size: 0.75rem; line-height: 1.45; }
-.director-mode__private-note button { display: inline-flex; align-items: center; gap: 0.25rem; margin-top: 0.75rem; border: 0; color: var(--accent-gold); background: transparent; font-size: 0.75rem; font-weight: 700; }
+.director-mode__private-note button { display: inline-flex; min-height: 2.75rem; align-items: center; gap: 0.25rem; margin-top: 0.5rem; padding-inline: 0.25rem; border: 0; color: var(--accent-gold); background: transparent; font-size: 0.75rem; font-weight: 700; }
 .director-mode__markers { background: var(--bg-surface-1); }
 .director-mode__markers > p { margin-top: 0.85rem; color: var(--text-muted); font-size: 0.72rem; line-height: 1.4; }
 .director-mode__markers ul { display: grid; gap: 0.4rem; margin-top: 0.7rem; }
 .director-mode__markers li { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.4rem; color: var(--text-secondary); font-size: 0.75rem; }
-.director-mode__markers button { display: inline-flex; align-items: center; gap: 0.2rem; border: 0; color: var(--accent-gold); background: transparent; font-size: 0.75rem; font-weight: 700; }
+.director-mode__markers button { display: inline-flex; min-height: 2.75rem; align-items: center; gap: 0.2rem; padding-inline: 0.25rem; border: 0; color: var(--accent-gold); background: transparent; font-size: 0.75rem; font-weight: 700; }
 .director-mode__sidebar { display: grid; gap: 0.65rem; }
 .director-mode__sidebar > article { padding: 0.8rem; }
 .director-mode__encounter { background: linear-gradient(135deg, var(--ambient-gold), var(--bg-surface-2)) !important; }
@@ -451,12 +451,12 @@
 .director-mode__encounter > div span { display: inline-flex; align-items: center; gap: 0.3rem; }
 .director-mode__encounter h3 { margin-top: 0.7rem; color: var(--text-primary); font-family: var(--font-display); font-size: 1.3rem; line-height: 1; }
 .director-mode__encounter p { margin-top: 0.4rem; color: var(--text-secondary); font-size: 0.72rem; line-height: 1.4; }
-.director-mode__encounter button { width: 100%; min-height: 2.35rem; margin-top: 0.8rem; }
+.director-mode__encounter button { width: 100%; min-height: 2.75rem; margin-top: 0.8rem; }
 .director-mode__decision > span { color: var(--text-secondary); text-transform: none; letter-spacing: 0; }
 .director-mode__decision form { display: grid; gap: 0.45rem; margin-top: 0.65rem; }
 .director-mode__decision input { width: 100%; min-height: 2.75rem; border: 1px solid var(--border-subtle); border-radius: 0.4rem; padding: 0 0.65rem; outline: 0; color: var(--text-primary); background: var(--bg-surface-1); font-size: 0.8rem; }
 .director-mode__decision input:focus { border-color: var(--accent-gold); }
-.director-mode__decision button { min-height: 2.25rem; border: 1px solid var(--border-ornate); color: var(--accent-gold); background: var(--bg-surface-1); }
+.director-mode__decision button { min-height: 2.75rem; border: 1px solid var(--border-ornate); color: var(--accent-gold); background: var(--bg-surface-1); }
 .director-mode__decision button:disabled { opacity: 0.45; }
 .director-mode__decision p { display: flex; align-items: flex-start; gap: 0.25rem; margin-top: 0.55rem; color: var(--text-secondary); font-size: 0.75rem; line-height: 1.45; }
 .director-mode__decision p .material-symbols-outlined { flex: 0 0 auto; color: var(--semantic-hp); }

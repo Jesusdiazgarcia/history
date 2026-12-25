@@ -740,7 +740,7 @@ export default function GrimorioPage() {
                   <button
                     key={key}
                     onClick={() => setFilter(key)}
-                    className={`px-md py-xs rounded-full text-label-sm ${
+                    className={`min-h-11 px-md rounded-full text-label-sm ${
                       filter === key
                         ? 'bg-accent-gold text-on-accent-gold font-semibold'
                         : 'bg-surface-2 text-text-secondary hover:text-text-primary'

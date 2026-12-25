@@ -147,11 +147,13 @@ export function previewLevel(char, form, milestones = false) {
     if (ft.prerequisite === 'dex-13') return Number(char.stats?.des) >= 13;
     return false;
   };
-  const feats = FEATS.filter(ft => ft.category === 'general' && meetsFeatPrerequisite(ft) &&
+  const feats = FEATS.filter(ft => (ft.category === 'general' ||
+    (ft.category === 'origin' && ft.repeatable)) && meetsFeatPrerequisite(ft) &&
     (ft.repeatable || !char.traits?.some(t =>
       t.name === 'Dote: ' + ft.name || t.name === ft.name ||
       (ft.legacyName && t.name === 'Dote: ' + ft.legacyName) || (ft.id === 'duro' && t.name?.includes('Duro')))));
   const feat = asi && form.asiMode === 'feat' && feats.find(ft => ft.id === form.featId);
+  const featGrantsAbilityIncrease = Boolean(feat?.abilities?.length && feat.abilities[0] !== 'asi');
   const stats = { ...char.stats };
   let error = '';
   if (choice.blocked) error = 'Necesitas al menos 13 en los atributos indicados para añadir esta clase.';
@@ -167,8 +169,8 @@ export function previewLevel(char, form, milestones = false) {
       } else {
         for (const key of keys) stats[key] = Number(stats[key]) + points;
       }
-    } else if (asiMode === 'feat' && !feat) error = 'Elige una dote general que todavía no tengas.';
-    else if (asiMode === 'feat' && feat?.abilities?.[0] !== 'asi' &&
+    } else if (asiMode === 'feat' && !feat) error = 'Elige una dote disponible para este nivel.';
+    else if (asiMode === 'feat' && featGrantsAbilityIncrease &&
       (!feat?.abilities?.includes(form.featAbility) && !feat?.abilities?.includes('any') ||
         !ATTRS.some(a => a.key === form.featAbility && Number(stats[a.key]) < 20))) {
       error = 'Elige una característica válida para la dote. Debe quedar por debajo de 20.';
@@ -177,7 +179,7 @@ export function previewLevel(char, form, milestones = false) {
       error = 'Elige una característica que todavía pueda aumentar.';
     }
     else if (!['feat', 'none'].includes(asiMode)) error = 'Elige una mejora, una dote u omitir antes de confirmar.';
-    if (!error && asiMode === 'feat' && feat?.abilities?.[0] !== 'asi') {
+    if (!error && asiMode === 'feat' && featGrantsAbilityIncrease) {
       stats[form.featAbility] = Number(stats[form.featAbility]) + 1;
     }
   }
@@ -287,7 +289,7 @@ export function previewLevel(char, form, milestones = false) {
         ...(feat.id === 'tocado-hadas' ? [200] : []), ...(feat.id === 'tocado-sombras' ? [41] : []),
         ...(feat.id === 'telepatico' ? [201] : []), ...featChoices.spells])],
     } : {}),
-    ...(feat?.id === 'habilidoso-general' ? {
+    ...(['diestro', 'habilidoso-general'].includes(feat?.id) ? {
       skills: { ...(char.skills || {}), ...Object.fromEntries(featChoices.skills.map(key => [key, 1])) },
       toolProficiencies: [...new Set([...(char.toolProficiencies || []), ...featChoices.tools])],
     } : {}),

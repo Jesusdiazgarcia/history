@@ -15,6 +15,7 @@ import { indexSceneLinks } from '../utils/sceneLinks';
 import { SceneMusic } from '../components/Atmosphere';
 import DynamicAmbienceControl from '../components/DynamicAmbienceControl';
 import ScenePaths, { PrepareCreature } from '../components/ScenePaths';
+import MechanicHelp from '../components/MechanicHelp';
 import { groupStatBlocks } from '../utils/pdfText';
 import RulesModal from '../components/RulesModal';
 import DmToolsPanel from '../components/DmToolsPanel';
@@ -356,7 +357,10 @@ function DirectorMode({
           <summary className="cursor-pointer py-sm font-semibold text-accent-gold">
             {scene ? 'Preparar texto para los jugadores' : 'Escribir escena manual'}
           </summary>
-          <div className="director-mode__stage-topline"><span><Icon name="record_voice_over" size={17} /> Texto para narrar</span><span>{unchanged ? 'Publicado' : 'Borrador privado'}</span></div>
+          <div className="director-mode__stage-topline">
+            <span><Icon name="record_voice_over" size={17} /> Texto para narrar</span>
+            <span className="flex items-center gap-xs"><span>{unchanged ? 'Publicado' : 'Borrador privado'}</span><MechanicHelp ids={['scene-visibility']} /></span>
+          </div>
           <input aria-label="Título de la escena" placeholder="Título de la escena" value={sceneTitle} onChange={e => edit({ title: e.target.value })} className="director-mode__title-input" />
           {scene && (scene.passages?.length || scene.narration) ? <details open className="mt-sm rounded bg-surface-1 p-sm text-body-sm">
             <summary className="cursor-pointer text-accent-gold">Extractos de la guía · selecciona qué narrar</summary>
@@ -1824,6 +1828,21 @@ export default function DmPage() {
             </div>
             {activeBook && (sessionFocus ? (
               <div className="mt-md">
+                {(() => {
+                  const lastRead = topics.director?.lastRead?.[activeBook.id];
+                  return lastRead?.title ? (
+                    <div className="mb-sm flex flex-wrap items-center justify-between gap-xs rounded-lg border border-outline/30 bg-surface-2 px-sm py-xs">
+                      <p className="min-w-0 text-label-sm text-text-secondary">
+                        <Icon name="bookmark" size={15} className="mr-xs inline text-accent-gold" />
+                        Lectura guardada · <strong className="text-text-primary">{lastRead.title}</strong>
+                        {Number.isInteger(lastRead.page) && lastRead.page >= 0 ? ` · pasaje ${lastRead.page + 1}` : ''}
+                      </p>
+                      <button type="button" onClick={openDirector} className="min-h-11 shrink-0 rounded px-sm text-label-sm font-semibold text-accent-gold hover:bg-surface-1">
+                        Retomar en Director
+                      </button>
+                    </div>
+                  ) : null;
+                })()}
                 <DirectorMode key={topicsKey + activeBook.id} {...directorProps} readingOnly />
               </div>
             ) : (

@@ -2788,7 +2788,7 @@ export default function SheetPage() {
                   Consolidar en PO
                 </button>
               </div>
-              <div className="grid grid-cols-5 gap-xs">
+              <div className="grid grid-cols-3 gap-xs sm:grid-cols-5">
                 {COINS.map((coin) => (
                   <div
                     key={coin.key}

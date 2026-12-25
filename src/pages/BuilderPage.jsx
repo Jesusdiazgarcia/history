@@ -533,7 +533,7 @@ function Forge({ draftKey, onReset }) {
     >
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-md py-sm sm:px-lg sm:py-md flex flex-wrap items-center justify-between gap-sm sm:gap-md">
-          <button onClick={goBack} title="Volver" className="flex items-center gap-sm text-left">
+          <button onClick={goBack} title="Volver" className="flex min-h-11 items-center gap-sm text-left">
             <Icon name="arrow_back" className="text-accent-gold" />
             <div className="w-10 h-10 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
               <Icon name="shield_person" size={22} />
@@ -585,7 +585,7 @@ function Forge({ draftKey, onReset }) {
               onClick={inspireCharacter}
               aria-label="Generar un personaje de inspiración"
               title="Generar un personaje de inspiración"
-              className="inline-flex items-center gap-xs px-md py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg"
+              className="inline-flex min-h-11 items-center gap-xs px-md rounded bg-surface-2 border border-accent-gold/50 text-accent-gold hover:bg-surface-hover text-label-lg"
             >
               <Icon name="auto_awesome" size={16} />
               <span className="hidden sm:inline">Inspiración</span>
@@ -613,12 +613,12 @@ function Forge({ draftKey, onReset }) {
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-28 lg:pb-lg">
         <details className="mb-md rounded-lg border-subtle bg-surface-1 p-md">
-          <summary className="cursor-pointer text-accent-gold">Creación guiada · {cls.name} · {hpMax} PG · CA {finalAc}</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center text-accent-gold">Creación guiada · {cls.name} · {hpMax} PG · CA {finalAc}</summary>
           <p className="my-sm text-text-secondary">¿Cómo quieres jugar? Al elegir una clase se recomiendan habilidades y atributos. Puedes ajustarlos en los pasos siguientes.</p>
           <div className="flex flex-wrap gap-xs">{Object.keys(playStyles).map(label => <button key={label} aria-pressed={style === label}
-            className="rounded bg-surface-2 p-sm aria-pressed:text-accent-gold" onClick={() => setStyle(label)}>{label}</button>)}</div>
+            className="min-h-11 rounded bg-surface-2 px-sm py-xs aria-pressed:text-accent-gold" onClick={() => setStyle(label)}>{label}</button>)}</div>
           {CLASSES.filter(c => playStyles[style]?.includes(c.name)).map(c => <button key={c.name}
-            className="mt-sm block rounded border-subtle bg-surface-2 p-sm text-left" onClick={() => { chooseClass(c); distributeRecommended(c); toast('Clase y atributos recomendados aplicados', 'gold'); }}>
+            className="mt-sm block min-h-11 rounded border-subtle bg-surface-2 p-sm text-left" onClick={() => { chooseClass(c); distributeRecommended(c); toast('Clase y atributos recomendados aplicados', 'gold'); }}>
             <strong className="text-accent-gold">{c.name} · {RECOMMENDED_ATTRS[c.name]?.join(' / ').toUpperCase()}</strong> {c.desc}
           </button>)}
           <button type="button" className="mt-md min-h-11 text-text-secondary hover:text-semantic-danger" onClick={() => setConfirmDiscardDraft(true)}>Descartar borrador local</button>
@@ -983,18 +983,18 @@ function Forge({ draftKey, onReset }) {
                   <p className="text-label-sm text-text-secondary">
                     Los valores recomendados favorecen a {cls.name}; las mejoras del trasfondo ya están incluidas.
                   </p>
-                  <div className="flex gap-sm">
+                  <div className="flex flex-wrap gap-sm">
                     <button
                       type="button"
                       onClick={resetPoints}
-                      className="px-md py-sm rounded bg-surface-2 border-subtle text-text-secondary hover:text-text-primary text-label-sm"
+                      className="min-h-11 rounded bg-surface-2 px-md text-text-secondary hover:text-text-primary text-label-sm"
                     >
                       Reiniciar
                     </button>
                     <button
                       type="button"
                       onClick={() => distributeRecommended()}
-                      className="px-md py-sm rounded bg-accent-gold/15 border border-accent-gold/45 text-accent-gold hover:bg-accent-gold/25 text-label-sm font-semibold"
+                      className="min-h-11 rounded border border-accent-gold/45 bg-accent-gold/15 px-md text-accent-gold hover:bg-accent-gold/25 text-label-sm font-semibold"
                     >
                       Usar distribución sugerida
                     </button>

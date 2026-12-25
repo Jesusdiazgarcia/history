@@ -1,4 +1,6 @@
 import Icon from './Icon';
+import MechanicHelp from './MechanicHelp';
+import { actionProblem } from '../utils/combatGuidance';
 import { canAct, remainingMovement } from '../utils/turnOptions';
 import { effectiveSpeedMeters } from '../utils/character';
 
@@ -21,6 +23,7 @@ export default function TurnBudget({ hero, entry, className = '' }) {
   const remaining = remainingMovement(hero, entry);
   const moved = Math.max(0, Number(entry.movedMeters) || 0);
   const canMove = canAct(hero, entry);
+  const blockedReason = canMove ? '' : actionProblem(hero, entry);
   const movementState = entry.movementUsed
     ? { label: 'Usado', icon: 'check_circle', className: 'text-text-muted border-outline/30 bg-surface-2' }
     : !canMove
@@ -31,7 +34,10 @@ export default function TurnBudget({ hero, entry, className = '' }) {
 
   return (
     <section aria-label="Recursos de tu turno" aria-live="polite" className={`rounded-lg border border-accent-gold/30 bg-surface-2/60 p-sm ${className}`}>
-      <h3 className="mb-xs text-label-sm font-semibold uppercase tracking-wide text-accent-gold">Recursos del turno</h3>
+      <div className="mb-xs flex items-center justify-between gap-xs">
+        <h3 className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">Recursos del turno</h3>
+        <MechanicHelp ids={['turn-budget']} />
+      </div>
       <div className="grid grid-cols-2 gap-xs lg:grid-cols-4">
         {resources.map(([field, label, icon]) => {
           const state = stateFor(hero, entry, entry[field], field === 'bonusActionUsed');
@@ -54,6 +60,10 @@ export default function TurnBudget({ hero, entry, className = '' }) {
           </div>
         </div>
       </div>
+      {blockedReason && <p role="status" className="mt-xs flex items-start gap-xs rounded border border-semantic-warning/30 bg-semantic-warning/5 p-xs text-label-sm text-semantic-warning">
+        <Icon name="info" size={16} className="mt-0.5 shrink-0" />
+        <span>No puedes actuar ahora: {blockedReason}</span>
+      </p>}
       <p className="mt-xs text-label-sm text-text-secondary">La acción adicional requiere un rasgo o conjuro que la permita. La reacción necesita un desencadenante.</p>
     </section>
   );

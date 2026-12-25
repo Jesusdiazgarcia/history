@@ -6,6 +6,7 @@ import { createCampaignBackup, normalizeCampaignBackup } from './campaignBackup'
 import { assignLootOffer, toggleLootInterest } from './campaignInteractions';
 import { Chronicle } from '../components/CombatLink';
 import MechanicHelp from '../components/MechanicHelp';
+import TurnBudget from '../components/TurnBudget';
 import { CONTEXTUAL_TIPS } from '../data/contextualTips';
 
 it('presenta cuatro acciones sin perder la elección, el plan ni herramientas secundarias',()=>{
@@ -33,6 +34,14 @@ it('la crónica aclara los recursos gastados y distingue las acciones revertidas
 it('el catálogo manual conserva todos los consejos aunque ya se hayan leído',()=>{
   const html=renderToStaticMarkup(<MechanicHelp/>);
   for(const tip of Object.values(CONTEXTUAL_TIPS)) expect(html).toContain(tip.title);
+});
+it('explica junto a los recursos por qué un personaje no puede actuar',()=>{
+  const html=renderToStaticMarkup(<TurnBudget
+    hero={{ hp: { current: 8 }, speed: 9, conditions: ['Paralizado'] }}
+    entry={{ conditions: [] }}
+  />);
+  expect(html).toContain('No puedes actuar ahora: Paralizado');
+  expect(html).toContain('Ver ayuda: Recursos del turno');
 });
 it('reparte PX, monedas y botín al cierre y conserva los resultados al restaurar',()=>{
   const roster=['ada','bea','cris'].map(id=>({id,level:1,exp:0,coins:{po:0},hp:{current:12}}));

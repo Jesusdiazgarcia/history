@@ -46,7 +46,7 @@ describe('Asistente de nivel', () => {
     expect(plan(c, 'Mago', { hpMode: 'roll', rolledDie: 3 }).gain).toBe(9);
   });
 
-  it('muestra dotes por entrenamiento de armadura y permite repetir Habilidoso', () => {
+  it('muestra dotes por entrenamiento de armadura y permite repetir Habilidoso con sus elecciones', () => {
     const baseAtAsi = (classLine, extra = {}) => ({
       ...hero, level: 3, classLine, exp: 2700, ...extra,
     });
@@ -67,11 +67,17 @@ describe('Asistente de nivel', () => {
     const alreadySkilled = baseAtAsi('Guerrero 3', {
       traits: [{ name: 'Dote: Habilidoso' }],
     });
-    expect(available(alreadySkilled)).toContain('habilidoso-general');
+    expect(available(alreadySkilled)).toContain('diestro');
+    expect(available(alreadySkilled)).not.toContain('habilidoso-general');
     const repeated = plan(alreadySkilled, 'Guerrero', {
-      asiMode: 'feat', featId: 'habilidoso-general', featAbility: 'int',
+      asiMode: 'feat', featId: 'diestro',
+      featSkills: ['acrobacias', 'historia'],
+      featTools: ['Herramientas de alquimista'],
     });
-    expect(repeated.next?.stats.int).toBe(15);
+    expect(repeated.next?.stats).toEqual(alreadySkilled.stats);
+    expect(repeated.next?.skills).toMatchObject({ acrobacias: 1, historia: 1 });
+    expect(repeated.next?.toolProficiencies).toContain('Herramientas de alquimista');
+    expect(repeated.next?.traits.at(-1)).toMatchObject({ featId: 'diestro', name: 'Dote: Habilidoso' });
     expect(repeated.next?.traits.filter(trait => trait.name === 'Dote: Habilidoso')).toHaveLength(2);
   });
 

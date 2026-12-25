@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { filterStoryIndex, moveReading, storyIndex, storyPages } from '../utils/campaignReading';
 import { sceneOverrideKey } from '../utils/pdfText';
 import Icon from './Icon';
+import MechanicHelp from './MechanicHelp';
 
 function StoryIndex({ source, index, go, director, bookId }) {
   const [query, setQuery] = useState('');
@@ -137,7 +138,10 @@ export default function CampaignReader({ source, book, index, director, onSave }
     <article className="campaign-reader" aria-label="Trama privada del DM" ref={reader}>
       <header>
         <span><Icon name="auto_stories" size={18} /> Trama · Solo DM</span>
-        <span>{book.module && scene.suggestion ? 'Guía breve · ' : ''}Escena {index + 1} de {scenes.length} · Pasaje {page + 1} de {pages.length}</span>
+        <div className="flex items-center gap-xs">
+          {book.module && scene.suggestion ? 'Guía breve · ' : ''}Escena {index + 1} de {scenes.length} · Pasaje {page + 1} de {pages.length}
+          <MechanicHelp ids={['campaign-reading']} />
+        </div>
       </header>
       <details ref={contents} className="campaign-reader__index"
         onToggle={event => setOpen(event.currentTarget.open)}

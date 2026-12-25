@@ -74,6 +74,26 @@ export const CONTEXTUAL_TIPS = {
     icon: 'trending_up',
     text: 'Al subir de nivel aumentan tus PG máximos y desbloqueas los rasgos de tu clase en ese nivel. Revisa el árbol de progresión de tu ficha.',
   },
+  'campaign-reading': {
+    title: 'Continuar la lectura',
+    icon: 'auto_stories',
+    text: 'El Director guarda la aventura, escena y pasaje actuales. Avanzar o buscar en el índice no publica nada en la mesa; solo el borrador que compartas llega a los jugadores.',
+  },
+  'scene-visibility': {
+    title: 'Borrador privado y escena pública',
+    icon: 'visibility',
+    text: 'El borrador y las notas de escena son privados para el DM. «Publicar escena» comparte el título y el texto narrable con la mesa; revísalos antes de confirmar.',
+  },
+  'turn-budget': {
+    title: 'Recursos del turno',
+    icon: 'bolt',
+    text: 'La acción, la acción adicional, la reacción y el movimiento se controlan por separado. Una acción adicional requiere una regla que la conceda; la reacción necesita un desencadenante. Si algo está bloqueado, el motivo aparece aquí.',
+  },
+  'session-status': {
+    title: 'Estado de la partida',
+    icon: 'dashboard',
+    text: 'La escena indicada es la que el DM compartió con la mesa. Si hay combate, verás la ronda y quién tiene el turno. El estado de sincronización corresponde a esta campaña.',
+  },
   cooperation: {
     title: 'Planes cooperativos',
     icon: 'handshake',

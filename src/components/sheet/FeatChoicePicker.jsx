@@ -40,6 +40,7 @@ export default function FeatChoicePicker({ featId, char, form, setForm }) {
   const skillOptions = SKILLS.filter(skill => !Number(char.skills?.[skill.key]));
   const selectedTools = new Set(char.toolProficiencies || []);
   const featIds = {
+    diestro: true,
     'habilidoso-general': true,
     'experto-habilidades': true,
     'adepto-elemental': true,
@@ -53,7 +54,7 @@ export default function FeatChoicePicker({ featId, char, form, setForm }) {
 
   return (
     <section aria-label={`Elecciones para ${featId}`} className="mt-sm rounded-lg border border-accent-gold/35 bg-surface-2 p-sm">
-      {featId === 'habilidoso-general' && <MultiChoice title="Competencias de Habilidoso"
+      {['diestro', 'habilidoso-general'].includes(featId) && <MultiChoice title="Competencias de Habilidoso"
         help="Elige tres habilidades o herramientas distintas. Las competencias que ya tienes no se pueden repetir."
         options={[
           ...skillOptions.map(skill => ({ value: `skill:${skill.key}`, label: skill.name })),

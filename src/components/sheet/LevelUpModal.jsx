@@ -2,12 +2,14 @@ import { useEffect, useRef } from 'react';
 import { useGame } from '../../context/GameContext';
 import { focusByClass } from '../../utils/guide';
 import Icon from '../Icon';
+import MechanicHelp from '../MechanicHelp';
 import AppSelect from '../AppSelect';
 import FeatPicker from './FeatPicker';
 import FeatChoicePicker from './FeatChoicePicker';
 import SubclassOptions from './SubclassOptions';
 import LevelDecisions from './LevelDecisions';
-import { ATTRS, CLASSES } from '../../data/dndData';
+import { ATTRS, CLASSES, SPELLS } from '../../data/dndData';
+import { SKILLS } from '../../data/skills';
 import { mod, signed } from '../../utils/character';
 import { levelChanges } from '../../utils/progression';
 import { levelForm } from '../../utils/levelUp';
@@ -77,6 +79,41 @@ export default function LevelUpModal({ preview, onClose, onConfirm, char, form, 
   const { className, classLevel, die, abilities } = promotion || {};
   const art = CLASSES.find(c => c.name === className)?.art;
   const changes = after ? levelChanges(char, after, ATTRS) : [];
+  const selectedFeat = feats?.find((feat) => feat.id === form.featId);
+  const featSelections = [
+    ...(form.featSkills || []).map((key) => SKILLS.find((skill) => skill.key === key)?.name || key),
+    ...(form.featTools || []),
+    ...(form.featExpertise ? [`Pericia: ${SKILLS.find((skill) => skill.key === form.featExpertise)?.name || form.featExpertise}`] : []),
+    ...(form.featSpells || []).map((id) => SPELLS.find((spell) => Number(spell.id) === Number(id))?.name || `Conjuro ${id}`),
+    ...(form.featElement ? [form.featElement] : []),
+    ...(form.featWeapons || []),
+  ];
+  const classChoiceSummary = [
+    ...(decisions?.groups || []).flatMap((group) => {
+      const selected = new Set(group.selected || []);
+      const labels = (group.options || []).filter((option) => selected.has(option.value)).map((option) => option.label);
+      return labels.length ? [`${group.title}: ${labels.join(', ')}`] : [];
+    }),
+    ...(decisions?.features || []).flatMap((feature) => {
+      const selected = feature.options?.find((option) => option.value === feature.selected);
+      return selected ? [`${feature.title}: ${selected.label}`] : [];
+    }),
+    ...Object.values(decisions?.spells || {}).flatMap((group) => {
+      const selected = new Set(group.selected || []);
+      const labels = (group.options || []).filter((option) => selected.has(option.value)).map((option) => option.label);
+      return labels.length ? [`${group.title}: ${labels.join(', ')}`] : [];
+    }),
+    ...(decisions?.replacements || []).flatMap((replacement) => {
+      const selected = replacement.toOptions?.find((option) => String(option.value) === String(replacement.to));
+      return selected ? [`${replacement.title}: ${selected.label}`] : [];
+    }),
+  ];
+  const reviewSummary = [
+    ...(form.subclass ? [`Subclase: ${form.subclass}`] : []),
+    ...(selectedFeat ? [`Dote: ${selectedFeat.name}${featSelections.length ? ` · ${featSelections.join(', ')}` : ''}`] : []),
+    ...(form.asiMode === 'none' ? ['Mejora de característica: omitida'] : []),
+    ...classChoiceSummary,
+  ];
   const focus = focusByClass[className];
   const roll = async () => {
     const rolledDie = await onRollHitDie(die);
@@ -132,7 +169,13 @@ export default function LevelUpModal({ preview, onClose, onConfirm, char, form, 
               fightingStyles: [], maneuvers: [], invocations: [], metamagic: [], expertise: [],
               classFeatureChoices: {}, cantrips: [], spells: [], tomeCantrips: [], tomeRituals: [], replacements: {} }))} />}
 
-          {asi && <Improvement char={char} form={form} setForm={setForm} feats={feats} />}
+          {asi && <>
+            <div className="mb-xs flex items-center justify-between gap-xs">
+              <span className="text-label-sm text-text-secondary">Característica, dote y elecciones de clase</span>
+              <MechanicHelp ids={['level-up']} />
+            </div>
+            <Improvement char={char} form={form} setForm={setForm} feats={feats} />
+          </>}
 
           <LevelDecisions decisions={decisions} form={form} setForm={setForm} />
 
@@ -152,6 +195,12 @@ export default function LevelUpModal({ preview, onClose, onConfirm, char, form, 
                 <div><strong>{title}</strong><p>{desc}</p></div>
               </div>
             ))}
+            {reviewSummary.length > 0 && <div className="mt-xs rounded-lg border border-outline/30 bg-surface-2 p-sm">
+              <h4 className="text-label-sm font-semibold uppercase tracking-wide text-text-secondary">Elecciones que se aplicarán</h4>
+              <ul className="mt-xs flex flex-col gap-1 text-body-sm text-text-primary">
+                {reviewSummary.map((item, index) => <li key={`${index}-${item}`} className="flex gap-xs"><Icon name="check" size={16} className="mt-0.5 shrink-0 text-semantic-hp" />{item}</li>)}
+              </ul>
+            </div>}
             {!abilities.length && !changes.length && <p className="mt-xs text-text-secondary">
               {asi && !form.asiMode ? 'Elige una mejora para ver su efecto.' : 'Este nivel aumenta tus PG y tus dados de golpe.'}
             </p>}

@@ -17,6 +17,7 @@ export const WEAPON_MASTERY_OPTIONS = [
 ];
 
 export const FEAT_CHOICE_RULES = {
+  diestro: { skills: 3, tools: 3, total: 3 },
   'habilidoso-general': { skills: 3, tools: 3, total: 3 },
   'experto-habilidades': { skillProficiency: 1, expertise: 1 },
   resiliente: { savingThrow: true },

@@ -11,6 +11,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import PromptDialog from '../components/PromptDialog';
 import AppHeader, { BrandMark } from '../components/AppHeader';
 import SetupChecklist from '../components/SetupChecklist';
+import MechanicHelp from '../components/MechanicHelp';
 import { readHeroId } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import WelcomeTutorial from '../components/WelcomeTutorial';
@@ -1168,6 +1169,27 @@ export default function RosterPage() {
               />
               <span className="min-w-0 truncate">{nextStep.action}</span>
             </button>
+            <section aria-label="Estado actual de la partida" className="mt-md rounded-lg border border-outline/30 bg-surface-2/70 p-sm">
+              <div className="flex items-center justify-between gap-xs">
+                <h3 className="text-label-sm font-semibold uppercase tracking-wide text-text-secondary">Estado de la partida</h3>
+                <MechanicHelp ids={['session-status']} />
+              </div>
+              <dl className="mt-xs grid gap-xs sm:grid-cols-2">
+                {[
+                  ['Campaña', activeCampaign?.name || 'Sin campaña activa'],
+                  ['Escena para la mesa', scene || campaignState.playerInfo?.session?.sceneTitle || 'Sin escena publicada'],
+                  ['Combate', table?.turns?.length
+                    ? `Ronda ${table.round || 1} · ${table.activeName || 'turno pendiente'}`
+                    : 'Sin combate activo'],
+                  ['Sincronización', activeCampaign?.isRemote ? syncLabel : 'Solo este dispositivo'],
+                ].map(([label, value]) => (
+                  <div key={label} className="min-w-0 rounded border border-outline/25 bg-surface-1 px-sm py-xs">
+                    <dt className="text-label-sm text-text-muted">{label}</dt>
+                    <dd className="mt-0.5 break-words text-label-sm font-semibold text-text-primary">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
             {joinedCampaign?.id === campaignId && (
               <div className="mt-md rounded-lg border border-semantic-hp/35 bg-semantic-hp/10 p-sm" role="status" aria-live="polite">
                 <div className="flex items-start gap-sm">
@@ -1487,7 +1509,7 @@ export default function RosterPage() {
                   onClick={() => {
                     if (restParty('short')) toast('Descanso corto completado. Para recuperar PG, gasta dados de golpe en cada ficha.', 'gold');
                   }}
-                  className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
+                  className="inline-flex min-h-11 items-center gap-xs px-sm rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                 >
                   <Icon name="coffee" size={14} />
                   Descanso Corto del Grupo
@@ -1497,7 +1519,7 @@ export default function RosterPage() {
                 type="button"
                 onClick={exportFullCampaign}
                 disabled={exportingBackup || importingFile}
-                className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
+                className="inline-flex min-h-11 items-center gap-xs px-sm rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
               >
                 <Icon name="save" size={14} />
                 {exportingBackup ? 'Preparando respaldo…' : 'Respaldo Campaña'}
@@ -1506,7 +1528,7 @@ export default function RosterPage() {
                 <button
                   type="button"
                   onClick={copySessionSummary}
-                  className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
+                  className="inline-flex min-h-11 items-center gap-xs px-sm rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                 >
                   <Icon name="summarize" size={14} />
                   Resumen de Sesión
@@ -1536,12 +1558,12 @@ export default function RosterPage() {
                   min="1"
                   value={groupCheck.dc}
                   onChange={(e) => setGroupCheck((g) => ({ ...g, dc: e.target.value }))}
-                  className="w-14 px-xs py-1 rounded bg-surface-1 border-subtle text-label-sm text-text-primary tabular-data"
+                  className="min-h-11 w-16 px-xs rounded bg-surface-1 border-subtle text-label-sm text-text-primary tabular-data"
                 />
                 <button
                   type="button"
                   onClick={runGroupCheck}
-                  className="px-sm py-1 rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold"
+                  className="min-h-11 rounded bg-accent-gold px-sm text-on-accent-gold text-label-sm font-semibold"
                 >
                   Tirar grupo
                 </button>

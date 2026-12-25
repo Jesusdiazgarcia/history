@@ -4537,7 +4537,7 @@ export default function CombatPage() {
                     recordUndo('descanso corto');
                     if (restParty('short')) toast('Descanso corto completado. Para recuperar PG, gasta dados de golpe en cada ficha.', 'gold');
                   }}
-                  className="py-xs px-sm rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
+                  className="min-h-11 rounded bg-surface-2 px-sm border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                 >
                   Descanso Corto
                 </button>
@@ -4547,12 +4547,12 @@ export default function CombatPage() {
                     recordUndo('descanso largo');
                     if (restParty('long')) toast('Descanso largo completado para toda la campaña.', 'heal');
                   }}
-                  className="py-xs px-sm rounded bg-semantic-hp/15 border border-semantic-hp/50 text-semantic-hp text-label-sm font-semibold hover:bg-semantic-hp/25"
+                  className="min-h-11 rounded bg-semantic-hp/15 px-sm border border-semantic-hp/50 text-semantic-hp text-label-sm font-semibold hover:bg-semantic-hp/25"
                 >
                   Descanso Largo
                 </button>
               </div></details></>}
-              <form onSubmit={distributeLoot} className="grid grid-cols-4 gap-xs items-end">
+              <form onSubmit={distributeLoot} className="grid grid-cols-2 gap-xs items-end sm:grid-cols-4">
                 {[
                   ['po', 'PO'],
                   ['pp', 'PP'],
@@ -4565,13 +4565,13 @@ export default function CombatPage() {
                       min="0"
                       value={lootForm[k]}
                       onChange={(e) => setLootForm((f) => ({ ...f, [k]: e.target.value }))}
-                      className="px-xs py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary tabular-data"
+                      className="min-h-11 w-full rounded bg-surface-2 px-xs border-subtle text-body-sm text-text-primary tabular-data"
                     />
                   </label>
                 ))}
                 <button
                   type="submit"
-                  className="py-xs px-sm rounded bg-accent-gold text-on-accent-gold font-semibold text-label-sm hover:brightness-110"
+                  className="min-h-11 rounded bg-accent-gold px-sm text-on-accent-gold font-semibold text-label-sm hover:brightness-110"
                 >
                   Repartir
                 </button>

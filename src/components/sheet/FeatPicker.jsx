@@ -73,7 +73,7 @@ export default function FeatPicker({ feats, value, ability, stats, onChange, onA
       </div>
       {(() => {
         const feat = feats.find((item) => item.id === value);
-        if (!feat || feat.abilities?.[0] === 'asi') return null;
+        if (!feat || !feat.abilities?.length || feat.abilities[0] === 'asi') return null;
         const allowed = feat.abilities?.includes('any')
           ? abilities.map(([key]) => key)
           : feat.abilities || [];
