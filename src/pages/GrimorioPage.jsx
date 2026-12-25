@@ -750,42 +750,54 @@ export default function GrimorioPage() {
                   </button>
                 ))}
               </div>
+              <details className="min-w-0 rounded-lg border border-outline/30 bg-surface-2/50 px-sm py-xs">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-xs text-label-sm font-semibold text-text-secondary [&::-webkit-details-marker]:hidden">
+                  <Icon name="filter_list" size={17} className="text-accent-gold" />
+                  Más filtros
+                  {(usage !== 'any' || schoolFilter !== 'all' || concOnly) && (
+                    <span className="rounded-full bg-semantic-magic/15 px-xs py-0.5 text-label-sm text-semantic-magic">Activos</span>
+                  )}
+                  <Icon name="expand_more" size={17} className="ml-auto text-accent-gold" />
+                </summary>
+                <div className="flex flex-wrap items-center gap-xs pb-xs">
+                  <AppSelect
+                    ariaLabel="Uso del conjuro"
+                    value={usage}
+                    onChange={setUsage}
+                    className="min-w-[10.5rem]"
+                    options={[
+                      { value: 'any', label: 'Cualquier uso' },
+                      { value: 'available', label: 'Disponibles ahora' },
+                      { value: 'reaction', label: 'Reacción' },
+                      { value: 'bonus', label: 'Acción adicional' },
+                      { value: 'ritual', label: 'Rituales' },
+                      { value: 'favorites', label: 'Favoritos' },
+                    ]}
+                  />
+                  <AppSelect
+                    ariaLabel="Filtrar por escuela"
+                    value={schoolFilter}
+                    onChange={setSchoolFilter}
+                    className="min-w-[10.5rem]"
+                    options={[
+                      { value: 'all', label: 'Todas las escuelas' },
+                      ...schools.map((sch) => ({ value: sch, label: sch })),
+                    ]}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setConcOnly((v) => !v)}
+                    className={`min-h-11 px-sm py-xs rounded text-label-sm font-semibold border ${
+                      concOnly
+                        ? 'bg-semantic-magic/20 border-semantic-magic text-semantic-magic'
+                        : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
+                    }`}
+                  >
+                    Concentración
+                  </button>
+                </div>
+              </details>
               <div className="flex items-center gap-xs flex-wrap">
-                <AppSelect
-                  ariaLabel="Uso del conjuro"
-                  value={usage}
-                  onChange={setUsage}
-                  className="min-w-[10.5rem]"
-                  options={[
-                    { value: 'any', label: 'Cualquier uso' },
-                    { value: 'available', label: 'Disponibles ahora' },
-                    { value: 'reaction', label: 'Reacción' },
-                    { value: 'bonus', label: 'Acción adicional' },
-                    { value: 'ritual', label: 'Rituales' },
-                    { value: 'favorites', label: 'Favoritos' },
-                  ]}
-                />
-                <AppSelect
-                  ariaLabel="Filtrar por escuela"
-                  value={schoolFilter}
-                  onChange={setSchoolFilter}
-                  className="min-w-[10.5rem]"
-                  options={[
-                    { value: 'all', label: 'Todas las escuelas' },
-                    ...schools.map((sch) => ({ value: sch, label: sch })),
-                  ]}
-                />
-                <button
-                  type="button"
-                  onClick={() => setConcOnly((v) => !v)}
-                  className={`min-h-11 px-sm py-xs rounded text-label-sm font-semibold border ${
-                    concOnly
-                      ? 'bg-semantic-magic/20 border-semantic-magic text-semantic-magic'
-                      : 'bg-surface-2 border-subtle text-text-secondary hover:text-text-primary'
-                  }`}
-                >
-                  Concentración
-                </button>
                 <button
                   type="button"
                   onClick={() => setHomebrewOpen(true)}

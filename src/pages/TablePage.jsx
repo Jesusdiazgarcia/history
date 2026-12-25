@@ -519,7 +519,7 @@ export default function TablePage() {
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
-        <div className="mx-auto flex max-w-[1000px] items-center justify-between gap-sm px-md py-sm sm:px-lg">
+        <div className={`mx-auto flex ${projectorMode ? 'max-w-[1400px]' : 'max-w-[1200px]'} items-center justify-between gap-sm px-md py-sm sm:px-lg`}>
           <div className="min-w-0">
             <p className="text-label-sm text-text-muted">
               {projectorMode ? 'Proyector de mesa' : 'Mesa compartida'}
@@ -573,7 +573,7 @@ export default function TablePage() {
         </div>
       </header>
 
-      <main className={`mx-auto flex ${projectorMode ? 'max-w-[1400px]' : 'max-w-[1000px]'} flex-col gap-md px-md py-md pb-24 sm:px-lg sm:py-lg`}>
+      <main className={`mx-auto flex ${projectorMode ? 'max-w-[1400px]' : 'max-w-[1200px]'} flex-col gap-md px-md py-md pb-24 sm:px-lg sm:py-lg`}>
         {projectorMode ? (
           <section className="flex min-h-[calc(100vh-7rem)] flex-col justify-center gap-lg rounded-xl border border-accent-gold/35 bg-surface-1 p-lg text-center sm:p-2xl">
             <div>
