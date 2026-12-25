@@ -9,7 +9,7 @@ import { validateCampRoll, spendCampDie } from '../src/utils/camp.js';
 import { openMailbox, readLetter, seal } from '../src/utils/whispers.js';
 
 const db = new PGlite({ extensions: { pgcrypto } });
-const [dm, first, second] = Array.from({ length: 3 }, () => crypto.randomUUID());
+const [dm, first, second, outsider] = Array.from({ length: 4 }, () => crypto.randomUUID());
 const invite = crypto.randomUUID().replaceAll('-', '');
 const session = { id:'session', mode:'assisted', claims:{}, proposals:{}, plans:{}, requests:{}, signals:{}, log:[] };
 const heroes = ['ada','bea'].map(id => ({ id, coins:{po:10}, hp:{current:10} }));
@@ -72,8 +72,8 @@ async function validate() {
     grant usage on schema auth to authenticated, anon;
     create publication supabase_realtime;
   `);
-  await db.query('insert into auth.users values($1),($2),($3)', [dm,first,second]);
-  for (const file of ['supabase_schema.sql','supabase_improvements.sql','supabase_combat.sql']) {
+  await db.query('insert into auth.users values($1),($2),($3),($4)', [dm,first,second,outsider]);
+  for (const file of ['supabase_schema.sql','supabase_improvements.sql','supabase_combat.sql','supabase_accounts.sql']) {
     await db.exec(await readFile(new URL('../' + file,import.meta.url), 'utf8'));
   }
   await as(dm, "select * from create_campaign_with_invite('test','Mesa de prueba',$1::jsonb,$2::jsonb,$3::jsonb,$4)",
@@ -85,7 +85,7 @@ async function validate() {
   await test('Reaplicar schema, improvements y combate conserva campaña, miembros y estado privado', async () => {
     const before = await read(dm);
     const beforePrivate = await as(dm, "select state from campaign_private_state where campaign_id='test'");
-    for (const file of ['supabase_schema.sql','supabase_improvements.sql','supabase_combat.sql']) {
+    for (const file of ['supabase_schema.sql','supabase_improvements.sql','supabase_combat.sql','supabase_accounts.sql']) {
       await db.exec(await readFile(new URL('../' + file, import.meta.url), 'utf8'));
     }
     for (const actor of [dm,first,second]) assert.deepEqual(await read(actor),before);
@@ -99,6 +99,15 @@ async function validate() {
   await test('Notas privadas del DM', async () => {
     assert.equal((await as(dm,'select * from campaign_private_state')).length,1);
     assert.equal((await as(first,'select * from campaign_private_state')).length,0);
+  });
+  await test('El listado de campaña devuelve solo membresías propias y rol de campaña', async () => {
+    const ownerRows = await as(dm, 'select * from list_my_campaigns()');
+    assert.deepEqual(ownerRows, [{ campaign_id:'test', campaign_name:'Mesa de prueba', campaign_role:'owner' }]);
+    const memberRows = await as(first, 'select * from list_my_campaigns()');
+    assert.deepEqual(memberRows, [{ campaign_id:'test', campaign_name:'Mesa de prueba', campaign_role:'member' }]);
+    assert.deepEqual(await as(second, 'select campaign_id, campaign_name, campaign_role from list_my_campaigns()'),
+      [{ campaign_id:'test', campaign_name:'Mesa de prueba', campaign_role:'member' }]);
+    assert.deepEqual(await as(outsider, 'select * from list_my_campaigns()'), []);
   });
   await test('La biblioteca de PDF heredada se migra al estado privado', async () => {
     await db.exec('set session_replication_role = replica');

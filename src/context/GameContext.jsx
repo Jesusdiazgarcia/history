@@ -19,6 +19,7 @@ import {
   resolvePending,
 } from '../utils/syncStatus';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isBuiltinPdfId } from '../utils/campaignLibrary';
 
 const STORAGE_KEY = 'dd5e-characters-v1';
 const CAMPAIGNS_KEY = 'dd5e-campaigns-v1';
@@ -37,6 +38,37 @@ const rollHistoryKeyFor = (campaignId) => `dd5e-roll-history-${campaignId || 'ba
 const pendingCampaignStateKeyFor = (campaignId) => `dd5e-pending-campaign-${campaignId}`;
 const pendingPrivateStateKeyFor = (campaignId) => `dd5e-pending-private-${campaignId}`;
 const remoteVersionKeyFor = (campaignId, scope) => `dd5e-remote-version-${scope}-${campaignId}`;
+const accountMigrationKeyFor = (userId) => `dd5e-account-migration-v1-${userId}`;
+
+const readAccountMigrationMap = (userId) => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(accountMigrationKeyFor(userId)) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+};
+
+const saveAccountMigrationMap = (userId, map) => {
+  localStorage.setItem(accountMigrationKeyFor(userId), JSON.stringify(map));
+};
+
+const accountAuthMessage = (error) => {
+  const message = String(error?.message || '').toLowerCase();
+  if (message.includes('invalid login credentials')) return 'El correo o la contraseña no coinciden.';
+  if (message.includes('email not confirmed')) return 'Confirma tu correo desde el enlace que te enviamos.';
+  if (message.includes('user already registered') || message.includes('already been registered')) {
+    return 'Ese correo ya tiene cuenta. Elige “Ya tengo cuenta” e inicia sesión.';
+  }
+  if (message.includes('password') && (message.includes('short') || message.includes('characters'))) {
+    return 'La contraseña no cumple los requisitos de seguridad configurados.';
+  }
+  if (message.includes('rate limit') || message.includes('too many requests')) {
+    return 'Se hicieron demasiados intentos. Espera un poco y vuelve a probar.';
+  }
+  if (message.includes('network') || message.includes('fetch')) return 'No se pudo conectar. Revisa tu conexión e inténtalo otra vez.';
+  return 'No se pudo completar la operación de cuenta. Revisa el correo e inténtalo otra vez.';
+};
 
 const readRemoteVersion = (campaignId, scope) => {
   try {
@@ -293,6 +325,7 @@ export function GameProvider({ children }) {
   );
   const [syncNotice, setSyncNotice] = useState('');
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
+  const [authUser, setAuthUser] = useState(null);
   const [combatUserId, setCombatUserId] = useState('');
   const [preferredRole, setDashboardRole] = useState(() => {
     try { return localStorage.getItem('dd5e-dashboard-role-v1') === 'dm' ? 'dm' : 'player'; }
@@ -531,6 +564,13 @@ export function GameProvider({ children }) {
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return undefined;
     let cancelled = false;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (cancelled) return;
+      const user = session?.user || null;
+      setAuthUser(user);
+      setCombatUserId(user?.id || '');
+      setAuthReady(Boolean(session));
+    });
     const initializeAnonymousSession = async () => {
       const { data, error } = await supabase.auth.getSession();
       if (error) {
@@ -539,6 +579,7 @@ export function GameProvider({ children }) {
       }
       if (data.session) {
         if (!cancelled) {
+          setAuthUser(data.session.user);
           setCombatUserId(data.session.user.id);
           setAuthReady(true);
         }
@@ -550,6 +591,7 @@ export function GameProvider({ children }) {
         return;
       }
       if (!cancelled) {
+        setAuthUser(login.user);
         setCombatUserId(login.user.id);
         setAuthReady(true);
       }
@@ -557,8 +599,45 @@ export function GameProvider({ children }) {
     initializeAnonymousSession();
     return () => {
       cancelled = true;
+      subscription.unsubscribe();
     };
   }, [reportCloudError, syncRetryCount]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !authReady || !authUser || authUser.is_anonymous) return undefined;
+    let cancelled = false;
+    const loadAccountCampaigns = async () => {
+      const { data, error } = await supabase.rpc('list_my_campaigns');
+      if (cancelled) return;
+      if (error) {
+        if (error.code === 'PGRST202' || error.code === '42883') {
+          toastRef.current?.('Aplica supabase_accounts.sql para recuperar tus campañas al iniciar sesión.', 'danger');
+        } else {
+          reportCloudError(error);
+        }
+        return;
+      }
+      const remoteCampaigns = (Array.isArray(data) ? data : []).map((row) => ({
+        id: row.campaign_id,
+        name: row.campaign_name,
+        role: row.campaign_role === 'owner' ? 'owner' : 'member',
+        isRemote: true,
+      }));
+      setCampaigns((current) => {
+        const remoteById = new Map(remoteCampaigns.map((campaign) => [campaign.id, campaign]));
+        return [
+          ...current.filter((campaign) => !campaign.isRemote),
+          ...remoteCampaigns.map((campaign) => ({
+            ...campaign,
+            inviteCode: current.find((item) => item.id === campaign.id)?.inviteCode,
+          })),
+          ...current.filter((campaign) => campaign.isRemote && !remoteById.has(campaign.id)),
+        ];
+      });
+    };
+    loadAccountCampaigns();
+    return () => { cancelled = true; };
+  }, [authReady, authUser, reportCloudError]);
 
   const changeSound = useCallback(patch => {
     const next = { ...soundSettings, ...patch, lastVolume: patch.volume || soundSettings.lastVolume };
@@ -1462,6 +1541,243 @@ export function GameProvider({ children }) {
     return inviteCode;
   }, [authReady, campaigns, reportCloudError]);
 
+  const linkAccount = useCallback(async ({ email, password }) => {
+    if (!isSupabaseConfigured || !supabase || !authReady || !authUser) {
+      return { ok: false, error: 'La conexión segura todavía no está lista. Inténtalo de nuevo.' };
+    }
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail || !password) {
+      return { ok: false, error: 'Escribe tu correo y una contraseña.' };
+    }
+    try {
+      const { data, error } = await supabase.auth.updateUser(
+        { email: normalizedEmail, password },
+        { emailRedirectTo: `${window.location.origin}/cuenta` },
+      );
+      if (error) throw error;
+      if (data.user) {
+        setAuthUser(data.user);
+        setCombatUserId(data.user.id);
+      }
+      return {
+        ok: true,
+        user: data.user,
+        needsEmailConfirmation: Boolean(data.user?.is_anonymous || !data.user?.email_confirmed_at),
+      };
+    } catch (error) {
+      return { ok: false, error: accountAuthMessage(error) };
+    }
+  }, [authReady, authUser]);
+
+  const signInAccount = useCallback(async ({ email, password }) => {
+    if (!isSupabaseConfigured || !supabase || !authReady) {
+      return { ok: false, error: 'La conexión segura todavía no está lista. Inténtalo de nuevo.' };
+    }
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail || !password) return { ok: false, error: 'Escribe tu correo y contraseña.' };
+    if (authUser?.is_anonymous) {
+      const hasRemoteCampaign = campaigns.some((campaign) => campaign.isRemote);
+      const hasPendingRemoteChanges = campaigns.some((campaign) => campaign.isRemote && (
+        readPendingState(pendingCampaignStateKeyFor(campaign.id)) ||
+        readPendingState(pendingPrivateStateKeyFor(campaign.id))
+      ));
+      if (hasRemoteCampaign || hasPendingRemoteChanges) {
+        return {
+          ok: false,
+          error: 'Este navegador ya tiene una sesión invitada vinculada a campañas compartidas. Vincula esa sesión a una cuenta o guarda y transfiere sus campañas antes de entrar con otra cuenta.',
+        };
+      }
+    }
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: normalizedEmail,
+        password,
+      });
+      if (error) throw error;
+      setAuthUser(data.user);
+      setCombatUserId(data.user.id);
+      setAuthReady(true);
+      return { ok: true, user: data.user };
+    } catch (error) {
+      return { ok: false, error: accountAuthMessage(error) };
+    }
+  }, [authReady, authUser, campaigns]);
+
+  const requestAccountPasswordReset = useCallback(async (email) => {
+    if (!isSupabaseConfigured || !supabase) {
+      return { ok: false, error: 'La recuperación requiere una cuenta conectada a Supabase.' };
+    }
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!normalizedEmail) return { ok: false, error: 'Escribe el correo de tu cuenta.' };
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
+        redirectTo: `${window.location.origin}/cuenta/recuperar`,
+      });
+      if (error) throw error;
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: accountAuthMessage(error) };
+    }
+  }, []);
+
+  const updateRecoveredPassword = useCallback(async (password) => {
+    if (!isSupabaseConfigured || !supabase || !authReady || !password) {
+      return { ok: false, error: 'Abre el enlace de recuperación y escribe una contraseña nueva.' };
+    }
+    try {
+      const { data, error } = await supabase.auth.updateUser({ password });
+      if (error) throw error;
+      if (data.user) setAuthUser(data.user);
+      return { ok: true, user: data.user };
+    } catch (error) {
+      return { ok: false, error: accountAuthMessage(error) };
+    }
+  }, [authReady]);
+
+  const signOutAccount = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase || authUser?.is_anonymous) {
+      return { ok: false, error: 'No hay una cuenta permanente abierta.' };
+    }
+    const remoteCampaigns = campaigns.filter((campaign) => campaign.isRemote);
+    const hasPendingRemoteChanges = remoteCampaigns.some((campaign) => (
+      readPendingState(pendingCampaignStateKeyFor(campaign.id)) ||
+      readPendingState(pendingPrivateStateKeyFor(campaign.id))
+    ));
+    if (hasPendingRemoteChanges || (!isOnline && remoteCampaigns.length)) {
+      return {
+        ok: false,
+        error: 'Hay campañas compartidas sin una conexión segura para confirmar sus cambios. Reconecta y espera a que se sincronicen antes de cerrar sesión.',
+      };
+    }
+    const { error } = await supabase.auth.signOut();
+    if (error) return { ok: false, error: accountAuthMessage(error) };
+
+    const localCampaigns = campaigns.filter((campaign) => !campaign.isRemote);
+    const fallback = localCampaigns[0] || { id: 'baldur', name: 'La Caída de Baldur', role: 'local', isRemote: false };
+    setCampaigns(localCampaigns.length ? localCampaigns : [fallback]);
+    setActiveCampaignId(fallback.id);
+    setCharacters(loadCharacters(fallback.id));
+    setRemoteLoadedCampaignId(fallback.id);
+    setSyncStatus('local');
+    setSyncNotice('');
+    setLastSyncedAt(null);
+    const { data, error: guestError } = await supabase.auth.signInAnonymously();
+    if (guestError) {
+      setAuthReady(false);
+      setAuthUser(null);
+      return { ok: false, error: 'La cuenta se cerró, pero no se pudo iniciar el modo invitado. Recarga cuando tengas conexión.' };
+    }
+    setAuthUser(data.user);
+    setCombatUserId(data.user.id);
+    setAuthReady(true);
+    return { ok: true };
+  }, [authUser, campaigns, isOnline]);
+
+  const migrateLocalCampaigns = useCallback(async (localCampaignIds) => {
+    if (!isSupabaseConfigured || !supabase || !authReady || !authUser || authUser.is_anonymous) {
+      return { ok: false, migrated: [], skippedPdfs: [], errors: ['Vincula primero este dispositivo a una cuenta permanente.'] };
+    }
+    if (!Array.isArray(localCampaignIds) || !localCampaignIds.length) {
+      return { ok: false, migrated: [], skippedPdfs: [], errors: ['Selecciona al menos una campaña local.'] };
+    }
+    const selected = campaigns.filter((campaign) =>
+      localCampaignIds.includes(campaign.id) && !campaign.isRemote,
+    );
+    if (selected.length !== new Set(localCampaignIds).size) {
+      return { ok: false, migrated: [], skippedPdfs: [], errors: ['La lista de campañas cambió. Actualiza la página y vuelve a elegirlas.'] };
+    }
+    const migrated = [];
+    const skippedPdfs = [];
+    const errors = [];
+    const mapping = readAccountMigrationMap(authUser.id);
+
+    for (const localCampaign of selected) {
+      const existingMapping = mapping[localCampaign.id];
+      if (existingMapping?.complete) {
+        migrated.push({ localId: localCampaign.id, id: existingMapping.remoteId, name: existingMapping.name, alreadyMigrated: true });
+        continue;
+      }
+      const remoteId = existingMapping?.remoteId || crypto.randomUUID();
+      const inviteCode = existingMapping?.inviteCode || crypto.randomUUID().replace(/-/g, '');
+      mapping[localCampaign.id] = { remoteId, inviteCode, name: localCampaign.name, complete: false };
+      try {
+        saveAccountMigrationMap(authUser.id, mapping);
+      } catch {
+        errors.push(`${localCampaign.name}: no se pudo guardar el identificador de migración local. No se envió la campaña.`);
+        continue;
+      }
+
+      try {
+        const { data: membership, error: membershipError } = await supabase
+          .from('campaign_members')
+          .select('role')
+          .eq('campaign_id', remoteId)
+          .eq('user_id', authUser.id)
+          .maybeSingle();
+        if (membershipError) throw membershipError;
+
+        if (membership?.role !== 'owner') {
+          const campaignCharacters = localCampaign.id === activeCampaignId
+            ? characters
+            : loadCharacters(localCampaign.id);
+          const storedShared = campaignStates[localCampaign.id] ?? loadCampaignState(localCampaign.id);
+          const storedPrivate = privateCampaignStates[localCampaign.id] ?? loadPrivateCampaignState(localCampaign.id);
+          const separated = separateCampaignData(storedShared, storedPrivate);
+          const privateForRemote = { ...separated.privateState };
+          const localPdfLibrary = Array.isArray(privateForRemote.pdfLibrary) ? privateForRemote.pdfLibrary : [];
+          const pdfsRemainingOnDevice = localPdfLibrary.filter((pdf) => !isBuiltinPdfId(pdf.id));
+          if (pdfsRemainingOnDevice.length) {
+            skippedPdfs.push(...pdfsRemainingOnDevice.map((pdf) => ({
+              campaignId: localCampaign.id,
+              campaignName: localCampaign.name,
+              name: pdf.name || 'PDF importado',
+            })));
+          }
+          if (localPdfLibrary.length) {
+            const builtInPdfs = localPdfLibrary.filter((pdf) => isBuiltinPdfId(pdf.id));
+            if (builtInPdfs.length) privateForRemote.pdfLibrary = builtInPdfs;
+            else delete privateForRemote.pdfLibrary;
+          }
+
+          const { error } = await supabase.rpc('create_campaign_with_invite', {
+            p_campaign_id: remoteId,
+            p_campaign_name: localCampaign.name,
+            p_characters: campaignCharacters,
+            p_state: separated.shared,
+            p_private_state: privateForRemote,
+            p_invite_code: inviteCode,
+          });
+          if (error) {
+            const { data: verifiedOwner, error: verifyError } = await supabase
+              .from('campaign_members')
+              .select('role')
+              .eq('campaign_id', remoteId)
+              .eq('user_id', authUser.id)
+              .maybeSingle();
+            if (verifyError || verifiedOwner?.role !== 'owner') throw error;
+          }
+        }
+
+        mapping[localCampaign.id] = { remoteId, inviteCode, name: localCampaign.name, complete: true };
+        saveAccountMigrationMap(authUser.id, mapping);
+        const remoteCampaign = {
+          id: remoteId,
+          name: localCampaign.name,
+          role: 'owner',
+          isRemote: true,
+          inviteCode,
+        };
+        setCampaigns((current) => current.some((campaign) => campaign.id === remoteId)
+          ? current.map((campaign) => campaign.id === remoteId ? remoteCampaign : campaign)
+          : [...current, remoteCampaign]);
+        migrated.push({ localId: localCampaign.id, id: remoteId, name: localCampaign.name, alreadyMigrated: Boolean(membership) });
+      } catch (error) {
+        errors.push(`${localCampaign.name}: ${accountAuthMessage(error)}`);
+      }
+    }
+    return { ok: errors.length === 0, migrated, skippedPdfs, errors };
+  }, [activeCampaignId, authReady, authUser, campaignStates, campaigns, characters, privateCampaignStates]);
+
   const broadcastRoll = useCallback((payload) => {
     const event = {
       ...payload,
@@ -1538,6 +1854,22 @@ export function GameProvider({ children }) {
   const clearRollHistory = useCallback(() => {
     setRollHistoryByCampaign((current) => ({ ...current, [activeCampaignId]: [] }));
   }, [activeCampaignId]);
+
+  const localCampaignSummaries = useMemo(() => campaigns
+    .filter((campaign) => !campaign.isRemote)
+    .map((campaign) => {
+      const localCharacters = campaign.id === activeCampaignId ? characters : loadCharacters(campaign.id);
+      const shared = campaignStates[campaign.id] ?? loadCampaignState(campaign.id);
+      const privateState = privateCampaignStates[campaign.id] ?? loadPrivateCampaignState(campaign.id);
+      const separated = separateCampaignData(shared, privateState);
+      const pdfs = Array.isArray(separated.privateState.pdfLibrary) ? separated.privateState.pdfLibrary : [];
+      return {
+        id: campaign.id,
+        name: campaign.name,
+        characterCount: localCharacters.length,
+        localPdfCount: pdfs.filter((pdf) => !isBuiltinPdfId(pdf.id)).length,
+      };
+    }), [activeCampaignId, campaignStates, campaigns, characters, privateCampaignStates]);
 
   const blockedCombatEdit = useCallback((id, ownerOnly = false) => {
     const session = campaignState.combatSession;
@@ -1625,6 +1957,17 @@ export function GameProvider({ children }) {
     beginnerMode,
     guideLevel, setGuideLevel,
     campaigns,
+    accountUser: authUser,
+    accountReady: authReady,
+    isPermanentAccount: Boolean(authUser && !authUser.is_anonymous),
+    localCampaignSummaries,
+    accountCampaigns: campaigns.filter((campaign) => campaign.isRemote),
+    linkAccount,
+    signInAccount,
+    requestAccountPasswordReset,
+    updateRecoveredPassword,
+    signOutAccount,
+    migrateLocalCampaigns,
     activeCampaign,
     combatUserId,
     dashboardRole: activeCampaign?.role === 'member' ? 'player' : preferredRole,

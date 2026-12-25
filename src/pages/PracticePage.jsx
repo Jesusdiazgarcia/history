@@ -97,7 +97,15 @@ export default function PracticePage() {
           <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
             Prueba las tiradas básicas. Nada de lo que hagas aquí cambia personajes, recursos ni la campaña.
           </p>
-          <div className="mt-md flex items-center gap-xs" aria-label={`Paso ${step + 1} de 4`}>
+          <div
+            className="mt-md flex items-center gap-xs"
+            role="progressbar"
+            aria-label="Progreso de práctica"
+            aria-valuemin={1}
+            aria-valuemax={STEPS.length + 1}
+            aria-valuenow={step + 1}
+            aria-valuetext={`Paso ${step + 1} de ${STEPS.length + 1}${step < STEPS.length ? `: ${STEPS[step].title}` : ': resumen'}`}
+          >
             {[0, 1, 2, 3].map((item) => (
               <span
                 key={item}
@@ -105,12 +113,19 @@ export default function PracticePage() {
               />
             ))}
           </div>
-          <p className="mt-xs text-label-sm text-text-muted">Paso {step + 1} de 4</p>
+          <div className="mt-xs flex items-center justify-between gap-sm">
+            <p className="text-label-sm text-text-muted">
+              {step < STEPS.length ? STEPS[step].title : 'Resumen'}
+            </p>
+            <p className="shrink-0 text-label-sm font-semibold tabular-data text-accent-gold">
+              {step + 1} / {STEPS.length + 1}
+            </p>
+          </div>
         </section>
 
         {step < STEPS.length ? (
           <section className="rounded-xl border border-outline/35 bg-surface-1 p-md sm:p-lg">
-            <h2 className="text-title-md font-semibold text-accent-gold">{current.title}</h2>
+            <h2 className="epic-heading text-title-md font-semibold text-accent-gold">{current.title}</h2>
             <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">{current.description}</p>
             {step === 0 && (
               <div className="mt-sm rounded bg-surface-2 p-sm text-label-sm text-text-secondary">
@@ -165,7 +180,7 @@ export default function PracticePage() {
         ) : (
           <section className="rounded-xl border border-semantic-hp/40 bg-surface-1 p-md sm:p-lg">
             <Icon name="check_circle" size={28} className="text-semantic-hp" />
-            <h2 className="mt-sm text-title-md font-semibold text-text-primary">Ya conoces lo esencial</h2>
+            <h2 className="epic-heading mt-sm text-title-md font-semibold text-text-primary">Ya conoces lo esencial</h2>
             <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
               Di qué quieres intentar; el DM te orientará sobre la tirada. No hace falta memorizar todas las reglas para empezar.
             </p>

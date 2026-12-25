@@ -963,6 +963,14 @@ export default function RosterPage() {
                   <Icon name="auto_stories" size={18} />
                   Cómo empezar
                 </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/cuenta')}
+                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                >
+                  <Icon name="person" size={18} />
+                  Cuenta y campañas
+                </button>
                 <InstallAppButton toast={toast} />
                 <BeginnerModeToggle className="w-full justify-start" showLabel />
                 <button
@@ -1337,8 +1345,8 @@ export default function RosterPage() {
               </article>
             ))}
 
-            <article className="bg-surface-1/60 border-2 border-dashed border-outline/60 hover:border-accent-gold rounded-lg p-lg flex flex-col items-center justify-center text-center gap-md transition-colors min-h-[340px]">
-              <div className="w-14 h-14 rounded-full bg-surface-2 border-ornate flex items-center justify-center text-accent-gold">
+            <article className="group min-h-[340px] rounded-lg border-2 border-dashed border-outline/60 bg-surface-1/60 p-lg flex flex-col items-center justify-center text-center gap-md transition-[transform,border-color,background-color,box-shadow] duration-200 hover:-translate-y-1 hover:border-accent-gold/70 hover:bg-surface-1 hover:shadow-[0_16px_40px_rgba(0,0,0,0.35)]">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full border border-accent-gold/30 bg-accent-gold/10 text-accent-gold transition-transform duration-200 group-hover:scale-105">
                 <Icon name="add" size={28} />
               </div>
               <div>

@@ -12,19 +12,23 @@ Funciona en el teléfono y en la computadora. Puede usarse sola, guardando todo 
 4. Ejecuta `supabase_schema.sql` en el SQL Editor de Supabase.
 5. Ejecuta `supabase_improvements.sql` después del esquema base.
 6. Ejecuta `supabase_combat.sql` para proteger las operaciones de la mesa compartida.
-7. Arranca con `npm run dev`.
+7. Ejecuta `supabase_accounts.sql` para permitir recuperar la lista de campañas de la cuenta autenticada.
+8. En Supabase Auth, habilita el proveedor Email y agrega la URL de tu app y `{URL}/cuenta/recuperar` a **Redirect URLs**. Conserva **Allow anonymous sign-ins** para que siga disponible el modo invitado.
+9. Arranca con `npm run dev`.
 
-Si ya tienes una instalación actualizada, basta con ejecutar `supabase_combat.sql` en el SQL Editor. Actualiza primero los clientes y vuelve a compartir el combate entre sesiones para renovar los vínculos de las fichas. La migración usa el identificador de Supabase Auth, incluido el de las sesiones anónimas.
+Si ya tienes el esquema y el combate actualizados, ejecuta `supabase_accounts.sql` en el SQL Editor. Esta función solo devuelve las campañas de las que la sesión actual ya es miembro; no incluye estado privado ni datos de invitación.
 
 En los modos Asistida y Automática, pulsa **Jugar como** antes de editar una ficha en combate. El primer jugador que vincule una ficha disponible la controla hasta liberarla o hasta que el DM la libere. El DM conserva los controles de turno, las aprobaciones y la crónica. Las propuestas, respuestas y planes se comparten con el grupo. Las tiradas físicas dependen de la honestidad de los jugadores.
 
-Si no configuras Supabase, la campaña queda guardada solo en ese navegador.
+Si no configuras Supabase, la campaña queda guardada solo en ese navegador. Las cuentas son opcionales. Al vincular una sesión invitada se conserva su identificador de Supabase y las membresías existentes. Las campañas locales se transfieren solo cuando se eligen y confirman en **Cuenta y campañas**.
+
+Los PDF importados mantienen sus archivos originales en IndexedDB del navegador. La transferencia de una campaña informa cuáles PDF no cruzarán a otro dispositivo y conserva los originales locales; para sincronizarlos se necesita una configuración de Storage que todavía no forma parte de esta migración.
 
 ## Validar la mesa compartida
 
 Si ya usabas la mesa antes de añadir los susurros, las transferencias de oro y el nivel de ranura, vuelve a aplicar `supabase_combat.sql` en el SQL Editor del proyecto correspondiente. La versión anterior rechaza estas operaciones con `combat_permission_denied`.
 
-Para comprobar las tres migraciones en un PostgreSQL temporal con Node 22, ejecuta desde la raíz del proyecto
+Para comprobar las cuatro migraciones en un PostgreSQL temporal con Node 22, ejecuta desde la raíz del proyecto
 
 ```sh
 npm install --prefix tools --no-save --no-package-lock --ignore-scripts @electric-sql/pglite@0.6.3
@@ -162,4 +166,4 @@ Una identidad anónima vive en el navegador. Si se borran los datos o se cambia 
 ## Otros archivos del proyecto
 
 - `prototype/`: maquetas y capturas, aparte de la app. No se usan en producción.
-- La base de datos se configura con `supabase_schema.sql`, `supabase_improvements.sql` y `supabase_combat.sql`.
+- La base de datos se configura con `supabase_schema.sql`, `supabase_improvements.sql`, `supabase_combat.sql` y `supabase_accounts.sql`.

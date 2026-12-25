@@ -20,6 +20,7 @@ const CombatPage = lazy(() => import('./pages/CombatPage'));
 const DmPage = lazy(() => import('./pages/DmPage'));
 const TablePage = lazy(() => import('./pages/TablePage'));
 const PracticePage = lazy(() => import('./pages/PracticePage'));
+const AccountPage = lazy(() => import('./pages/AccountPage'));
 
 const TOAST_BORDER = {
   gold: 'border-accent-gold',
@@ -503,6 +504,8 @@ function AdventureRoutes() {
       <Route path="/dm" element={<DmPage />} />
       <Route path="/mesa" element={<TablePage />} />
       <Route path="/aprender" element={<PracticePage />} />
+      <Route path="/cuenta" element={<AccountPage />} />
+      <Route path="/cuenta/recuperar" element={<AccountPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
