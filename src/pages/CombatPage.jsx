@@ -2450,14 +2450,14 @@ export default function CombatPage() {
             receiptIds={encounter.receipts || []} dcById={encounter.privateDC || {}} />
         )}
         {playerView && (
-          <div className="mb-md flex items-center justify-between gap-sm rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 px-md py-sm">
-            <div className="flex items-center gap-sm">
+          <div className="mb-md flex flex-col gap-xs rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 px-sm py-sm sm:flex-row sm:items-center sm:justify-between sm:gap-sm sm:px-md">
+            <div className="flex min-w-0 items-start gap-sm">
               <Icon name="visibility_off" size={16} className="text-semantic-magic" />
-              <span className="text-label-sm text-text-primary font-semibold">
+              <span className="min-w-0 text-label-sm text-text-primary font-semibold">
                 Vista para jugadores: se ocultan acciones privadas del DM y notas ocultas.
               </span>
             </div>
-            <button type="button" onClick={() => setPlayerView(false)} className="px-sm py-0.5 rounded bg-surface-1 border-subtle text-label-sm text-semantic-magic">
+            <button type="button" onClick={() => setPlayerView(false)} className="min-h-11 self-start rounded bg-surface-1 px-sm border-subtle text-label-sm text-semantic-magic sm:self-auto">
               Volver al DM
             </button>
           </div>

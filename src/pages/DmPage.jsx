@@ -317,10 +317,11 @@ function DirectorMode({
                 <button key={item.id} type="button" aria-current={i === index ? 'step' : undefined}
                   className={'director-mode__scene-status w-full text-left' + (i === index ? ' is-current' : '')}
                   onClick={() => onDirect(book.id, item.id)}>
-                  <span>{i + 1}</span><b title={item.privateTitle || item.title}>{director.drafts?.[book.id + '/' + item.id]?.optional && '◇ '}{item.privateTitle || item.title}</b>
-                  <small className="shrink-0 text-label-sm text-text-muted">
-                    {sceneStatusLabel(director.drafts?.[book.id + '/' + item.id]?.status)}
-                  </small>
+                  <span>{i + 1}</span>
+                  <span className="director-mode__scene-copy">
+                    <b title={item.privateTitle || item.title}>{director.drafts?.[book.id + '/' + item.id]?.optional && '◇ '}{item.privateTitle || item.title}</b>
+                    <small>{sceneStatusLabel(director.drafts?.[book.id + '/' + item.id]?.status)}</small>
+                  </span>
                   {i === index && <Icon name="play_circle" size={18} />}
                 </button>
               ))}
