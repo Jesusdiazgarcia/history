@@ -66,6 +66,7 @@
 
 /* Mini carrusel de turnos: la tarjeta activa al frente y las vecinas giradas. */
 .turn-carousel {
+  --turn-offset: 10.5rem;
   position: relative;
   height: 5.75rem;
   perspective: 900px;
@@ -98,7 +99,7 @@
   top: 0;
   left: 50%;
   transform:
-    translateX(calc(-50% + var(--offset) * 10.5rem))
+    translateX(calc(-50% + var(--offset) * var(--turn-offset)))
     rotateY(calc(var(--offset) * -16deg))
     scale(calc(1 - var(--depth) * 0.08));
   opacity: calc(1 - var(--depth) * 0.3);
@@ -114,7 +115,7 @@
 .turn-carousel .turn-carousel-card:focus-visible,
 .turn-carousel .turn-carousel-card:active {
   transform:
-    translateX(calc(-50% + var(--offset) * 10.5rem))
+    translateX(calc(-50% + var(--offset) * var(--turn-offset)))
     rotateY(calc(var(--offset) * -16deg))
     scale(calc(1 - var(--depth) * 0.08))
     translateY(-2px);
@@ -123,6 +124,12 @@
 
 .turn-carousel-card.is-active {
   box-shadow: 0 0 22px var(--accent-gold-glow);
+}
+
+@media (max-width: 640px) {
+  .turn-carousel {
+    --turn-offset: 8.25rem;
+  }
 }
 
 /* Cada combatiente se apoya sobre la mesa con una sombra corta. */

@@ -1378,7 +1378,7 @@ export default function SheetPage() {
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       {/* Header */}
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
-        <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
+        <div className="max-w-[1440px] mx-auto px-md py-sm sm:px-lg sm:py-md flex flex-wrap items-center justify-between gap-sm sm:gap-md">
           <button onClick={goBack} title="Volver" className="group flex items-center gap-sm min-w-0 text-left">
             <Icon name="arrow_back" className="text-accent-gold" />
             <div className={`portrait-state-host ${portraitStates.map((state) => `has-state-${state.id}`).join(' ')} relative w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold`}>
@@ -1539,23 +1539,24 @@ export default function SheetPage() {
         <nav aria-label="Secciones de hoja" className="border-t border-outline/30 bg-surface-1/95">
           <div className={`mx-auto grid max-w-5xl ${showMagic ? 'grid-cols-4' : 'grid-cols-3'} gap-xs px-sm py-xs lg:px-lg`}>
             {[
-              ['atributos', 'Atributos'],
-              ['combate', 'Combate'],
-              ['magia', 'Magia'],
-              ['equipo', 'Equipo'],
-            ].filter(([key]) => key !== 'magia' || showMagic).map(([key, label]) => (
+              ['atributos', 'Atributos', 'person'],
+              ['combate', 'Combate', 'swords'],
+              ['magia', 'Magia', 'auto_stories'],
+              ['equipo', 'Equipo', 'inventory_2'],
+            ].filter(([key]) => key !== 'magia' || showMagic).map(([key, label, icon]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setTab(key)}
                 aria-pressed={activeTab === key}
-                className={`min-h-11 rounded py-sm text-label-sm font-semibold transition-colors ${
+                className={`inline-flex min-h-11 items-center justify-center gap-xs rounded py-sm text-label-sm font-semibold transition-colors ${
                   activeTab === key
                     ? 'bg-surface-2 text-accent-gold border border-accent-gold/40'
                     : 'text-text-secondary hover:text-text-primary'
                 }`}
-              >
-                {label}
+                >
+                  <Icon name={icon} size={16} />
+                  {label}
               </button>
             ))}
           </div>

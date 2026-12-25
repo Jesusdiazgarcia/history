@@ -532,7 +532,7 @@ function Forge({ draftKey, onReset }) {
       }}
     >
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
-        <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-md">
+        <div className="max-w-[1440px] mx-auto px-md py-sm sm:px-lg sm:py-md flex flex-wrap items-center justify-between gap-sm sm:gap-md">
           <button onClick={goBack} title="Volver" className="flex items-center gap-sm text-left">
             <Icon name="arrow_back" className="text-accent-gold" />
             <div className="w-10 h-10 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
@@ -590,6 +590,23 @@ function Forge({ draftKey, onReset }) {
               <Icon name="auto_awesome" size={16} />
               <span className="hidden sm:inline">Inspiración</span>
             </button>
+          </div>
+          <div
+            className="flex basis-full gap-1 md:hidden"
+            role="progressbar"
+            aria-label="Progreso de creación"
+            aria-valuemin={1}
+            aria-valuemax={STEPS.length}
+            aria-valuenow={step}
+            aria-valuetext={`Paso ${step} de ${STEPS.length}: ${STEPS[step - 1]}`}
+          >
+            {STEPS.map((label, index) => (
+              <span
+                key={label}
+                aria-hidden="true"
+                className={`h-1 flex-1 rounded-full ${index < step ? 'bg-accent-gold' : 'bg-surface-2'}`}
+              />
+            ))}
           </div>
         </div>
       </header>

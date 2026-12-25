@@ -2299,7 +2299,7 @@ export default function CombatPage() {
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
-        <div className="max-w-[1440px] mx-auto px-lg py-md flex flex-wrap items-center justify-between gap-sm">
+        <div className="max-w-[1440px] mx-auto px-md py-sm sm:px-lg sm:py-md flex flex-wrap items-center justify-between gap-sm">
           <button onClick={goBack} disabled={playerView} title="Volver" className="flex min-h-11 items-center gap-sm text-left min-w-0 disabled:cursor-default">
             {!playerView && <Icon name="arrow_back" className="text-accent-gold" />}
             <div className="h-11 w-11 rounded-lg bg-surface-2 border-ornate flex items-center justify-center text-accent-gold shrink-0">
@@ -2390,7 +2390,7 @@ export default function CombatPage() {
       </header>
 
       <main
-        className="combat-page max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter"
+        className="combat-page max-w-[1440px] mx-auto px-md py-md pb-24 page-enter sm:px-lg sm:py-lg"
         data-turn-kind={activeEntry?.kind || 'idle'}
       >
         {!playerView && <PlayGuide topic="combat"/>}
