@@ -2299,7 +2299,7 @@ export default function CombatPage() {
   };
   const primaryButton = (
     <button type="button" onClick={runPrimary} disabled={primary.disabled}
-      className="inline-flex min-h-11 items-center justify-center gap-xs rounded bg-accent-gold px-sm text-label-lg font-semibold text-on-accent-gold hover:brightness-110 disabled:opacity-40">
+      className="action-button action-button--primary">
       <span className="hidden lg:inline-flex"><Icon name={primary.icon} size={18}/></span>{primary.label}
     </button>
   );
@@ -2333,7 +2333,7 @@ export default function CombatPage() {
                 event.currentTarget.querySelector('summary').focus();
               }
             }}>
-              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-xs rounded border border-subtle bg-surface-2 px-md text-label-sm font-semibold text-text-secondary hover:text-text-primary [&::-webkit-details-marker]:hidden">
+              <summary className="action-button action-button--quiet cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                 <Icon name="tune" size={16} />
                 <span>Herramientas de mesa</span>
                 <Icon name="expand_more" size={16} />
@@ -2343,40 +2343,40 @@ export default function CombatPage() {
                 {!playerView && <>
                   <span className="px-sm pt-xs text-label-sm text-text-muted">Encuentro</span>
                   {turnOrder.length > 0 && <button type="button" onClick={() => stepTurn(-1)}
-                    className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-primary hover:bg-surface-2">
+                    className="action-button action-button--quiet w-full justify-start text-left">
                     <Icon name="skip_previous" size={16}/>Turno anterior
                   </button>}
                   {actions.filter(action => action !== primary && !action.disabled).map(action =>
-                    <button key={action.id} type="button" onClick={action.run} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-primary hover:bg-surface-2">
+                    <button key={action.id} type="button" onClick={action.run} className="action-button action-button--quiet w-full justify-start text-left">
                       <Icon name={action.icon} size={16}/>{action.id === 'prepare' ? 'Bestiario y PNJ' : action.label}
                     </button>
                   )}
                   {canFinish && campaignState.progression !== 'milestones' && defeatedXp > 0 && presentCharacters.length > 0 &&
-                    <button type="button" onClick={awardDefeatedXp} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-semantic-hp hover:bg-surface-2">
+                    <button type="button" onClick={awardDefeatedXp} className="action-button action-button--positive w-full justify-start text-left">
                       <Icon name="trending_up" size={16}/>Repartir {defeatedXp} PX sin finalizar
                     </button>}
-                  <button type="button" onClick={resetEncounter} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-secondary hover:bg-surface-2">
+                  <button type="button" onClick={resetEncounter} className="action-button action-button--danger w-full justify-start text-left">
                     <Icon name="restart_alt" size={16}/>Reiniciar encuentro
                   </button>
                   <span className="mx-sm border-t border-outline/30 pt-sm text-label-sm text-text-muted">Vista y herramientas</span>
-                  <button type="button" onClick={() => setFocusMode((v) => !v)} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-secondary hover:bg-surface-2 hover:text-text-primary">
+                  <button type="button" aria-pressed={focusMode} onClick={() => setFocusMode((v) => !v)} className="action-button action-button--toggle w-full justify-start text-left">
                     <Icon name="fullscreen" size={16} />
                     <span>{focusMode ? 'Salir del modo enfoque' : 'Activar modo enfoque'}</span>
                   </button>
-                  <button type="button" onClick={togglePlayerView} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-secondary hover:bg-surface-2 hover:text-text-primary">
+                  <button type="button" onClick={togglePlayerView} className="action-button action-button--quiet w-full justify-start text-left">
                     <Icon name="visibility" size={16} />
                     <span>Vista para jugadores</span>
                   </button>
                   {activeCampaign?.role !== 'member' && <button type="button" onClick={event => {
                     event.currentTarget.closest('details')?.removeAttribute('open');
                     toggleLiveTableSharing();
-                  }} aria-pressed={sharingForActiveCampaign} className={`flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-2 ${sharingForActiveCampaign ? 'text-semantic-hp' : 'text-text-secondary hover:text-text-primary'}`}>
+                  }} aria-pressed={sharingForActiveCampaign} className="action-button action-button--toggle w-full justify-start text-left">
                     <Icon name="cast" size={16} />
                     <span>{sharingForActiveCampaign ? 'Dejar de compartir combate' : 'Compartir combate'}</span>
                   </button>}
                   <div className="mx-sm border-t border-outline/30" />
                 </>}
-                <button type="button" onClick={() => { setRulesQuery(''); setRulesOpen(true); }} className="flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm text-text-secondary hover:bg-surface-2 hover:text-accent-gold">
+                <button type="button" onClick={() => { setRulesQuery(''); setRulesOpen(true); }} className="action-button action-button--quiet w-full justify-start text-left">
                   <Icon name="menu_book" size={16} />
                   <span>Compendio de reglas 5e</span>
                 </button>
@@ -2388,7 +2388,7 @@ export default function CombatPage() {
               disabled={!undoCount}
               aria-label={`Deshacer última acción${undoCount ? ` (${undoCount} disponibles)` : ''}`}
               title="Deshacer última acción"
-              className="hidden lg:inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-2 border-subtle text-text-secondary hover:text-accent-gold disabled:opacity-40"
+              className="action-button action-button--quiet action-button--icon hidden lg:inline-flex"
             >
               <Icon name="undo" size={16} />
             </button>}
@@ -2412,7 +2412,7 @@ export default function CombatPage() {
             <EncounterBalance heroes={presentCharacters} enemies={[...activeNpcs, ...sceneEncounter.entries]} />
             <div className="flex flex-wrap gap-sm">
               <button type="button" disabled={sceneEncounterLoading}
-                className="min-h-11 rounded bg-accent-gold px-md font-semibold text-on-accent-gold disabled:cursor-wait disabled:opacity-60"
+                className="action-button action-button--primary disabled:cursor-wait"
                 onClick={async () => {
                   if (sceneEncounterLock.current) return;
                   sceneEncounterLock.current = true;
@@ -2428,7 +2428,7 @@ export default function CombatPage() {
                 }}>
                 {sceneEncounterLoading ? 'Preparando iniciativa…' : 'Revisar y añadir a la mesa'}
               </button>
-              <button type="button" className="min-h-11 rounded border-subtle px-md" onClick={dismissSceneEncounter}>Descartar propuesta</button>
+              <button type="button" className="action-button action-button--quiet" onClick={dismissSceneEncounter}>Descartar propuesta</button>
             </div>
           </section>
         )}
@@ -2457,7 +2457,7 @@ export default function CombatPage() {
                 Vista para jugadores: se ocultan acciones privadas del DM y notas ocultas.
               </span>
             </div>
-            <button type="button" onClick={() => setPlayerView(false)} className="min-h-11 self-start rounded bg-surface-1 px-sm border-subtle text-label-sm text-semantic-magic sm:self-auto">
+            <button type="button" onClick={() => setPlayerView(false)} className="action-button action-button--quiet self-start text-semantic-magic hover:bg-semantic-magic/10 sm:self-auto">
               Volver al DM
             </button>
           </div>
@@ -3861,10 +3861,10 @@ export default function CombatPage() {
                   <option value="">Daño sin tipo</option>
                   {damageTypes.map(t=><option key={t}>{t}</option>)}
                 </select>
-                <button type="button" onClick={() => applyMassHp(-massAmount)} className="hidden lg:inline-flex min-h-11 items-center gap-xs px-sm rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold hover:bg-semantic-danger/25">
+                <button type="button" onClick={() => applyMassHp(-massAmount)} className="action-button action-button--danger hidden lg:inline-flex">
                   <Icon name="heart_broken" size={16} />−{massAmount} PG
                 </button>
-                <button type="button" onClick={() => applyMassHp(massAmount)} className="hidden lg:inline-flex min-h-11 items-center gap-xs px-sm rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold hover:bg-semantic-hp/25">
+                <button type="button" onClick={() => applyMassHp(massAmount)} className="action-button action-button--positive hidden lg:inline-flex">
                   <Icon name="favorite" size={16} />+{massAmount} PG
                 </button>
                 <div className="min-w-40 flex-1">
@@ -4663,14 +4663,14 @@ export default function CombatPage() {
       </main>
         {!playerView && (
           <div className={`screen-actions fixed inset-x-0 bottom-0 z-40 lg:hidden grid ${showHealthControls ? 'grid-cols-[auto_1fr_1.9fr_1fr]' : 'grid-cols-[auto_1fr]'} gap-xs border-t border-outline/40 bg-surface-1/95 p-sm backdrop-blur-md`}>
-            <button type="button" onClick={undoLastAction} disabled={!undoCount} aria-label="Deshacer última acción" className="min-h-11 px-sm rounded bg-surface-2 border-subtle text-text-secondary disabled:opacity-40">
+            <button type="button" onClick={undoLastAction} disabled={!undoCount} aria-label="Deshacer última acción" className="action-button action-button--quiet action-button--icon">
               <Icon name="undo" size={18} />
             </button>
             {showHealthControls && <button
               type="button"
               onClick={() => selectedTargets.length ? applyMassHp(-massAmount) : activeEntry && changeHp(activeEntry, -1)}
               aria-label={selectedTargets.length ? `Dañar ${massAmount} PG a ${selectedTargets.length} objetivos seleccionados` : 'Dañar un punto al objetivo actual'}
-              className="min-h-11 px-xs rounded bg-semantic-danger/15 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold disabled:opacity-40"
+              className="action-button action-button--danger action-button--compact"
             >
               {selectedTargets.length ? `−${massAmount} · ${selectedTargets.length}` : '−1 PG'}
             </button>}
@@ -4679,7 +4679,7 @@ export default function CombatPage() {
               type="button"
               onClick={() => selectedTargets.length ? applyMassHp(massAmount) : activeEntry && changeHp(activeEntry, 1)}
               aria-label={selectedTargets.length ? `Curar ${massAmount} PG a ${selectedTargets.length} objetivos seleccionados` : 'Curar un punto al objetivo actual'}
-              className="min-h-11 px-xs rounded bg-semantic-hp/15 border border-semantic-hp/40 text-semantic-hp text-label-sm font-semibold disabled:opacity-40"
+              className="action-button action-button--positive action-button--compact"
             >
               {selectedTargets.length ? `+${massAmount} · ${selectedTargets.length}` : '+1 PG'}
             </button>}

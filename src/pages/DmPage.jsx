@@ -266,7 +266,7 @@ function DirectorMode({
       {source === null ? 'Cargando aventura…' : book.builtin
         ? 'No se pudo abrir el libro. Comprueba la conexión y vuelve a abrir Director.'
         : 'No se pudo leer la guía. Ábrela en el dispositivo donde la importaste.'}
-      {source === false && <button className="director-mode__quiet-action" onClick={() => onDirect('')}>Volver al modo manual</button>}
+      {source === false && <button className="action-button action-button--quiet director-mode__quiet-action" onClick={() => onDirect('')}>Volver al modo manual</button>}
     </section>
   );
   const scenes = source?.scenes || [];
@@ -298,8 +298,8 @@ function DirectorMode({
           <p className="text-body-sm text-text-secondary">{scene ? 'Lee a tu ritmo. Solo el texto que publiques llegará a los jugadores.' : 'Lo que narras, lo que ocultas y lo que ya decidió la mesa en un mismo lugar.'}</p>
         </div>
         <div className="director-mode__header-actions">
-          <button type="button" onClick={onOpenPlayerView} className="director-mode__quiet-action"><Icon name="visibility" size={17} /> Vista jugador</button>
-          {board.sceneId && <button type="button" className="director-mode__quiet-action" onClick={() => onClear({ id: board.sceneId, title: board.sceneTitle })}>Retirar escena pública</button>}
+          <button type="button" onClick={onOpenPlayerView} className="action-button action-button--quiet director-mode__quiet-action"><Icon name="visibility" size={17} /> Vista jugador</button>
+          {board.sceneId && <button type="button" className="action-button action-button--danger director-mode__quiet-action" onClick={() => onClear({ id: board.sceneId, title: board.sceneTitle })}>Retirar escena pública</button>}
         </div>
       </header>
 
@@ -377,7 +377,7 @@ function DirectorMode({
           <textarea aria-label="Texto para jugadores" value={sceneText} onChange={e => edit({ text: e.target.value })} placeholder="Escribe o añade un fragmento para el grupo…" className="director-mode__narration" rows={5} />
           <div className="director-mode__narration-actions">
             <span>{scene ? 'Revisa el borrador antes de compartirlo.' : 'Solo se comparte el título y la narración.'}</span>
-            <button type="button" disabled={unchanged || !sceneText.trim() || !sceneTitle.trim()} onClick={() => {
+            <button type="button" className="action-button action-button--primary" disabled={unchanged || !sceneText.trim() || !sceneTitle.trim()} onClick={() => {
               if (scene && !window.confirm('¿Compartir este título y texto con el grupo? Revisa que no haya secretos.\n\n' + sceneTitle + '\n\n' + sceneText)) return;
               onPublishScene({ id: sceneId, title: sceneTitle, description: sceneText });
             }}>
@@ -395,7 +395,7 @@ function DirectorMode({
               <div><span><Icon name="lock" size={16} /> Notas privadas del DM</span></div>
               <textarea aria-label="Notas privadas de la escena" rows={5} className="mt-sm w-full rounded bg-surface-2 p-xs text-body-sm" value={note} onChange={e => edit({ note: e.target.value })} placeholder="Secretos, motivaciones y consecuencias…" />
             </article>
-            <article className="director-mode__markers"><span><Icon name="bookmark" size={16} /> Pistas de la escena</span>{visibleClues.length ? <ul>{visibleClues.map((clue, index) => <li key={`${clue}-${index}`}><span>{clue}</span><button type="button" onClick={() => onRevealClue(index)}><Icon name="campaign" size={15} /> Revelar</button></li>)}</ul> : <p>Añade pistas en la preparación de sesión para revelarlas desde aquí.</p>}</article>
+            <article className="director-mode__markers"><span><Icon name="bookmark" size={16} /> Pistas de la escena</span>{visibleClues.length ? <ul>{visibleClues.map((clue, index) => <li key={`${clue}-${index}`}><span>{clue}</span><button type="button" className="action-button action-button--quiet" onClick={() => onRevealClue(index)}><Icon name="campaign" size={15} /> Revelar</button></li>)}</ul> : <p>Añade pistas en la preparación de sesión para revelarlas desde aquí.</p>}</article>
           </div>
         </section>
 
@@ -426,8 +426,8 @@ function DirectorMode({
                 </details>)}
             </div>
           </article>}
-          <article className="director-mode__encounter"><div><span><Icon name="swords" size={17} /> Combate</span><Icon name="bolt" size={17} /></div><h3>{activeLiveTurn ? 'Encuentro en curso' : 'Encuentro listo cuando lo necesites'}</h3><p>{activeLiveTurn ? `Ronda ${liveTable?.round || 1} · turno de ${activeLiveTurn.name}` : 'Abre el tablero táctico sin perder el contexto de la escena.'}</p><button type="button" onClick={() => onOpenCombat()}><Icon name="play_arrow" size={16} /> {activeLiveTurn ? 'Volver al combate' : 'Abrir combate'}</button></article>
-          <article className="director-mode__decision"><span><Icon name="history" size={16} /> Registrar decisión</span><form onSubmit={onAddDecision}><input value={decisionDraft} onChange={(event) => setDecisionDraft(event.target.value)} placeholder="Ej. El grupo confía en Noke" aria-label="Nueva decisión de la mesa" /><button type="submit" disabled={!decisionDraft.trim()}><Icon name="add" size={17} /> Añadir a la crónica</button></form>{topics.campaignDecisions?.slice(0, 2).map((decision) => <p key={decision.id}><Icon name="check" size={14} /> {decision.text}</p>)}</article>
+          <article className="director-mode__encounter"><div><span><Icon name="swords" size={17} /> Combate</span><Icon name="bolt" size={17} /></div><h3>{activeLiveTurn ? 'Encuentro en curso' : 'Encuentro listo cuando lo necesites'}</h3><p>{activeLiveTurn ? `Ronda ${liveTable?.round || 1} · turno de ${activeLiveTurn.name}` : 'Abre el tablero táctico sin perder el contexto de la escena.'}</p><button type="button" className="action-button action-button--primary" onClick={() => onOpenCombat()}><Icon name="play_arrow" size={16} /> {activeLiveTurn ? 'Volver al combate' : 'Abrir combate'}</button></article>
+          <article className="director-mode__decision"><span><Icon name="history" size={16} /> Registrar decisión</span><form onSubmit={onAddDecision}><input value={decisionDraft} onChange={(event) => setDecisionDraft(event.target.value)} placeholder="Ej. El grupo confía en Noke" aria-label="Nueva decisión de la mesa" /><button type="submit" disabled={!decisionDraft.trim()} className="action-button action-button--quiet"><Icon name="add" size={17} /> Añadir a la crónica</button></form>{topics.campaignDecisions?.slice(0, 2).map((decision) => <p key={decision.id}><Icon name="check" size={14} /> {decision.text}</p>)}</article>
         </aside>
       </div>
     </section>
@@ -1847,7 +1847,7 @@ export default function DmPage() {
                 <DirectorMode key={topicsKey + activeBook.id} {...directorProps} readingOnly />
               </div>
             ) : (
-              <button type="button" onClick={openDirector} className="director-mode__quiet-action mt-sm">
+              <button type="button" onClick={openDirector} className="action-button action-button--quiet director-mode__quiet-action mt-sm">
                 <Icon name="auto_stories" size={17} /> Leer trama · {activeBook.name}
               </button>
             ))}
@@ -1959,7 +1959,7 @@ export default function DmPage() {
             </div>
           </div>
           {resumeBook && (
-            <button type="button" className="director-mode__quiet-action director-mode__resume lg:col-span-2"
+            <button type="button" className="action-button action-button--quiet director-mode__quiet-action director-mode__resume lg:col-span-2"
               onClick={() => direct(resumeBook.id)}>
               <Icon name="auto_stories" size={18} />
               <span className="min-w-0">
@@ -2141,7 +2141,7 @@ export default function DmPage() {
             ))}
           </div>
           {loaded && activeBook && loaded.id !== activeBook.id &&
-            <button type="button" className="director-mode__quiet-action mb-sm" onClick={() => direct(loaded.id)}>
+            <button type="button" className="action-button action-button--quiet director-mode__quiet-action mb-sm" onClick={() => direct(loaded.id)}>
               <Icon name="auto_stories" size={18} /> Leer trama · {loaded.name}
             </button>}
           {campaignGuide && (

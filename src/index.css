@@ -366,6 +366,80 @@ summary {
   }
 }
 
+/* Lenguaje de acciones: el color y el peso comunican intención, no decoración. */
+.action-button {
+  appearance: none;
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  padding-inline: 0.8rem;
+  color: var(--text-secondary);
+  background: transparent;
+  font: 600 0.8125rem/1.2 "Plus Jakarta Sans", "Inter", sans-serif;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.action-button:hover:not(:disabled),
+.action-button:active:not(:disabled) {
+  transform: none;
+  filter: none;
+}
+
+.action-button:focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+
+.action-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.action-button--primary {
+  color: var(--bg-canvas);
+  background: var(--accent-gold);
+}
+
+.action-button--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent-gold) 90%, white); }
+
+.action-button--secondary {
+  color: var(--text-primary);
+  background: var(--bg-surface-2);
+}
+
+.action-button--secondary:hover:not(:disabled) { color: var(--accent-gold); background: var(--bg-surface-hover); }
+
+.action-button--quiet:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-surface-2); }
+
+.action-button--danger { color: var(--semantic-danger); }
+.action-button--danger:hover:not(:disabled) { color: var(--semantic-danger); background: color-mix(in srgb, var(--semantic-danger) 12%, transparent); }
+
+.action-button--positive { color: var(--semantic-hp); }
+.action-button--positive:hover:not(:disabled) { color: var(--semantic-hp); background: color-mix(in srgb, var(--semantic-hp) 12%, transparent); }
+
+.action-button--toggle { color: var(--text-secondary); background: transparent; }
+.action-button--toggle[aria-pressed="true"] {
+  color: var(--accent-gold);
+  background: var(--accent-gold-glow);
+}
+.action-button--toggle:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-surface-hover); }
+.action-button--toggle[aria-pressed="true"]:hover:not(:disabled) { color: var(--accent-gold); background: var(--accent-gold-glow); }
+
+.action-button--icon {
+  width: 2.75rem;
+  flex: 0 0 2.75rem;
+  padding: 0;
+}
+
+.action-button--compact { padding-inline: 0.35rem; }
+
 @media (max-width: 767px) {
   body,
   .bg-canvas {
