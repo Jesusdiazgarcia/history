@@ -25,12 +25,12 @@ export default function ClassResources({ char, update }) {
       </div>
       <div className="flex items-center gap-1 tabular-data">
         <button type="button" aria-label={'Gastar ' + res.name} onClick={() => adjust(index, -1)}
-          disabled={res.current <= 0} className="size-11 rounded bg-surface-1 disabled:opacity-50">−</button>
+          disabled={res.current <= 0} className="sheet-print-hide size-11 rounded bg-surface-1 disabled:opacity-50">−</button>
         <span className="px-1 font-bold text-accent-gold">{res.current}/{res.max}</span>
         <button type="button" aria-label={'Recuperar ' + res.name} onClick={() => adjust(index, 1)}
-          disabled={res.current >= res.max} className="size-11 rounded bg-surface-1 disabled:opacity-50">+</button>
+          disabled={res.current >= res.max} className="sheet-print-hide size-11 rounded bg-surface-1 disabled:opacity-50">+</button>
         {!tracked(res) && <button type="button" onClick={() => remove(index)} aria-label={'Quitar ' + res.name}
-          className="size-11 text-text-secondary hover:text-semantic-danger">×</button>}
+          className="sheet-print-hide size-11 text-text-secondary hover:text-semantic-danger">×</button>}
       </div>
     </div>
   );
@@ -45,7 +45,7 @@ export default function ClassResources({ char, update }) {
       {resources.map((r, i) => !unrelated.includes(r) && row(r, i))}
       {available.map(p => (
         <button key={p.name} type="button" onClick={() => update(c => addResource(c, p.name))}
-          className="flex min-h-11 items-center gap-xs rounded border border-accent-gold/40 bg-accent-gold/5 p-xs text-left text-body-sm text-accent-gold hover:bg-accent-gold/10">
+          className="sheet-print-hide flex min-h-11 items-center gap-xs rounded border border-accent-gold/40 bg-accent-gold/5 p-xs text-left text-body-sm text-accent-gold hover:bg-accent-gold/10">
           <Icon name="add" size={18} /> Añadir {label(p.name)} ({p.max})
         </button>
       ))}

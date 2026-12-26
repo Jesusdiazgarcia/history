@@ -1,0 +1,327 @@
+.sheet-print-header {
+  display: none;
+}
+
+.sheet-print-section-title {
+  display: none;
+}
+
+.sheet-print-only {
+  display: none;
+}
+
+@page death-plays-sheet {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@media print {
+  .sheet-page-content {
+    page: death-plays-sheet;
+  }
+
+  html,
+  body,
+  #root {
+    min-height: 0 !important;
+    height: auto !important;
+    background: #fff !important;
+    color: #111827 !important;
+  }
+
+  body {
+    font: 9pt/1.3 Arial, Helvetica, sans-serif !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .sheet-page-content {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    color: #111827 !important;
+  }
+
+  .sheet-page-content > :not(.sheet-print-header):not(.sheet-print-panels) {
+    display: none !important;
+  }
+
+  .sheet-print-header {
+    display: block !important;
+    margin: 0 0 5mm !important;
+    border-bottom: 1.5pt solid #111827;
+    padding: 0 0 3mm !important;
+    color: #111827 !important;
+  }
+
+  .sheet-print-only {
+    display: block !important;
+  }
+
+  .sheet-print-header h1 {
+    margin: 0 !important;
+    color: #111827 !important;
+    font: 700 20pt/1.1 Georgia, "Times New Roman", serif !important;
+  }
+
+  .sheet-print-header > p {
+    margin: 1.5mm 0 0 !important;
+    color: #374151 !important;
+    font-size: 10pt !important;
+    font-weight: 600 !important;
+  }
+
+  .sheet-print-header dl {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2mm 4mm;
+    margin: 3mm 0 0 !important;
+  }
+
+  .sheet-print-header dl > div {
+    min-width: 0;
+    border-bottom: 0.5pt solid #9ca3af;
+    padding: 0 0 1mm;
+  }
+
+  .sheet-print-header dt {
+    color: #4b5563 !important;
+    font-size: 7pt !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .sheet-print-header dd {
+    margin: 0.5mm 0 0 !important;
+    color: #111827 !important;
+    font-size: 9pt !important;
+    font-weight: 600 !important;
+    overflow-wrap: anywhere;
+  }
+
+  .sheet-print-panels {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    margin: 0 !important;
+    gap: 0 !important;
+  }
+
+  .sheet-print-panels > .sheet-print-column {
+    display: contents !important;
+  }
+
+  .sheet-print-panels > [data-print-section="atributos"] { order: 1; }
+  .sheet-print-panels > .sheet-print-column > [data-print-section="combate"] { order: 2; }
+  .sheet-print-panels > [data-print-section="equipo"] { order: 3; }
+  .sheet-print-panels > .sheet-print-column > [data-print-section="magia"] { order: 4; }
+
+  .sheet-print-panels [data-print-section="equipo"] {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .sheet-print-section-title {
+    display: block !important;
+    margin: 0 0 2mm !important;
+    border-bottom: 0.75pt solid #6b7280;
+    padding: 0 0 1mm !important;
+    color: #111827 !important;
+    font: 700 12pt/1.2 Georgia, "Times New Roman", serif !important;
+  }
+
+  .sheet-print-hide {
+    display: none !important;
+  }
+
+  .sheet-print-panels > .sheet-print-column {
+    min-width: 0 !important;
+  }
+
+  .sheet-print-panels [data-print-section] {
+    display: flex !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    gap: 3mm !important;
+    color: #111827 !important;
+  }
+
+  .sheet-page-content h2,
+  .sheet-page-content h3,
+  .sheet-page-content h4,
+  .sheet-page-content strong,
+  .sheet-page-content span,
+  .sheet-page-content p,
+  .sheet-page-content li,
+  .sheet-page-content label,
+  .sheet-page-content summary,
+  .sheet-page-content button {
+    color: #111827 !important;
+  }
+
+  .sheet-page-content h2 {
+    margin: 0 0 2mm !important;
+    border-bottom: 0.75pt solid #6b7280;
+    padding: 0 0 1mm !important;
+    font: 700 12pt/1.2 Georgia, "Times New Roman", serif !important;
+  }
+
+  .sheet-page-content h3 {
+    font-size: 10pt !important;
+  }
+
+  .sheet-page-content section:not(.sheet-print-header),
+  .sheet-page-content article,
+  .sheet-page-content details,
+  .sheet-page-content [class*="bg-"] {
+    border-color: #9ca3af !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: #111827 !important;
+  }
+
+  .sheet-page-content section:not(.sheet-print-header),
+  .sheet-page-content article,
+  .sheet-page-content details {
+    padding: 2mm !important;
+  }
+
+  .sheet-page-content .grid {
+    gap: 2mm !important;
+  }
+
+  .sheet-page-content button {
+    min-height: 0 !important;
+    border-color: transparent !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    font-size: inherit !important;
+    text-align: inherit !important;
+    transform: none !important;
+  }
+
+  .sheet-page-content input:not([type="checkbox"]):not([type="radio"]),
+  .sheet-page-content textarea {
+    min-height: 0 !important;
+    border: 0 !important;
+    border-bottom: 0.5pt solid #9ca3af !important;
+    border-radius: 0 !important;
+    padding: 0 1mm !important;
+    background: transparent !important;
+    color: #111827 !important;
+    font: inherit !important;
+    box-shadow: none !important;
+  }
+
+  .sheet-page-content details:not([open]) > :not(summary) {
+    display: block !important;
+  }
+
+  .sheet-page-content summary {
+    min-height: 0 !important;
+    list-style: none !important;
+  }
+
+  .sheet-page-content .material-symbols-outlined,
+  .sheet-page-content [aria-label="Bandeja de Dados Flotante"],
+  body:has(.sheet-page-content) [role="dialog"] {
+    display: none !important;
+  }
+
+  .sheet-page-content a {
+    color: #111827 !important;
+    text-decoration: none !important;
+  }
+
+  .sheet-print-spells {
+    margin-top: 3mm !important;
+    border-top: 0.75pt solid #6b7280;
+    padding-top: 2mm !important;
+  }
+
+  .sheet-print-spells h3 {
+    margin: 0 0 1mm !important;
+    font-weight: 700 !important;
+  }
+
+  .sheet-print-spell-level {
+    display: grid;
+    grid-template-columns: 18mm minmax(0, 1fr);
+    gap: 2mm;
+    margin-top: 1mm;
+  }
+
+  .sheet-print-inventory-list {
+    display: grid !important;
+    gap: 2mm;
+    margin: 0 !important;
+    padding: 0 !important;
+    list-style: none;
+  }
+
+  .sheet-print-inventory-list > li {
+    break-inside: avoid;
+    border-bottom: 0.5pt solid #9ca3af;
+    padding: 0 0 2mm !important;
+  }
+
+  .sheet-print-inventory-list > li > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: baseline;
+    gap: 3mm;
+  }
+
+  .sheet-print-inventory-list > li > p {
+    margin: 0.75mm 0 0 !important;
+    font-size: 8pt !important;
+  }
+
+  .sheet-print-death-saves {
+    display: grid !important;
+    grid-template-columns: auto repeat(3, 4mm) auto repeat(3, 4mm);
+    align-items: center;
+    gap: 1.5mm;
+    border-top: 0.5pt solid #9ca3af;
+    padding-top: 2mm !important;
+  }
+
+  .sheet-print-death-saves > strong {
+    grid-column: 1 / -1;
+  }
+
+  .sheet-print-save-box {
+    width: 4mm;
+    height: 4mm;
+    border: 0.75pt solid #111827;
+  }
+
+  .sheet-print-save-box.is-marked {
+    background: #111827 !important;
+  }
+
+  .sheet-page-content button[aria-label^="Ranura"] {
+    display: inline-block !important;
+    width: 4mm !important;
+    height: 4mm !important;
+    border: 0.75pt solid #111827 !important;
+    border-radius: 1mm !important;
+    background: #111827 !important;
+  }
+
+  .sheet-page-content button[aria-label^="Ranura de Pacto"] {
+    border-radius: 50% !important;
+  }
+
+  .sheet-page-content button[aria-label*="(gastada)"] {
+    background: #fff !important;
+  }
+}

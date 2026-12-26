@@ -113,7 +113,7 @@ export default function InventoryPanel({
   };
 
   return (
-    <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+    <section className="sheet-print-inventory bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
       <div className="flex flex-wrap items-center justify-between gap-xs">
         <div className="flex items-center gap-xs">
           <h2 className="epic-heading text-title-md text-accent-gold">Inventario</h2>
@@ -134,14 +134,14 @@ export default function InventoryPanel({
             {free < 0 ? `Sobran ${-free} kg` : `Quedan ${free} kg libres`}
           </span>
         </div>
-        <div className="h-3 w-full overflow-hidden rounded-full bg-surface-1">
+        <div className="sheet-print-hide h-3 w-full overflow-hidden rounded-full bg-surface-1">
           <div
             className={`h-full rounded-full ${free < 0 ? 'bg-semantic-danger' : 'bg-semantic-warning'}`}
             style={{ width: `${Math.min(100, Math.round((weight / capacity) * 100))}%` }}
           />
         </div>
       </div>
-      <label className="inline-flex items-center justify-between text-label-sm text-text-secondary cursor-pointer">
+      <label className="sheet-print-hide inline-flex items-center justify-between text-label-sm text-text-secondary cursor-pointer">
         <span>Incluir peso de monedas (50 = 0,45 kg)</span>
         <span className="inline-flex items-center gap-xs tabular-data">
           <span className="text-text-muted">({coinWeightKg} kg)</span>
@@ -157,16 +157,16 @@ export default function InventoryPanel({
           Sobrecarga: excedes tu capacidad de {capacity} kg (−3 m velocidad).
         </p>
       )}
-      <CharacterLoadout char={char} toggleEquip={toggleEquip} />
+      <div className="sheet-print-hide"><CharacterLoadout char={char} toggleEquip={toggleEquip} /></div>
       <input
         type="search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         placeholder="Buscar por nombre o notas"
         aria-label="Buscar en el inventario"
-        className="min-h-11 rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
+        className="sheet-print-hide min-h-11 rounded bg-surface-2 border-subtle px-sm text-body-sm text-text-primary focus:border-accent-gold focus:outline-none"
       />
-      <div className="flex gap-xs overflow-x-auto pb-1" role="group" aria-label="Filtrar inventario por categoría">
+      <div className="sheet-print-hide flex gap-xs overflow-x-auto pb-1" role="group" aria-label="Filtrar inventario por categoría">
         <button
           type="button"
           aria-pressed={categoryFilter === 'all'}
@@ -191,7 +191,7 @@ export default function InventoryPanel({
           );
         })}
       </div>
-      <div className="flex gap-xs overflow-x-auto pb-1" role="group" aria-label="Filtrar inventario por estado">
+      <div className="sheet-print-hide flex gap-xs overflow-x-auto pb-1" role="group" aria-label="Filtrar inventario por estado">
         {STATUS_CHIPS.map((chip) => (
           <button
             key={chip.id}
@@ -204,7 +204,7 @@ export default function InventoryPanel({
           </button>
         ))}
       </div>
-      <ul className="flex flex-col gap-xs text-body-sm">
+      <ul className="sheet-print-hide flex flex-col gap-xs text-body-sm">
         {visibleItems.map(({ item, index, category, visual }) => {
           const equipable = item.equipped || canEquipItem(item);
           const categoryMeta = getCategoryMeta(category);
@@ -243,7 +243,7 @@ export default function InventoryPanel({
                   {info.description} <strong className="text-text-primary">Qué aporta:</strong> {info.effect}
                 </p>
                 {updateItemMeta && (
-                  <details className="order-last col-span-2 sm:col-span-4">
+                  <details className="sheet-print-hide order-last col-span-2 sm:col-span-4">
                   <summary className="flex min-h-11 cursor-pointer items-center text-label-sm font-semibold text-accent-gold">Editar detalles</summary>
                   <div className="grid grid-cols-2 gap-xs">
                   <label className="col-span-2 flex flex-col gap-1 text-label-sm text-text-secondary">
@@ -307,7 +307,7 @@ export default function InventoryPanel({
                   disabled={!equipable}
                   aria-pressed={Boolean(item.equipped)}
                   title={!equipable ? 'Los consumibles no se equipan' : undefined}
-                    className={`flex min-h-12 items-center justify-center gap-xs rounded-md border px-xs text-label-sm font-semibold transition-colors disabled:opacity-40 ${
+                    className={`sheet-print-hide flex min-h-12 items-center justify-center gap-xs rounded-md border px-xs text-label-sm font-semibold transition-colors disabled:opacity-40 ${
                       item.equipped
                         ? 'border-accent-gold/50 bg-accent-gold/10 text-accent-gold'
                         : 'border-accent-gold bg-accent-gold text-on-accent-gold hover:brightness-110'
@@ -316,7 +316,7 @@ export default function InventoryPanel({
                     <Icon name={item.equipped ? 'check' : 'shield'} size={17} />
                   {item.equipped ? 'Desequipar' : equipable ? 'Equipar' : 'Consumible'}
                 </button>
-                <label className={`flex min-h-12 items-center gap-xs rounded-md border px-sm text-label-sm transition-colors ${
+                <label className={`sheet-print-hide flex min-h-12 items-center gap-xs rounded-md border px-sm text-label-sm transition-colors ${
                   item.consumable ? 'border-accent-gold/40 bg-accent-gold/5 text-text-primary' : 'border-outline/20 bg-surface-1 text-text-secondary'
                 }`}>
                   <input
@@ -351,7 +351,7 @@ export default function InventoryPanel({
                   />
                 </label>
                 </section>
-                <section className="col-span-2 grid grid-cols-2 gap-xs border-t border-outline/20 pt-sm sm:col-span-4 sm:grid-cols-3">
+                <section className="sheet-print-hide col-span-2 grid grid-cols-2 gap-xs border-t border-outline/20 pt-sm sm:col-span-4 sm:grid-cols-3">
                   <div className="col-span-2 flex items-center justify-between gap-xs px-xs sm:col-span-3">
                     <h3 className="text-label-sm font-semibold uppercase tracking-wide text-text-secondary">Acciones del objeto</h3>
                     <MechanicHelp ids={['item-use', 'item-charges', 'item-attunement']} />
@@ -436,7 +436,29 @@ export default function InventoryPanel({
           </li>
         )}
       </ul>
-      <details className="rounded-lg border border-dashed border-accent-gold/40" open={addOpen}>
+      <ul className="sheet-print-only sheet-print-inventory-list text-body-sm" aria-label="Objetos del inventario">
+        {inventoryItems.length ? inventoryItems.map(({ item, category, visual }, index) => {
+          const categoryMeta = getCategoryMeta(category);
+          const info = describeItem(item);
+          return (
+            <li key={`print-${item.name}-${index}`}>
+              <div>
+                <strong>{item.name}</strong>
+                <span> ×{item.quantity ?? 1}{item.maxUses ? ` · Cargas ${item.uses ?? item.maxUses}/${item.maxUses}` : ''}</span>
+                <span>{Number(item.weight) || 0} kg</span>
+              </div>
+              <p>
+                {item.equipped ? 'Equipado · ' : ''}{categoryMeta.label} · {visual.rarity?.label || 'Común'}
+                {item.attuned ? ' · Sintonizado' : ''}
+                {item.consumable ? ' · Consumible' : ''}
+              </p>
+              {(info.description || info.effect) && <p>{info.description} {info.effect ? `Aporta: ${info.effect}` : ''}</p>}
+              {item.notes && <p>Notas: {item.notes}</p>}
+            </li>
+          );
+        }) : <li>Sin objetos registrados.</li>}
+      </ul>
+      <details className="sheet-print-hide rounded-lg border border-dashed border-accent-gold/40" open={addOpen}>
       <summary className="flex min-h-11 cursor-pointer items-center justify-center text-label-sm font-semibold text-accent-gold">Añadir objeto</summary>
       <form onSubmit={handleAddSubmit} className="flex flex-col gap-xs p-sm">
         <div className="flex flex-col gap-1">

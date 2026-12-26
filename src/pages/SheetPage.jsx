@@ -33,16 +33,19 @@ import StatBreakdownPanel from '../components/sheet/StatBreakdownPanel';
 import ProgressionTree from '../components/sheet/ProgressionTree';
 import DeedsHistory from '../components/DeedsHistory';
 import PersonalJournalPanel from '../components/PersonalJournalPanel';
+import './SheetPage.css';
 import { buildJournalKnownReferences } from '../utils/personalJournal';
 import PortraitStateOverlay from '../components/PortraitStateOverlay';
 import { appendDeed } from '../utils/deeds';
 import { canEquipItem, equipmentChange } from '../utils/inventoryVisual';
 import { announceMechanic, checkMechanic } from '../utils/contextualLearning';
 import { resolvePortraitStates } from '../utils/portraitStates';
+import { preparedIdsFor } from '../utils/subclassSpells';
 import { useGame } from '../context/GameContext';
 import {
   ATTRS,
   SKILLS,
+  SPELLS,
 } from '../data/dndData';
 import {
   CHARACTER_CONDITIONS,
@@ -301,6 +304,19 @@ export default function SheetPage() {
     () => dieOptions.filter((sides) => remainingDiceByType[sides] > 0),
     [dieOptions, remainingDiceByType],
   );
+  const printPreparedSpells = useMemo(() => {
+    let customSpells = [];
+    try {
+      const stored = JSON.parse(localStorage.getItem('dd5e-custom-spells-v1') || '[]');
+      if (Array.isArray(stored)) customSpells = stored;
+    } catch {
+      customSpells = [];
+    }
+    const prepared = new Set(preparedIdsFor(char).map(String));
+    return [...SPELLS, ...customSpells]
+      .filter(spell => spell && prepared.has(String(spell.id)) && typeof spell.name === 'string' && spell.name.trim())
+      .sort((a, b) => Number(a.level) - Number(b.level) || a.name.localeCompare(b.name, 'es'));
+  }, [char]);
   const effectiveMax = char ? effectiveMaxHp(char) : 0;
   const displayedCurrentHp = char ? Math.min(char.hp.current, effectiveMax) : 0;
   const armorEffects = char ? armorRuleEffects(char) : [];
@@ -1563,7 +1579,18 @@ export default function SheetPage() {
         </nav>
       </header>
 
-      <main className="max-w-5xl mx-auto px-lg py-lg pb-36 page-enter">
+      <main className="sheet-page-content max-w-5xl mx-auto px-lg py-lg pb-36 page-enter">
+        <section className="sheet-print-header" aria-label="Identificación del personaje">
+          <h1>{char.name || 'Personaje'}</h1>
+          <p>{char.classLine || char.shortClass || 'Clase sin indicar'} · Nivel {char.level || 1}</p>
+          <dl>
+            <div><dt>Especie / raza</dt><dd>{char.race || '—'}</dd></div>
+            <div><dt>Trasfondo</dt><dd>{char.background || char.backgroundName || '—'}</dd></div>
+            <div><dt>Jugador/a</dt><dd>________________</dd></div>
+            <div><dt>Alineamiento</dt><dd>{char.alignment || '—'}</dd></div>
+            <div><dt>Experiencia</dt><dd>{Number(currentExp || 0).toLocaleString('es-ES')} PX</dd></div>
+          </dl>
+        </section>
         <SubclassRecovery char={char} update={update} />
         {!readingMode && <PlayGuide topic="sheet"/>}
         {explainedRoll && (
@@ -2055,9 +2082,10 @@ export default function SheetPage() {
             )}
           </details>
         )}
-        <div className="grid grid-cols-1 gap-lg items-start">
+        <div className="sheet-print-panels grid grid-cols-1 gap-lg items-start">
           {/* ============ LEFT: ATRIBUTOS / SALVACIONES / HABILIDADES ============ */}
           <aside
+            data-print-section="atributos"
             className={`${sheetSectionVisibility('atributos')} flex-col gap-md`}
           >
             <section className="bg-surface-1 border-subtle rounded-lg p-md">
@@ -2176,11 +2204,12 @@ export default function SheetPage() {
           </aside>
 
           {/* ============ CENTER: VITALS / HP / ATTACKS / SPELLS ============ */}
-          <div className="flex min-w-0 flex-col gap-md">
+          <div className="sheet-print-column flex min-w-0 flex-col gap-md">
             <section
+              data-print-section="combate"
               className={`${sheetSectionVisibility('combate')} flex-col gap-md`}
             >
-              <TurnSummary char={char} attacks={attacks} />
+              <div className="sheet-print-hide"><TurnSummary char={char} attacks={attacks} /></div>
               <FeatActions char={char} />
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-sm">
                 <div className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col items-center justify-center">
@@ -2198,7 +2227,7 @@ export default function SheetPage() {
                     <span>{signed(desMod)}</span>
                     <Icon name="casino" size={18} />
                   </div>
-                  <span className="text-label-sm text-text-secondary">Tirar d20</span>
+                  <span className="sheet-print-hide text-label-sm text-text-secondary">Tirar d20</span>
                 </button>
 
                 <div
@@ -2247,7 +2276,7 @@ export default function SheetPage() {
                 </button>
               </div>
 
-              <StatBreakdownPanel char={char} />
+              <div className="sheet-print-hide"><StatBreakdownPanel char={char} /></div>
 
               {/* HP card */}
               <article
@@ -2333,7 +2362,7 @@ export default function SheetPage() {
                       <button
                         type="button"
                         onClick={rollDeathSave}
-                        className="ml-sm rounded bg-surface-2 px-sm py-xs text-label-sm text-text-primary hover:bg-surface-hover"
+                        className="sheet-print-hide ml-sm rounded bg-surface-2 px-sm py-xs text-label-sm text-text-primary hover:bg-surface-hover"
                       >
                         Tirar salvación contra muerte
                       </button>
@@ -2341,8 +2370,20 @@ export default function SheetPage() {
                   </p>
                 )}
 
+                <div className="sheet-print-only sheet-print-death-saves">
+                  <strong>Salvaciones contra muerte</strong>
+                  <span>Éxitos</span>
+                  {[0, 1, 2].map(index => (
+                    <span key={`success-${index}`} className={`sheet-print-save-box ${index < Number(char.deathSaves?.ok || 0) ? 'is-marked' : ''}`} />
+                  ))}
+                  <span>Fallos</span>
+                  {[0, 1, 2].map(index => (
+                    <span key={`fail-${index}`} className={`sheet-print-save-box ${index < Number(char.deathSaves?.fail || 0) ? 'is-marked' : ''}`} />
+                  ))}
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-sm pt-xs">
-                  <div className="flex flex-wrap items-center gap-sm">
+                  <div className="sheet-print-hide flex flex-wrap items-center gap-sm">
                     <input
                       type="number"
                       aria-label="Cantidad de daño o curación"
@@ -2392,7 +2433,7 @@ export default function SheetPage() {
                       <select
                         value={chosenDieSides}
                         onChange={(e) => chooseDie(Number(e.target.value))}
-                        className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover"
+                        className="sheet-print-hide inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover"
                       >
                         {dieOptions.filter((s) => remainingDiceByType[s] > 0).map((s) => (
                           <option key={s} value={s}>
@@ -2405,7 +2446,7 @@ export default function SheetPage() {
                       <button
                         onClick={spendHitDie}
                         disabled={!remainingDiceByType[hitDieSides]}
-                        className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover"
+                        className="sheet-print-hide inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover"
                       >
                         <Icon name="casino" size={13} />
                         Gastar dado (d{hitDieSides})
@@ -2415,7 +2456,7 @@ export default function SheetPage() {
                       <button
                         onClick={spendHitDie}
                         disabled={!remainingDiceByType[chosenDieSides]}
-                        className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover disabled:opacity-50"
+                        className="sheet-print-hide inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm hover:bg-surface-hover disabled:opacity-50"
                       >
                         <Icon name="casino" size={13} />
                         Gastar dado (d{chosenDieSides})
@@ -2439,7 +2480,7 @@ export default function SheetPage() {
                     </BeginnerTip>}
                     <button
                       onClick={() => openAttackModal()}
-                      className="inline-flex items-center gap-xs px-md py-xs rounded bg-surface-2 text-accent-gold border border-accent-gold/40 hover:bg-surface-hover text-label-lg transition-colors"
+                      className="sheet-print-hide inline-flex items-center gap-xs px-md py-xs rounded bg-surface-2 text-accent-gold border border-accent-gold/40 hover:bg-surface-hover text-label-lg transition-colors"
                     >
                       <Icon name="add" size={16} />
                       <span>Añadir Ataque</span>
@@ -2467,7 +2508,7 @@ export default function SheetPage() {
                                 type="button"
                                 onClick={() => openAttackModal(index)}
                                 aria-label={`Editar ${atk.name}`}
-                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-1 text-text-secondary hover:text-accent-gold"
+                                className="sheet-print-hide inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-1 text-text-secondary hover:text-accent-gold"
                               >
                                 <Icon name="edit" size={16} />
                               </button>
@@ -2475,7 +2516,7 @@ export default function SheetPage() {
                                 type="button"
                                 onClick={() => deleteAttack(index)}
                                 aria-label={`Eliminar ${atk.name}`}
-                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-1 text-text-secondary hover:text-semantic-danger"
+                                className="sheet-print-hide inline-flex min-h-11 min-w-11 items-center justify-center rounded bg-surface-1 text-text-secondary hover:text-semantic-danger"
                               >
                                 <Icon name="close" size={16} />
                               </button>
@@ -2522,6 +2563,7 @@ export default function SheetPage() {
             {/* Spell slots */}
             {showMagic && (
               <section
+                data-print-section="magia"
                 className={`${sheetSectionVisibility('magia')} bg-surface-1 border-subtle rounded-lg p-lg flex-col gap-md`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-sm">
@@ -2544,7 +2586,7 @@ export default function SheetPage() {
                   {hasGrimoire(char) && (
                     <button
                       onClick={() => navigate(`/grimorio/${char.id}`)}
-                      className="inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
+                      className="sheet-print-hide inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
                     >
                       <Icon name="auto_stories" size={14} />
                       Abrir Grimorio
@@ -2603,14 +2645,30 @@ export default function SheetPage() {
                     Este personaje no lanza conjuros.
                   </p>
                 )}
+                {printPreparedSpells.length > 0 && (
+                  <div className="sheet-print-only sheet-print-spells">
+                    <h3>Conjuros preparados</h3>
+                    {[...new Set(printPreparedSpells.map(spell => Number(spell.level) || 0))].map(level => (
+                      <div key={level} className="sheet-print-spell-level">
+                        <strong>{level === 0 ? 'Trucos' : `Nivel ${level}`}</strong>
+                        <p>{printPreparedSpells
+                          .filter(spell => (Number(spell.level) || 0) === level)
+                          .map(spell => spell.name)
+                          .join(' · ')}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
           </div>
 
           {/* ============ RIGHT: ECONOMÍA / INVENTARIO / RASGOS / NOTAS ============ */}
           <aside
+            data-print-section="equipo"
             className={`${sheetSectionVisibility('equipo')} flex-col gap-md`}
           >
+            <h2 className="sheet-print-section-title">Equipo, recursos y rasgos</h2>
             <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
               <h2 id="progreso" className="scroll-mt-[16rem] epic-heading text-title-md text-accent-gold">Progreso</h2>
               {milestones ? <p className="text-accent-gold">Progresión por hitos · {char.milestones || 0} disponibles</p> : <>
@@ -2629,8 +2687,8 @@ export default function SheetPage() {
                   className="inline-editable w-28 text-right text-text-primary tabular-data p-xs"
                 />
               </div>
-              <ExperienceBar key={char.id + ':' + char.level} hero={char} />
-              <div className="flex items-center gap-1 flex-wrap">
+              <div className="sheet-print-hide"><ExperienceBar key={char.id + ':' + char.level} hero={char} /></div>
+              <div className="sheet-print-hide flex items-center gap-1 flex-wrap">
                 {[100, 250, 500, 1000].map((amt) => (
                   <button
                     key={amt}
@@ -2650,7 +2708,7 @@ export default function SheetPage() {
                 <button
                   onClick={levelUp}
                   disabled={isMaxLevel}
-                  className={`min-h-11 inline-flex items-center gap-xs px-sm py-xs rounded text-label-sm font-semibold transition-colors ${
+                  className={`sheet-print-hide min-h-11 inline-flex items-center gap-xs px-sm py-xs rounded text-label-sm font-semibold transition-colors ${
                     isMaxLevel
                       ? 'bg-surface-2 border border-outline/30 text-text-muted opacity-50 cursor-not-allowed'
                       : canLevelUp
@@ -2662,7 +2720,7 @@ export default function SheetPage() {
                   {isMaxLevel ? 'Nivel máximo' : 'Subir nivel'}
                 </button>
               </div>
-              <div className="flex items-start gap-xs">
+              <div className="sheet-print-hide flex items-start gap-xs">
                 <div className="min-w-0 flex-1"><ProgressionTree key={char.id} hero={char} /></div>
                 <MechanicHelp ids={['level-up']} />
               </div>
@@ -2709,7 +2767,8 @@ export default function SheetPage() {
                   })}
                 </div>
               </div>
-              <details className="group border-t border-outline/30 pt-xs">
+              <div className="sheet-print-only text-label-sm">Estados actuales: {characterConditions.length ? characterConditions.join(' · ') : 'ninguno'}</div>
+              <details className="sheet-print-hide group border-t border-outline/30 pt-xs">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm">
                   <span className="text-label-sm text-text-secondary">Estados activos</span>
                   <span className="flex items-center gap-xs text-label-sm text-text-secondary">
@@ -2903,11 +2962,13 @@ export default function SheetPage() {
               onUseItem={handleInventoryUse}
             />
 
-            <DeedsHistory deeds={campaignState.deedsByCharacter?.[char.id] || []} />
-            <PersonalJournalPanel
-              entries={campaignState.personalJournals?.[char.id] || []}
-              references={buildJournalKnownReferences(campaignState)}
-            />
+            <div className="sheet-print-hide">
+              <DeedsHistory deeds={campaignState.deedsByCharacter?.[char.id] || []} />
+              <PersonalJournalPanel
+                entries={campaignState.personalJournals?.[char.id] || []}
+                references={buildJournalKnownReferences(campaignState)}
+              />
+            </div>
 
             <ClassResources char={char} update={update} />
 
@@ -2998,7 +3059,7 @@ export default function SheetPage() {
               </div>
             </details>
 
-            <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+            <section className="sheet-print-hide bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
               <div>
                 <h2 className="epic-heading text-title-md text-accent-gold">Objetivos del personaje</h2>
                 <p className="mt-xs text-label-sm text-text-secondary">
