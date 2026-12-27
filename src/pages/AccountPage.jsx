@@ -1,13 +1,78 @@
+import { pendingInvite, rememberEmailInvite, resumeEmailInvite } from '../utils/inviteLinks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FcGoogle } from 'react-icons/fc';
 import { googleEnabled } from '../lib/supabase';
 import Icon from '../components/Icon';
 import { useGame } from '../context/GameContext';
+import { getInitialProfile, getProfileInitials, PROFILE_AVATARS } from '../utils/userProfile';
 import './AccountPage.css';
 
 const inputClass = 'min-h-12 w-full rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm text-text-primary placeholder:text-text-muted focus:border-accent-gold focus:outline-none focus:ring-2 focus:ring-accent-gold/20';
 const actionClass = 'inline-flex min-h-12 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-lg font-semibold text-on-accent-gold transition-[filter,transform] hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50';
+
+function UserAvatar({ profile, failed, onError, size = 56 }) {
+  const preset = PROFILE_AVATARS.find((avatar) => avatar.key === profile?.avatar_key);
+  const sizeClass = size === 40 ? 'h-10 w-10' : 'h-14 w-14';
+  if (preset) {
+    return (
+      <span aria-hidden="true" className={`inline-flex ${sizeClass} shrink-0 items-center justify-center rounded-full border border-accent-gold/35 bg-accent-gold/10 text-accent-gold`}>
+        <Icon name={preset.key} size={size === 40 ? 19 : 23} />
+      </span>
+    );
+  }
+  if (profile?.avatar_url && !failed) {
+    return (
+      <img
+        src={profile.avatar_url}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={onError}
+        className={`${sizeClass} shrink-0 rounded-full border border-accent-gold/35 bg-surface-2 object-cover`}
+      />
+    );
+  }
+  return (
+    <span aria-hidden="true" className={`inline-flex ${sizeClass} shrink-0 items-center justify-center rounded-full border border-accent-gold/35 bg-accent-gold/10 text-title-md font-semibold text-accent-gold`}>
+      {getProfileInitials(profile?.display_name)}
+    </span>
+  );
+}
+
+function AvatarChoices({ profile, googlePhoto, disabled, onSelect }) {
+  const choices = [
+    ...(googlePhoto ? [{ key: 'google', label: 'Foto de Google', icon: 'account_circle', avatarKey: null, avatarUrl: googlePhoto }] : []),
+    { key: 'initials', label: 'Iniciales', icon: 'person', avatarKey: null, avatarUrl: null },
+    ...PROFILE_AVATARS.map((avatar) => ({ ...avatar, icon: avatar.key, avatarKey: avatar.key, avatarUrl: null })),
+  ];
+  return (
+    <details className="mt-sm rounded-lg border border-outline/30 bg-surface-2 p-sm">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-sm text-label-sm font-semibold text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/70">
+        <span className="inline-flex items-center gap-xs"><Icon name="face" size={18} /> Cambiar avatar</span>
+        <Icon name="expand_more" size={18} />
+      </summary>
+      <div className="mt-sm grid grid-cols-2 gap-xs sm:grid-cols-3">
+        {choices.map((choice) => {
+          const selected = choice.avatarKey === (profile?.avatar_key || null) &&
+            (choice.avatarUrl || null) === (profile?.avatar_url || null);
+          return (
+            <button
+              key={choice.key}
+              type="button"
+              disabled={disabled || selected}
+              aria-pressed={selected}
+              onClick={() => onSelect(choice.avatarKey, choice.avatarUrl)}
+              className="inline-flex min-h-11 items-center justify-center gap-xs rounded-md border border-outline/35 bg-surface-1 px-xs py-xs text-center text-label-sm leading-tight text-text-secondary hover:border-accent-gold/50 hover:text-accent-gold aria-pressed:border-accent-gold/60 aria-pressed:bg-accent-gold/10 aria-pressed:text-accent-gold disabled:cursor-default disabled:opacity-70"
+            >
+              <Icon name={choice.icon} size={17} />
+              <span>{choice.label}</span>
+            </button>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
 
 function PasswordField({ id, label, value, onChange, autoComplete, minLength, hint }) {
   const [visible, setVisible] = useState(false);
@@ -49,6 +114,11 @@ export default function AccountPage() {
     accountUser,
     accountReady,
     isPermanentAccount,
+    accountProfile,
+    accountProfileStatus,
+    accountProfileError,
+    updateAccountProfile,
+    updateAccountAvatar,
     accountCampaigns,
     accountCampaignsStatus,
     accountCampaignsError,
@@ -87,6 +157,19 @@ export default function AccountPage() {
   const googleCallbackRequest = useRef(null);
   const [showGoogle, setShowGoogle] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [profileName, setProfileName] = useState('');
+  const [profileMessage, setProfileMessage] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileAvatarFailed, setProfileAvatarFailed] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+
+  useEffect(() => {
+    setProfileName(accountProfile?.display_name || '');
+    setProfileMessage('');
+    setProfileError('');
+    setProfileAvatarFailed(false);
+  }, [accountProfile?.id, accountProfile?.display_name, accountProfile?.avatar_url, accountProfile?.avatar_key]);
 
   useEffect(() => {
     if (!isAccessRoute || isPermanentAccount || !isCloudSync) return;
@@ -98,6 +181,12 @@ export default function AccountPage() {
   }, [isAccessRoute, isPermanentAccount, isCloudSync]);
 
   const anonymous = Boolean(accountUser?.is_anonymous);
+  useEffect(() => {
+    if (isPermanentAccount && !isRecoveryRoute && (!isGoogleCallbackRoute || googleCallbackStatus === 'success') &&
+        (pendingInvite(accountUser?.id) || resumeEmailInvite(accountUser?.id))) {
+      navigate('/',{replace:true});
+    }
+  },[accountUser?.id,isPermanentAccount,isRecoveryRoute,isGoogleCallbackRoute,googleCallbackStatus,navigate]);
 
   useEffect(() => {
     if (!isGoogleCallbackRoute) return undefined;
@@ -142,6 +231,20 @@ export default function AccountPage() {
     navigate(nextMode === 'link' ? '/cuenta/crear' : '/cuenta/entrar');
   };
 
+  const submitAvatar = async (avatarKey, avatarUrl) => {
+    if (avatarBusy || accountProfileStatus !== 'ready') return;
+    setAvatarBusy(true);
+    setProfileError('');
+    setProfileMessage('');
+    try {
+      const result = await updateAccountAvatar(avatarKey, avatarUrl);
+      if (result.ok) setProfileMessage('Avatar actualizado.');
+      else setProfileError(result.error || 'No se pudo guardar el avatar.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
   const toggleCampaign = (id) => {
     setSelectedCampaignIds((current) => current.includes(id)
       ? current.filter((campaignId) => campaignId !== id)
@@ -167,6 +270,7 @@ export default function AccountPage() {
       if (mode === 'link') {
         result = await linkAccount({ email, password });
         if (result.ok) {
+          if (result.needsEmailConfirmation) rememberEmailInvite(result.user?.id || accountUser?.id);
           setMessage(result.needsEmailConfirmation
             ? 'Revisa tu correo y confirma la dirección. Esta sesión conserva tus campañas mientras completas la confirmación.'
             : 'Cuenta vinculada. Conservaste el acceso a las campañas de este dispositivo.');
@@ -223,6 +327,23 @@ export default function AccountPage() {
       setError('No se pudo cerrar la sesión de forma segura. Inténtalo otra vez.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const submitProfile = async (event) => {
+    event.preventDefault();
+    if (profileBusy) return;
+    setProfileBusy(true);
+    setProfileMessage('');
+    setProfileError('');
+    try {
+      const result = await updateAccountProfile(profileName);
+      if (result.ok) setProfileMessage('Nombre guardado.');
+      else setProfileError(result.error || 'No se pudo guardar el nombre.');
+    } catch {
+      setProfileError('No se pudo guardar el nombre. Inténtalo otra vez.');
+    } finally {
+      setProfileBusy(false);
     }
   };
 
@@ -415,6 +536,66 @@ export default function AccountPage() {
               </div>
             </section>
 
+            <section className="rounded-xl border border-outline/35 bg-surface-1 p-md sm:p-lg" aria-labelledby="account-profile-heading">
+              <div className="flex flex-col gap-md sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-1 items-center gap-sm">
+                  <UserAvatar profile={accountProfile} failed={profileAvatarFailed} onError={() => setProfileAvatarFailed(true)} />
+                  <div className="min-w-0">
+                    <span className="text-label-sm font-semibold uppercase tracking-wider text-accent-gold">Tu perfil</span>
+                    <h2 id="account-profile-heading" className="mt-0.5 truncate text-title-md font-semibold text-text-primary">
+                      {accountProfile?.display_name || 'Aventurero'}
+                    </h2>
+                    <p className="mt-0.5 text-label-sm text-text-secondary">
+                      {accountUser?.app_metadata?.provider === 'google' || accountUser?.identities?.some((identity) => identity.provider === 'google')
+                        ? 'Acceso con Google'
+                        : 'Acceso con correo y contraseña'}
+                    </p>
+                  </div>
+                </div>
+                <form onSubmit={submitProfile} className="grid w-full gap-xs sm:max-w-md sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                  <label htmlFor="account-display-name" className="grid min-w-0 gap-xs text-label-sm text-text-secondary">
+                    Nombre visible
+                    <input
+                      id="account-display-name"
+                      className={inputClass}
+                      type="text"
+                      autoComplete="nickname"
+                      value={profileName}
+                      maxLength={32}
+                      onChange={(event) => {
+                        setProfileName(event.target.value);
+                        setProfileMessage('');
+                        setProfileError('');
+                      }}
+                      disabled={accountProfileStatus !== 'ready' || profileBusy}
+                      aria-describedby="account-display-name-help"
+                    />
+                  </label>
+                  <button type="submit" disabled={accountProfileStatus !== 'ready' || profileBusy || profileName === accountProfile?.display_name} className="inline-flex min-h-12 items-center justify-center gap-xs rounded-md border border-accent-gold/45 bg-accent-gold/10 px-md text-label-sm font-semibold text-accent-gold hover:bg-accent-gold/15 disabled:cursor-not-allowed disabled:opacity-50">
+                    <Icon name={profileBusy ? 'progress_activity' : 'save'} size={17} className={profileBusy ? 'motion-safe:animate-spin' : ''} />
+                    {profileBusy ? 'Guardando…' : 'Guardar'}
+                  </button>
+                  <span id="account-display-name-help" className="text-label-sm text-text-muted sm:col-span-2">Este nombre se muestra en tus campañas. Máximo 32 caracteres.</span>
+                </form>
+              </div>
+              <AvatarChoices
+                profile={accountProfile}
+                googlePhoto={getInitialProfile(accountUser).avatar_url}
+                disabled={accountProfileStatus !== 'ready' || profileBusy || avatarBusy}
+                onSelect={submitAvatar}
+              />
+              {accountProfileStatus === 'loading' && (
+                <p className="mt-sm text-label-sm text-text-secondary" role="status">Cargando perfil…</p>
+              )}
+              {accountProfileError && (
+                <p className="mt-sm rounded-lg border border-semantic-warning/35 bg-semantic-warning/10 p-sm text-label-sm leading-relaxed text-text-secondary" role="status">
+                  {accountProfileError}
+                </p>
+              )}
+              {profileError && <p className="mt-sm text-label-sm text-semantic-danger" role="alert">{profileError}</p>}
+              {profileMessage && <p className="mt-sm text-label-sm text-semantic-hp" role="status" aria-live="polite">{profileMessage}</p>}
+            </section>
+
             <section className="rounded-xl border border-outline/35 bg-surface-1 p-md sm:p-lg">
               <div className="flex items-start justify-between gap-sm">
                 <div>
@@ -583,6 +764,52 @@ export default function AccountPage() {
               </>
             ) : mode === 'choose' ? (
               <>
+                {anonymous && (
+                  <section className="mb-md rounded-lg border border-outline/30 bg-surface-2 p-sm" aria-labelledby="guest-profile-heading">
+                    <div className="flex items-center gap-sm">
+                      <UserAvatar profile={accountProfile} failed={profileAvatarFailed} onError={() => setProfileAvatarFailed(true)} size={40} />
+                      <div className="min-w-0">
+                        <h2 id="guest-profile-heading" className="text-body-sm font-semibold text-text-primary">Tu nombre para esta partida</h2>
+                        <p className="text-label-sm text-text-secondary">Opcional. Puedes cambiarlo cuando quieras.</p>
+                      </div>
+                    </div>
+                    <form onSubmit={submitProfile} className="mt-sm grid gap-xs sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                      <label htmlFor="guest-display-name" className="grid min-w-0 gap-xs text-label-sm text-text-secondary">
+                        Nombre visible
+                        <input
+                          id="guest-display-name"
+                          className={inputClass}
+                          type="text"
+                          autoComplete="nickname"
+                          value={profileName}
+                          maxLength={32}
+                          onChange={(event) => {
+                            setProfileName(event.target.value);
+                            setProfileMessage('');
+                            setProfileError('');
+                          }}
+                          disabled={accountProfileStatus !== 'ready' || profileBusy}
+                          aria-describedby="guest-display-name-help"
+                        />
+                      </label>
+                      <button type="submit" disabled={accountProfileStatus !== 'ready' || profileBusy || profileName === accountProfile?.display_name} className="inline-flex min-h-11 items-center justify-center gap-xs rounded-md border border-outline/40 bg-surface-1 px-md text-label-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold disabled:cursor-not-allowed disabled:opacity-50">
+                        <Icon name={profileBusy ? 'progress_activity' : 'save'} size={17} className={profileBusy ? 'motion-safe:animate-spin' : ''} />
+                        {profileBusy ? 'Guardando…' : 'Guardar nombre'}
+                      </button>
+                      <span id="guest-display-name-help" className="text-label-sm text-text-muted sm:col-span-2">No necesitas una cuenta para seguir jugando.</span>
+                    </form>
+                    <AvatarChoices
+                      profile={accountProfile}
+                      googlePhoto={getInitialProfile(accountUser).avatar_url}
+                      disabled={accountProfileStatus !== 'ready' || profileBusy || avatarBusy}
+                      onSelect={submitAvatar}
+                    />
+                    {accountProfileStatus === 'loading' && <p className="mt-xs text-label-sm text-text-secondary" role="status">Preparando perfil…</p>}
+                    {accountProfileError && <p className="mt-xs text-label-sm leading-relaxed text-semantic-warning" role="status">{accountProfileError}</p>}
+                    {profileError && <p className="mt-xs text-label-sm text-semantic-danger" role="alert">{profileError}</p>}
+                    {profileMessage && <p className="mt-xs text-label-sm text-semantic-hp" role="status" aria-live="polite">{profileMessage}</p>}
+                  </section>
+                )}
                 <h2 className="epic-heading text-title-md text-accent-gold">Elige cómo quieres continuar</h2>
                 <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">Son dos recorridos distintos. Puedes guardar esta partida en una cuenta o entrar a una que ya tienes.</p>
                 <div className="mt-md grid gap-sm sm:grid-cols-2">

@@ -20,6 +20,7 @@ import DeedsHistory from '../components/DeedsHistory';
 import PersonalJournalPanel from '../components/PersonalJournalPanel';
 import { buildJournalKnownReferences, filterJournalEntries, matchJournalEntryReferences } from '../utils/personalJournal';
 import { ResultsHistory, RewardNotice } from './combat/EncounterResults';
+import { CharacterRequests } from '../components/CampaignAccess';
 import { useGame } from '../context/GameContext';
 import { markTableVisited } from '../utils/setupProgress';
 import {
@@ -128,9 +129,11 @@ export default function TablePage() {
   const {
     characters,
     activeCampaign,
+    listCampaignCharacterAssignments,
+    subscribeCampaignCharacterAssignments,
     combatUserId,
     dashboardRole,
-    setTableHeroIds,
+    tableHeroId, setTableHeroIds,
     campaignState,
     updateCampaignState,
     isCloudSync,
@@ -159,17 +162,62 @@ export default function TablePage() {
   }));
   const journalInputRef = useRef(null);
   const sharedNotesRef = useRef(null);
-  const selectedCharacterId = selectedCharacters[campaignId] || readHeroId(campaignId, true);
+  const selectedCharacterId = tableHeroId || selectedCharacters[campaignId] || readHeroId(campaignId, true);
   const [journalDraft, setJournalDraft] = useState('');
   const [journalTag, setJournalTag] = useState('Pista');
   const [sharedJournalQuery, setSharedJournalQuery] = useState('');
   const [playerArea, setPlayerArea] = useVisitState('tableArea', 'mesa');
+  const [assignmentView, setAssignmentView] = useState({ campaignId: '', status: 'idle', assignments: [], error: '' });
+  const [assignmentRetry, setAssignmentRetry] = useState(0);
+
+  useEffect(() => {
+    if (!activeCampaign?.isRemote || activeCampaign.role !== 'member') {
+      return undefined;
+    }
+    let cancelled = false;
+    listCampaignCharacterAssignments(campaignId).then((result) => {
+      if (cancelled) return;
+      setAssignmentView({
+        campaignId,
+        status: result.ok ? 'ready' : result.unavailable ? 'unavailable' : 'error',
+        assignments: result.ok ? result.assignments : [],
+        error: result.error || '',
+      });
+    }).catch(() => {
+      if (!cancelled) setAssignmentView({
+        campaignId,
+        status: 'error',
+        assignments: [],
+        error: 'No pudimos revisar tus fichas asignadas. Reintenta para continuar.',
+      });
+    });
+    return () => { cancelled = true; };
+  }, [activeCampaign?.isRemote, activeCampaign?.role, assignmentRetry, campaignId, listCampaignCharacterAssignments]);
+
+  const assignmentIsCurrent = assignmentView.campaignId === campaignId;
+  const assignmentStatus = activeCampaign?.isRemote && activeCampaign.role === 'member'
+    ? assignmentIsCurrent ? assignmentView.status : 'loading'
+    : 'idle';
+
+  useEffect(() => {
+    if (!activeCampaign?.isRemote || activeCampaign.role !== 'member') return undefined;
+    return subscribeCampaignCharacterAssignments(campaignId, () => {
+      setAssignmentView((current) => ({ ...current, status: 'loading' }));
+      setAssignmentRetry((current) => current + 1);
+    }) || undefined;
+  }, [activeCampaign?.isRemote, activeCampaign?.role, campaignId, subscribeCampaignCharacterAssignments]);
 
   const presentCharacters = useMemo(
-    () => characters.filter(
-      (character) => campaignState.playerInfo?.attendance?.[character.id] !== false,
-    ),
-    [campaignState.playerInfo?.attendance, characters],
+    () => {
+      const isRemotePlayer = activeCampaign?.isRemote && activeCampaign.role === 'member';
+      if (isRemotePlayer && (assignmentStatus === 'loading' || assignmentStatus === 'error')) return [];
+      const assignedIds = new Set(assignmentView.assignments.map((assignment) => assignment.character_id));
+      return characters.filter((character) => (
+        campaignState.playerInfo?.attendance?.[character.id] !== false &&
+        (!isRemotePlayer || assignmentStatus === 'unavailable' || assignedIds.has(character.id))
+      ));
+    },
+    [activeCampaign?.isRemote, activeCampaign?.role, assignmentStatus, assignmentView.assignments, campaignState.playerInfo?.attendance, characters],
   );
   const selectedCharacter = presentCharacters.find(
     (character) => character.id === selectedCharacterId,
@@ -314,6 +362,9 @@ export default function TablePage() {
 
   const selectCharacter = (id) => {
     if (previewMode) return;
+    if (activeCampaign?.isRemote && activeCampaign.role === 'member' &&
+        assignmentStatus === 'ready' &&
+        !assignmentView.assignments.some((assignment) => assignment.character_id === id)) return;
     setSelectedCharacters((current) => ({ ...current, [campaignId]: id }));
     setTableHeroIds((current) => ({ ...current, [campaignId]: id }));
     try {
@@ -621,6 +672,31 @@ export default function TablePage() {
           </section>
         ) : (
           <>
+        {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'loading' && (
+          <p className="rounded-lg border border-outline/30 bg-surface-1 p-sm text-body-sm text-text-secondary" role="status">
+            <Icon name="progress_activity" size={17} className="mr-xs inline motion-safe:animate-spin text-accent-gold" />
+            Revisando las fichas que tienes asignadas…
+          </p>
+        )}
+        {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'error' && (
+          <div className="flex flex-col gap-xs rounded-lg border border-semantic-warning/35 bg-semantic-warning/10 p-sm sm:flex-row sm:items-center sm:justify-between" role="alert">
+            <p className="text-body-sm text-text-secondary">{assignmentView.error}</p>
+            <button type="button" onClick={() => {
+              setAssignmentView((current) => ({ ...current, status: 'loading' }));
+              setAssignmentRetry((current) => current + 1);
+            }} className="min-h-11 shrink-0 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold">
+              Reintentar
+            </button>
+          </div>
+        )}
+        {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'ready' && characters.length === 0 && (
+          <CharacterRequests key={campaignId} cid={campaignId} />
+        )}
+        {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'unavailable' && (
+          <p className="rounded-lg border border-semantic-warning/30 bg-semantic-warning/10 p-sm text-label-sm text-text-secondary" role="status">
+            Las asignaciones no están disponibles en esta campaña; se conserva el acceso anterior a sus fichas.
+          </p>
+        )}
         <nav aria-label="Secciones de la mesa" className="grid grid-cols-2 gap-xs rounded-xl border-subtle bg-surface-1 p-xs sm:gap-sm sm:p-sm">
           <button
             type="button"
@@ -683,7 +759,7 @@ export default function TablePage() {
             milestones={campaignState.progression === 'milestones'}
             campaignId={campaignId} results={campaignState.encounterResults} hero={selectedCharacter} />
         )}
-        {!selectedCharacter && (
+        {!selectedCharacter && !(activeCampaign?.role === 'member' && !characters.length && assignmentStatus === 'ready') && (
           <EmptyState
             icon="person_search"
             loading={Boolean(isCampaignLoading && !characters.length)}

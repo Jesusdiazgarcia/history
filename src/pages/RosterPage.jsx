@@ -15,6 +15,9 @@ import MechanicHelp from '../components/MechanicHelp';
 import { readHeroId } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import WelcomeTutorial from '../components/WelcomeTutorial';
+import { CampaignActivity } from '../components/CampaignAccess';
+import { pendingInvite, saveInvite, clearInvite } from '../utils/inviteLinks';
+import { turnId } from '../utils/combatSession';
 import CampaignInviteDialog from '../components/CampaignInviteDialog';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
 import CampaignSharingStatus from '../components/CampaignSharingStatus';
@@ -57,7 +60,7 @@ const ROSTER_FAVORITES_KEY = 'dd5e-roster-favorites-v1';
 const EMPTY_PARTY_LOOT = { po: 0, pp: 0, pc: 0, items: [] };
 
 const readIncomingInviteCode = () =>
-  new URLSearchParams(window.location.search).get('invite') || '';
+  new URLSearchParams(window.location.search).get('invite') || pendingInvite();
 
 const shouldShowWelcomeTutorial = () => {
   try {
@@ -114,7 +117,7 @@ export default function RosterPage() {
     replaceCampaignState,
     privateCampaignState,
     replacePrivateCampaignState,
-    dashboardRole, setDashboardRole, tableHeroId,
+    dashboardRole, setDashboardRole, tableHeroId, accountUser, accountPreferences,
   } = useGame();
   const navigate = useNavigate();
   const syncLabel = getSyncStatusLabel(syncStatus, onlineCount, lastSyncedAt);
@@ -143,7 +146,6 @@ export default function RosterPage() {
   const [joinInviteOpen, setJoinInviteOpen] = useState(() => Boolean(readIncomingInviteCode()));
   const [joiningInvite, setJoiningInvite] = useState(false);
   const [joinInviteError, setJoinInviteError] = useState('');
-  const [joinedCampaign, setJoinedCampaign] = useState(null);
   const [welcomeTutorialOpen, setWelcomeTutorialOpen] = useState(
     () => !readIncomingInviteCode() && shouldShowWelcomeTutorial(),
   );
@@ -278,6 +280,7 @@ export default function RosterPage() {
   };
 
   const closeJoinInviteDialog = () => {
+    clearInvite();
     setJoinInviteOpen(false);
     setJoinInviteCode('');
     setJoinInviteError('');
@@ -294,13 +297,11 @@ export default function RosterPage() {
     setJoiningInvite(true);
     setJoinInviteError('');
     try {
-      const joined = await joinCampaignByCode(joinInviteCode);
+      const joined = await joinCampaignByCode(joinInviteCode, setJoinInviteError);
       if (joined) {
-        setDashboardRole('player');
-        setJoinedCampaign({ id: joined.id, name: joined.name });
         closeJoinInviteDialog();
-      } else {
-        setJoinInviteError('No se pudo unir. Revisa el enlace o el código; si aún falla, comprueba tu conexión e inténtalo otra vez.');
+        setWelcomeTutorialOpen(false);
+        navigate(joined.role === 'owner' ? '/dm' : '/mesa', {replace:true});
       }
     } catch (error) {
       console.error('No se pudo completar la unión a la campaña.', error);
@@ -433,7 +434,7 @@ export default function RosterPage() {
     setPendingCampaignImport(null);
     setImportingFile(true);
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result));
         const backup = normalizeCampaignBackup(parsed);
@@ -455,7 +456,7 @@ export default function RosterPage() {
           if (parsed && typeof parsed === 'object') {
             const single = normalizeCharacter(parsed);
             const exists = characters.some((c) => c.id === single.id);
-            const accepted = exists ? updateCharacter(single.id, () => single) : addCharacter(single);
+            const accepted = exists ? updateCharacter(single.id, () => single) : await addCharacter(single);
             if (!accepted) return;
             setImportError('');
             toast(`Ficha importada: ${single.name}`, 'heal');
@@ -463,6 +464,7 @@ export default function RosterPage() {
           }
           throw new Error('El archivo debe contener una ficha o lista de fichas');
         }
+        if (activeCampaign?.role === 'member') throw new Error('Solo el DM puede sustituir el grupo. Importa una ficha individual.');
         const normalized = parsed.map(normalizeCharacter);
         const ids = new Set(normalized.map((c) => c.id));
         if (ids.size !== normalized.length) {
@@ -499,7 +501,7 @@ export default function RosterPage() {
 
   const confirmImport = () => {
     if (!pendingImport) return;
-    replaceCharacters(pendingImport);
+    if (!replaceCharacters(pendingImport)) return;
     toast(
       pendingImport.length === 1
         ? 'Se importó 1 ficha'
@@ -595,6 +597,16 @@ export default function RosterPage() {
   ];
 
   const nextStep = (() => {
+    if (activeCampaign?.role === 'member' && !characters.length && !isCampaignLoading) {
+      return { eyebrow:'Tu grupo', title:'Elige tu personaje', description:'Solicita una ficha libre al DM o crea tu personaje en la mesa.',
+        action:'Ver opciones', path:'/mesa', icon:'groups' };
+    }
+    const pending = !dm && playing && Object.values(campaignState.combatSession?.requests || {}).some(r =>
+      r && !r.closed && r.heroes?.includes(playing.id) && !r.answers?.[playing.id] &&
+      (r.kind !== 'reaction' || r.turn === turnId(table)));
+    if (pending && table?.turns?.length) return { eyebrow:'Combate',title:'El DM espera tu respuesta',
+      description:playing.name + ', revisa la solicitud en la mesa.',action:'Responder',path:'/mesa#acciones',icon:'swords' };
+    const lastView = accountPreferences?.last_views?.[campaignId];
     if (table?.turns?.length) {
       const saving = myTurn && needsSave;
       return {
@@ -619,12 +631,16 @@ export default function RosterPage() {
         : '';
       return { eyebrow: active ? 'Sesión en curso' : 'Director de juego', title: active ? session.title || 'Continuar sesión' : dmResume?.lastTitle ? `Retomar: ${dmResume.lastTitle}` : 'Prepara la sesión',
         description: active ? scene || session.sceneTitle || dmResume?.lastObjective || 'Retoma la última escena.' : resumeSummary || 'Organiza las escenas y los encuentros de tu próxima partida.',
-        action: active ? 'Continuar sesión' : 'Preparar campaña', path: active ? '/dm?area=director' : '/dm', icon:'shield_person' };
+        action: active ? 'Continuar sesión' : 'Preparar campaña', path: active || lastView === 'director' ? '/dm?area=director' : lastView === 'mesa' ? '/dm?area=mesa' : '/dm', icon:'shield_person' };
     }
     if (scene && characters.length) return { eyebrow:'En la mesa', title:scene,
       description:playerRecap.objective || 'Consulta la escena y las pistas del grupo.', action:'Continuar aventura', path:'/mesa', icon:'groups' };
     if (playerRecap.summary && characters.length) return { eyebrow:'Última sesión',title:playerRecap.sessionTitle || 'Dónde quedó la aventura',
       description:playerRecap.objective || 'Recuerda lo ocurrido y consulta la siguiente pista.',action:'Ver resumen',path:'/#resumen',icon:'history_edu' };
+    if (playing && (tableHeroId || characters.length === 1) && activeCampaign?.role === 'member') {
+      return { eyebrow:'Tu personaje',title:playing.name,description:playing.classLine || 'Retoma tu aventura.',
+        action:lastView === 'sheet' ? 'Abrir ficha' : 'Volver a la mesa',path:lastView === 'sheet' ? '/hoja/'+playing.id : '/mesa',icon:'person' };
+    }
     if (recentCharacter) return { eyebrow:'Última ficha',title:recentCharacter.name,
       description:recentCharacter.classLine || 'Retoma tu aventura.',action:'Continuar con ' + recentCharacter.name,path:'/hoja/' + recentCharacter.id,icon:'person' };
     return characters.length ? { eyebrow:'Tu grupo',title:'Elige a tu personaje',description:'Abre una ficha para empezar a jugar.',action:'Ver personajes',path:'/#personajes',icon:'groups' }
@@ -645,7 +661,7 @@ export default function RosterPage() {
     try {
       const hero = decodeCharacterCode(code);
       const exists = characters.some((c) => c.id === hero.id);
-      const accepted = exists ? updateCharacter(hero.id, () => hero) : addCharacter(hero);
+      const accepted = exists ? updateCharacter(hero.id, () => hero) : await addCharacter(hero);
       if (!accepted) return;
       setHeroCodeDraft('');
       setHeroCodeError('');
@@ -802,7 +818,6 @@ export default function RosterPage() {
                           return;
                         }
                         setDashboardRole('dm');
-                        setJoinedCampaign(null);
                         setNewCampaignName('');
                         setCreatingCampaign(false);
                         setAutoOpenInviteCampaignId(created.isRemote ? created.id : '');
@@ -1190,39 +1205,7 @@ export default function RosterPage() {
                 ))}
               </dl>
             </section>
-            {joinedCampaign?.id === campaignId && (
-              <div className="mt-md rounded-lg border border-semantic-hp/35 bg-semantic-hp/10 p-sm" role="status" aria-live="polite">
-                <div className="flex items-start gap-sm">
-                  <Icon name="check_circle" size={20} className="mt-0.5 shrink-0 text-semantic-hp" />
-                  <div className="min-w-0 flex-1">
-                    <h3 className="text-label-lg font-semibold text-text-primary">Ya estás en {joinedCampaign.name}</h3>
-                    <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
-                      {characters.length
-                        ? 'Abre una ficha para elegir con quién jugar; también puedes entrar a la mesa para seguir la partida.'
-                        : 'Crea o importa un personaje para entrar a la partida. Después, abre la mesa para seguir la escena.'}
-                    </p>
-                    <div className="mt-sm flex flex-wrap gap-xs">
-                      <button type="button" onClick={() => navigate(characters.length ? '/#personajes' : '/forja')} className="inline-flex min-h-11 items-center justify-center gap-xs rounded bg-accent-gold px-sm text-label-sm font-semibold text-on-accent-gold hover:brightness-110">
-                        <Icon name={characters.length ? 'groups' : 'person_add'} size={17} />
-                        {characters.length ? 'Ver personajes' : 'Crear personaje'}
-                      </button>
-                      {!characters.length && (
-                        <button type="button" onClick={() => importRef.current?.click()} className="inline-flex min-h-11 items-center justify-center gap-xs rounded border border-outline/40 bg-surface-1 px-sm text-label-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold">
-                          <Icon name="upload_file" size={17} /> Importar ficha
-                        </button>
-                      )}
-                      <button type="button" onClick={() => navigate('/mesa')} className="inline-flex min-h-11 items-center justify-center gap-xs rounded border border-outline/40 bg-surface-1 px-sm text-label-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold">
-                        <Icon name="map" size={17} /> Abrir mesa
-                      </button>
-                      <button type="button" onClick={() => setJoinedCampaign(null)} className="min-h-11 px-sm text-label-sm text-text-secondary hover:text-text-primary">
-                        Cerrar
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-            {!characters.length && isCloudSync && <button className="mt-sm min-h-11 text-accent-gold text-label-sm" onClick={openJoinInviteDialog}>Unirse a una campaña</button>}
+            {!characters.length && !activeCampaign?.isRemote && isCloudSync && <button className="mt-sm min-h-11 text-accent-gold text-label-sm" onClick={openJoinInviteDialog}>Unirse a una campaña</button>}
             {beginnerMode && !dm && (!hasVisitedTable || !characters.length) && <details className="mt-sm text-body-sm text-text-secondary">
               <summary className="cursor-pointer py-sm">Primeros pasos</summary>
               <SetupChecklist steps={setupSteps} />
@@ -1238,6 +1221,7 @@ export default function RosterPage() {
           </article>
         </section>
 
+        {activeCampaign?.isRemote && accountUser && <CampaignActivity key={accountUser.id+campaignId} cid={campaignId} />}
         <section id="personajes" aria-labelledby="roster-heading" className="scroll-mt-24 flex flex-col gap-md">
           <div className="flex items-center justify-between gap-sm">
             <h2 id="roster-heading" className="epic-heading text-headline-lg text-accent-gold">
@@ -1907,6 +1891,11 @@ export default function RosterPage() {
           setJoinInviteError('');
         }}
         onJoin={handleJoinCampaign}
+        onLogin={accountUser?.is_anonymous ? () => {
+          if (!saveInvite(joinInviteCode)) return setJoinInviteError('Comprueba el código y permite guardar datos en esta pestaña para continuar.');
+          clearInviteQuery();
+          navigate('/cuenta/entrar');
+        } : undefined}
         onClose={closeJoinInviteDialog}
       />
 

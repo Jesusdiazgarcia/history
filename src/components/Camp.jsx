@@ -66,6 +66,9 @@ export default function Camp({ dm=false, heroes, hero }) {
         return state.camp;
       };
       const readRemote=async()=>{
+        const result=await supabase.rpc('get_campaign_camp',{cid:activeCampaign.id});
+        if (!result.error) return result.data;
+        if (!['PGRST202','42883'].includes(result.error.code)) throw result.error;
         const {data,error}=await supabase.from('campaigns').select('state->camp').eq('id',activeCampaign.id).maybeSingle();
         if (error) throw error;
         return data?.camp;

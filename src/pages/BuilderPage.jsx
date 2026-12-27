@@ -236,8 +236,8 @@ const playStyles = {
 };
 
 export default function BuilderPage() {
-  const { activeCampaign } = useGame();
-  const draftKey = 'dd5e-forge-v1-' + (activeCampaign?.id || 'baldur');
+  const { activeCampaign, combatUserId } = useGame();
+  const draftKey = 'dd5e-forge-v1-' + (activeCampaign?.isRemote ? combatUserId + ':' : '') + (activeCampaign?.id || 'baldur');
   const [version, reset] = useState(0);
   return <Forge key={draftKey + ':' + version} draftKey={draftKey} onReset={() => reset(v => v + 1)}/>;
 }
@@ -451,14 +451,18 @@ function Forge({ draftKey, onReset }) {
     setStep(target);
   };
 
-  const finalize = () => {
+  const [saving,setSaving] = useState(false);
+  const newHeroId = useRef(null);
+  const finalize = async () => {
+    if (saving) return;
     if (!builderAudit.canSave) {
       const issue = builderAudit.issues[0];
       toast(issue.text, 'danger');
       setStep(issue.step);
       return;
     }
-    const id = uuidv4();
+    newHeroId.current ||= uuidv4();
+    const id = newHeroId.current;
     const skills = {};
     pickedSkills.forEach((k) => {
       skills[k] = 1;
@@ -474,7 +478,8 @@ function Forge({ draftKey, onReset }) {
 
     const equipment = startingEquipment(cls.name).filter((e) => e.weight > 0);
 
-    const saved = addCharacter({
+    setSaving(true);
+    const saved = await addCharacter({
       id,
       name: name.trim() || 'Nuevo Héroe',
       race: lineage.name,
@@ -516,6 +521,7 @@ function Forge({ draftKey, onReset }) {
       notes: '',
     });
 
+    setSaving(false);
     if (!saved) return;
     toast(`${name.trim() || 'Nuevo Héroe'} guardado y listo para combate`, 'heal');
     clearDraft();
@@ -1347,7 +1353,7 @@ function Forge({ draftKey, onReset }) {
               <button
                 type="button"
                 onClick={finalize}
-                disabled={!builderAudit.canSave}
+                disabled={saving || !builderAudit.canSave}
                 className="min-h-11 w-full py-sm rounded bg-semantic-hp text-on-semantic-hp font-bold hover:brightness-110 text-label-lg disabled:opacity-45 disabled:cursor-not-allowed"
               >
                 Confirmar y Abrir Hoja de Combate
@@ -1383,7 +1389,7 @@ function Forge({ draftKey, onReset }) {
         ) : (
           <button
             onClick={finalize}
-            disabled={!builderAudit.canSave}
+                disabled={saving || !builderAudit.canSave}
             className="flex-1 py-sm rounded bg-semantic-hp text-on-semantic-hp font-semibold text-label-lg disabled:opacity-45"
           >
             Entrar en Combate

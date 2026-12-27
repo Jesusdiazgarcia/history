@@ -13,8 +13,11 @@ Funciona en el teléfono y en la computadora. Puede usarse sola, guardando todo 
 5. Ejecuta `supabase_improvements.sql` después del esquema base.
 6. Ejecuta `supabase_combat.sql` para proteger las operaciones de la mesa compartida.
 7. Ejecuta `supabase_accounts.sql` para permitir recuperar la lista de campañas de la cuenta autenticada.
-8. En Supabase Auth, habilita el proveedor Email y agrega la URL de tu app y `{URL}/cuenta/recuperar` a **Redirect URLs**. Conserva **Allow anonymous sign-ins** para que siga disponible el modo invitado.
-9. Arranca con `npm run dev`.
+8. Ejecuta `supabase_user_profiles.sql` para crear perfiles visibles y preferencias de continuidad.
+9. Ejecuta `supabase_character_assignments.sql` para activar la asignación de fichas por integrante en campañas compartidas.
+10. Ejecuta `supabase_user_activity.sql` para solicitudes, creación de fichas por jugadores, actividad y continuidad de vista.
+11. En Supabase Auth, habilita el proveedor Email y agrega la URL de tu app y `{URL}/cuenta/recuperar` a **Redirect URLs**. Conserva **Allow anonymous sign-ins** para que siga disponible el modo invitado.
+12. Arranca con `npm run dev`.
 
 ### Habilitar acceso con Google
 
@@ -37,18 +40,28 @@ Si no configuras Supabase, la campaña queda guardada solo en ese navegador. Las
 
 Los PDF importados mantienen sus archivos originales en IndexedDB del navegador. La transferencia de una campaña informa cuáles PDF no cruzarán a otro dispositivo y conserva los originales locales; para sincronizarlos se necesita una configuración de Storage que todavía no forma parte de esta migración.
 
+La pantalla Cuenta permite definir un nombre visible y escoger un emblema, iniciales o la foto de Google para la identidad persistente o la sesión invitada. El perfil no muestra el correo a otros usuarios. Las preferencias guardan la última campaña y personaje; la reanudación se limita a campañas remotas que la cuenta todavía tiene disponibles. El resto del estado de usuario y sus pendientes de implementación está en [docs/USER_SYSTEM_IMPLEMENTATION.md](docs/USER_SYSTEM_IMPLEMENTATION.md).
+
+En **Grupo**, el DM puede desplegar el roster de cuentas de la campaña compartida. Muestra nombre, avatar, rol y estado de conexión cuando Presence lo confirma; permite asignar, reasignar o liberar fichas. Con `supabase_character_assignments.sql` aplicado, el servidor devuelve al jugador solo sus fichas y combina sus cambios sin reemplazar las de otras personas; Roster, Mesa, Combate y la ficha respetan esa asignación. Las campañas existentes requieren que el DM asigne personajes desde Grupo. Antes de aplicar la migración, se conserva el comportamiento compartido anterior para no bloquear una instalación durante el despliegue.
+
+En **Inicio → Invitar jugadores**, comparte el enlace o muestra el QR. El jugador puede entrar como invitado o identificarse primero. En **Mesa** puede solicitar una ficha libre o crearla. En **Campaña → Grupo → Integrantes de la campaña**, el DM resuelve solicitudes y gestiona el acceso. Retirar a un integrante conserva sus fichas y caduca el enlace para todos. Para seguir invitando hay que renovarlo.
+
+**Inicio → Actividad de la campaña** reúne los últimos 50 avisos de la cuenta en esa campaña. Las solicitudes de turno y las reacciones siguen en la mesa. Los PDF originales continúan en el navegador de origen.
+
 ## Validar la mesa compartida
 
 Si ya usabas la mesa antes de añadir los susurros, las transferencias de oro y el nivel de ranura, vuelve a aplicar `supabase_combat.sql` en el SQL Editor del proyecto correspondiente. La versión anterior rechaza estas operaciones con `combat_permission_denied`.
 
-Para comprobar las cuatro migraciones en un PostgreSQL temporal con Node 22, ejecuta desde la raíz del proyecto
+Para comprobar las migraciones y las políticas principales en un PostgreSQL temporal con Node 22, ejecuta desde la raíz del proyecto
 
 ```sh
 npm install --prefix tools --no-save --no-package-lock --ignore-scripts @electric-sql/pglite@0.6.3
 node tools/validate-multiplayer.mjs
+node tools/validate-user-profiles.mjs
+node tools/validate-character-assignments.mjs
 ```
 
-La prueba utiliza cuatro identidades simuladas: un DM, dos jugadores y un usuario ajeno a la campaña. Ejecuta las políticas y los disparadores de PostgreSQL, prueba escrituras sobre versiones antiguas y combina los cambios con la misma función que usa la app. No lee `.env` ni envía datos a Supabase.
+La prueba utiliza identidades simuladas: un DM, jugadores y usuarios ajenos a la campaña. Ejecuta las políticas y los disparadores de PostgreSQL, prueba escrituras sobre versiones antiguas y combina los cambios con la misma función que usa la app. No lee `.env` ni envía datos a Supabase. Para validar perfil y preferencias de forma aislada, ejecuta además `node tools/validate-user-profiles.mjs`; comprueba RLS, acceso entre compañeros, altas de Auth, avatares predeterminados e idempotencia.
 
 Para comprobar Supabase Realtime en una campaña de prueba, usa perfiles de navegador independientes. Invita a dos jugadores y vincula una ficha distinta en cada perfil. Pide una tirada grupal, comprueba que llegan ambas respuestas sin recargar, prueba una tirada oculta y cierra el encuentro. Verifica que cada ficha recibe su recompensa una sola vez, incluso después de reconectar.
 
@@ -179,4 +192,4 @@ Una identidad anónima vive en el navegador. Si se borran los datos o se cambia 
 ## Otros archivos del proyecto
 
 - `prototype/`: maquetas y capturas, aparte de la app. No se usan en producción.
-- La base de datos se configura con `supabase_schema.sql`, `supabase_improvements.sql`, `supabase_combat.sql` y `supabase_accounts.sql`.
+- La base de datos se configura, en orden, con `supabase_schema.sql`, `supabase_improvements.sql`, `supabase_combat.sql`, `supabase_accounts.sql`, `supabase_user_profiles.sql`, `supabase_character_assignments.sql` y `supabase_user_activity.sql`.

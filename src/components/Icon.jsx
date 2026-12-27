@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { GiCrossedSwords } from 'react-icons/gi';
 import {
-  MdAutoStories, MdBackpack, MdBolt, MdCheck, MdCurrencyExchange, MdDirectionsRun,
+  MdNotificationsNone, MdAutoStories, MdBackpack, MdBolt, MdCheck, MdCurrencyExchange, MdDirectionsRun,
   MdExpandMore, MdExplore, MdHandshake, MdLightbulb, MdMoreHoriz, MdMusicNote,
   MdQuestionMark, MdSchool, MdShield, MdOutlineShield, MdCasino, MdPsychology,
   MdWarning, MdAutoAwesome, MdFavorite, MdHourglassBottom, MdBedtime, MdInventory2,
@@ -11,7 +11,7 @@ import {
 
 // Las acciones, los selectores y la ayuda siguen siendo legibles sin la fuente remota.
 const symbols = new Map(Object.entries({
-  swords:GiCrossedSwords, auto_stories:MdAutoStories, backpack:MdBackpack, bolt:MdBolt,
+  notifications:MdNotificationsNone, swords:GiCrossedSwords, auto_stories:MdAutoStories, backpack:MdBackpack, bolt:MdBolt,
   check:MdCheck, currency_exchange:MdCurrencyExchange, directions_run:MdDirectionsRun,
   expand_more:MdExpandMore, explore:MdExplore, handshake:MdHandshake, lightbulb:MdLightbulb,
   more_horiz:MdMoreHoriz, music_note:MdMusicNote, question_mark:MdQuestionMark,

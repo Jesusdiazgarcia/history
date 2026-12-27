@@ -8,6 +8,8 @@ import ArmorShield from '../components/ArmorShield';
 import CampaignPdfPanel from '../components/CampaignPdfPanel';
 import CampaignReader from '../components/CampaignReader';
 import AppSelect from '../components/AppSelect';
+import { CharacterRequests, RemoveParticipant } from '../components/CampaignAccess';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { chapterStarts, directorLibrary, moduleStory, moveReading, readingPosition } from '../utils/campaignReading';
 import SyncConflictReview from '../components/SyncConflictReview';
 import { getCampaignGuide } from '../utils/pdfStore';
@@ -27,6 +29,7 @@ import RarityBadge from '../components/RarityBadge';
 import NarrativeConsequences from '../components/NarrativeConsequences';
 import SessionWrapUpPreview from '../components/SessionWrapUpPreview';
 import { useGame } from '../context/GameContext';
+import { getProfileInitials, PROFILE_AVATARS } from '../utils/userProfile';
 import { CAMPAIGN_MODULES, SRD_MONSTERS } from '../data/dndData';
 import { BUILTIN_CAMPAIGN_MODULES, BUILTIN_PDFS } from '../data/builtinCampaigns';
 import { buildBuiltinLibraryEntry } from '../utils/campaignLibrary';
@@ -582,6 +585,11 @@ export default function DmPage() {
     characters,
     updateCharacter,
     activeCampaign,
+    onlineUsers,
+    listCampaignParticipants,
+    subscribeCampaignCharacterAssignments,
+    assignCampaignCharacter,
+    releaseCampaignCharacterAssignment,
     toast,
     onlineCount,
     isCloudSync,
@@ -593,7 +601,15 @@ export default function DmPage() {
     privateCampaignState,
     updatePrivateCampaignState,
     requestDiceRoll,
+    accountPreferences, accountPreferencesStatus, updateAccountPreferences, isPermanentAccount,
   } = useGame();
+  const [participantRoster, setParticipantRoster] = useState({ campaignId: '', status: 'idle', participants: [], assignments: [], assignmentsStatus: 'idle', assignmentsError: '', error: '' });
+  const connectedParticipants = onlineUsers?.slice().sort().join(',') || '';
+  const [participantRosterRetry, setParticipantRosterRetry] = useState(0);
+  const [assignmentDrafts, setAssignmentDrafts] = useState({});
+  const [assignmentBusyKey, setAssignmentBusyKey] = useState('');
+  const [assignmentFeedback, setAssignmentFeedback] = useState('');
+  const [assignmentConfirmation, setAssignmentConfirmation] = useState(null);
   const topicsKey = `dd5e-dm-topics-${activeCampaign?.id || 'baldur'}`;
   const syncLabel = getSyncStatusLabel(syncStatus, onlineCount, lastSyncedAt);
   const lastSyncedLabel = formatLastSyncedAt(lastSyncedAt);
@@ -655,7 +671,119 @@ export default function DmPage() {
     }
   };
   const [tab, setTab] = useVisitState('dmTab', 'quests');
-  const [dmArea, setDmArea] = useVisitState('dmArea', searchParams.get('area') === 'director' ? 'director' : 'preparar');
+  const [dmArea, setDmArea] = useVisitState('dmArea', ['mesa','director'].includes(searchParams.get('area')) ? searchParams.get('area') : 'preparar');
+  useEffect(() => {
+    if (!isPermanentAccount || activeCampaign?.role !== 'owner' || accountPreferencesStatus !== 'ready' ||
+      accountPreferences?.last_views?.[activeCampaign.id] === dmArea) return;
+    const timer=setTimeout(()=>updateAccountPreferences({last_views:{...accountPreferences?.last_views,[activeCampaign.id]:dmArea}}),400);
+    return ()=>clearTimeout(timer);
+  }, [isPermanentAccount, activeCampaign, accountPreferencesStatus, accountPreferences, dmArea, updateAccountPreferences]);
+  useEffect(() => {
+    if (!activeCampaign?.isRemote || activeCampaign.role !== 'owner') return undefined;
+    let cancelled = false;
+    const campaignId = activeCampaign.id;
+    listCampaignParticipants(campaignId).then((result) => {
+      if (cancelled) return;
+      setParticipantRoster(result.ok
+        ? {
+            campaignId,
+            status: 'ready',
+            participants: result.participants,
+            assignments: result.assignments || [],
+            assignmentsStatus: result.assignmentsStatus || 'unavailable',
+            assignmentsError: result.assignmentsError || '',
+            error: '',
+          }
+        : { campaignId, status: 'error', participants: [], assignments: [], assignmentsStatus: 'error', assignmentsError: '', error: result.error });
+    }).catch(() => {
+      if (!cancelled) setParticipantRoster({
+        campaignId,
+        status: 'error',
+        participants: [],
+        assignments: [],
+        assignmentsStatus: 'error',
+        assignmentsError: '',
+        error: 'No se pudo consultar a los integrantes. Vuelve a intentarlo.',
+      });
+    });
+    return () => { cancelled = true; };
+  }, [activeCampaign?.id, activeCampaign?.isRemote, activeCampaign?.role, listCampaignParticipants, participantRosterRetry, connectedParticipants]);
+  useEffect(() => {
+    if (!activeCampaign?.isRemote || activeCampaign.role !== 'owner') return undefined;
+    return subscribeCampaignCharacterAssignments(activeCampaign.id, () => {
+      setParticipantRosterRetry((current) => current + 1);
+    }) || undefined;
+  }, [activeCampaign?.id, activeCampaign?.isRemote, activeCampaign?.role, subscribeCampaignCharacterAssignments]);
+  const reloadParticipantRoster = () => {
+    setParticipantRoster((current) => ({ ...current, status: 'loading' }));
+    setParticipantRosterRetry((current) => current + 1);
+  };
+  const assignParticipantCharacter = async (participantId, characterIdOverride, confirmed = false) => {
+    const characterId = characterIdOverride || assignmentDrafts[participantId];
+    if (!characterId || !activeCampaign?.id || assignmentBusyKey) return;
+    const existingAssignment = participantRoster.assignments.find((entry) => entry.character_id === characterId);
+    if (existingAssignment && existingAssignment.user_id !== participantId && !confirmed) {
+      const previousOwner = participantRoster.participants.find((participant) => participant.user_id === existingAssignment.user_id);
+      const nextOwner = participantRoster.participants.find((participant) => participant.user_id === participantId);
+      setAssignmentConfirmation({
+        action: 'reassign',
+        characterId,
+        participantId,
+        characterName: characters.find((character) => character.id === characterId)?.name || 'esta ficha',
+        previousOwner: previousOwner?.display_name || 'otro integrante',
+        nextOwner: nextOwner?.display_name || 'el integrante seleccionado',
+      });
+      return;
+    }
+    setAssignmentBusyKey(participantId);
+    setAssignmentFeedback('');
+    try {
+      const result = await assignCampaignCharacter({
+        campaignId: activeCampaign.id,
+        characterId,
+        userId: participantId,
+      });
+      if (!result.ok) {
+        setAssignmentFeedback(result.error);
+        return;
+      }
+      setAssignmentDrafts((current) => ({ ...current, [participantId]: '' }));
+      setAssignmentFeedback('Ficha asignada.');
+      reloadParticipantRoster();
+    } finally {
+      setAssignmentBusyKey('');
+    }
+  };
+  const releaseParticipantCharacter = async (characterId, confirmed = false) => {
+    if (!activeCampaign?.id || assignmentBusyKey) return;
+    const currentAssignment = participantRoster.assignments.find((entry) => entry.character_id === characterId);
+    const assignedOwner = participantRoster.participants.find((participant) => participant.user_id === currentAssignment?.user_id);
+    if (currentAssignment && !confirmed) {
+      setAssignmentConfirmation({
+        action: 'release',
+        characterId,
+        characterName: characters.find((character) => character.id === characterId)?.name || 'esta ficha',
+        previousOwner: assignedOwner?.display_name || 'el integrante asignado',
+      });
+      return;
+    }
+    setAssignmentBusyKey(characterId);
+    setAssignmentFeedback('');
+    try {
+      const result = await releaseCampaignCharacterAssignment({
+        campaignId: activeCampaign.id,
+        characterId,
+      });
+      if (!result.ok) {
+        setAssignmentFeedback(result.error);
+        return;
+      }
+      setAssignmentFeedback(result.released ? 'Asignación liberada.' : 'La ficha ya estaba libre.');
+      reloadParticipantRoster();
+    } finally {
+      setAssignmentBusyKey('');
+    }
+  };
   const saveDirector = patch => setTopics(current => ({
     ...current, director: { ...current.director, ...patch },
   }), { privateOnly: true });
@@ -2398,6 +2526,158 @@ export default function DmPage() {
         >
           {/* Party en vivo */}
           <section hidden={dmArea !== 'mesa'} className={dmArea === 'mesa' ? 'flex flex-col gap-md' : 'hidden'}>
+            {activeCampaign?.isRemote && activeCampaign.role === 'owner' && (
+              <details className="rounded-lg border border-outline/30 bg-surface-1 p-sm">
+                <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-sm text-body-sm font-semibold text-text-primary">
+                  <span className="flex min-w-0 items-center gap-xs">
+                    <Icon name="groups" size={18} className="shrink-0 text-accent-gold" />
+                    <span className="truncate">Integrantes de la campaña</span>
+                  </span>
+                  <span className="shrink-0 text-label-sm text-text-secondary">
+                    {participantRoster.status === 'ready' && participantRoster.campaignId === activeCampaign.id
+                      ? participantRoster.participants.length
+                      : participantRoster.status === 'error' && participantRoster.campaignId === activeCampaign.id ? 'Revisar' : 'Cargando…'}
+                  </span>
+                </summary>
+                {(participantRoster.campaignId !== activeCampaign.id || participantRoster.status === 'idle') && (
+                  <p className="mt-xs text-label-sm text-text-secondary" role="status">Cargando integrantes…</p>
+                )}
+                {participantRoster.status === 'error' && participantRoster.campaignId === activeCampaign.id && (
+                  <div className="mt-xs flex flex-col items-start gap-xs rounded border border-semantic-warning/35 bg-semantic-warning/10 p-sm sm:flex-row sm:items-center sm:justify-between" role="status">
+                    <p className="text-label-sm text-text-secondary">{participantRoster.error}</p>
+                    <button type="button" onClick={() => {
+                      setParticipantRoster({ campaignId: activeCampaign.id, status: 'loading', participants: [], assignments: [], assignmentsStatus: 'idle', assignmentsError: '', error: '' });
+                      setParticipantRosterRetry((current) => current + 1);
+                    }} className="inline-flex min-h-10 shrink-0 items-center gap-xs rounded border border-outline/35 bg-surface-1 px-sm text-label-sm font-semibold text-text-primary hover:text-accent-gold">
+                      <Icon name="refresh" size={16} /> Reintentar
+                    </button>
+                  </div>
+                )}
+                {participantRoster.status === 'loading' && participantRoster.campaignId === activeCampaign.id && (
+                  <p className="mt-xs text-label-sm text-text-secondary" role="status">Cargando integrantes…</p>
+                )}
+                {participantRoster.status === 'ready' && participantRoster.campaignId === activeCampaign.id && (
+                  <>
+                    {participantRoster.assignmentsStatus === 'unavailable' && (
+                      <p className="mt-sm rounded border border-semantic-warning/30 bg-semantic-warning/10 p-sm text-label-sm text-text-secondary" role="status">
+                        El roster está disponible. Para asignar fichas, ejecuta <code className="rounded bg-surface-1 px-1">supabase_character_assignments.sql</code> en Supabase.
+                      </p>
+                    )}
+                    {participantRoster.assignmentsStatus === 'error' && (
+                      <div className="mt-sm flex flex-col gap-xs rounded border border-semantic-warning/30 bg-semantic-warning/10 p-sm sm:flex-row sm:items-center sm:justify-between" role="status">
+                        <p className="text-label-sm text-text-secondary">{participantRoster.assignmentsError || 'No se pudieron consultar las asignaciones.'}</p>
+                        <button type="button" onClick={reloadParticipantRoster} className="min-h-10 shrink-0 rounded border border-outline/35 bg-surface-1 px-sm text-label-sm font-semibold text-text-primary hover:text-accent-gold">Reintentar</button>
+                      </div>
+                    )}
+                    {assignmentFeedback && <p className="mt-sm text-label-sm text-semantic-hp" role="status" aria-live="polite">{assignmentFeedback}</p>}
+                    <CharacterRequests key={activeCampaign.id} cid={activeCampaign.id} participants={participantRoster.participants} onChange={reloadParticipantRoster} />
+                    {participantRoster.participants.length ? (
+                      <ul className="mt-sm grid gap-xs sm:grid-cols-2 xl:grid-cols-3" aria-label="Integrantes de la campaña">
+                        {participantRoster.participants.map((participant) => {
+                          const isConnected = Array.isArray(onlineUsers) && onlineUsers.includes(participant.user_id);
+                          const connectionLabel = onlineUsers == null ? 'Estado sin datos' : isConnected ? 'Conectado' : 'Desconectado';
+                          const avatar = PROFILE_AVATARS.find((choice) => choice.key === participant.avatar_key);
+                          const assigned = participantRoster.assignments.filter((entry) => entry.user_id === participant.user_id);
+                          const otherAssignmentOwners = new Map(
+                            participantRoster.assignments
+                              .filter((entry) => entry.user_id !== participant.user_id)
+                              .map((entry) => [entry.character_id, participantRoster.participants.find((owner) => owner.user_id === entry.user_id)?.display_name || 'otro integrante']),
+                          );
+                          const characterOptions = [
+                            { value: '', label: 'Elegir ficha…' },
+                            ...characters.map((character) => ({
+                              value: character.id,
+                              label: `${character.name || 'Personaje'}${otherAssignmentOwners.has(character.id) ? ` · asignada a ${otherAssignmentOwners.get(character.id)}` : ''}`,
+                            })),
+                          ];
+                          const selectedCharacterAssignment = participantRoster.assignments.find(
+                            (entry) => entry.character_id === assignmentDrafts[participant.user_id],
+                          );
+                          const selectedCharacterAlreadyAssignedHere = selectedCharacterAssignment?.user_id === participant.user_id;
+                          const selectedCharacterNeedsReassignment = selectedCharacterAssignment && !selectedCharacterAlreadyAssignedHere;
+                          return (
+                            <li key={participant.user_id} className="min-w-0 rounded-md border border-outline/25 bg-surface-2 p-sm">
+                              <div className="flex min-w-0 items-center gap-sm">
+                                <span className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border border-accent-gold/30 bg-accent-gold/10 text-label-sm font-semibold text-accent-gold">
+                                  {avatar ? <Icon name={avatar.key} size={20} /> : <span aria-hidden="true">{getProfileInitials(participant.display_name)}</span>}
+                                  {!avatar && participant.avatar_url && <img
+                                    src={participant.avatar_url}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                                    className="absolute h-10 w-10 rounded-full object-cover"
+                                  />}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-body-sm font-semibold text-text-primary">{participant.display_name || 'Aventurero'}</span>
+                                  <span className="mt-0.5 flex flex-wrap items-center gap-x-xs text-label-sm text-text-secondary">
+                                    <span>{participant.role === 'owner' ? 'DM' : 'Jugador'}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className={isConnected ? 'text-semantic-hp' : ''}>{connectionLabel}</span>
+                                  </span>
+                                </span>
+                              </div>
+                              {participantRoster.assignmentsStatus === 'ready' && (
+                                <div className="mt-sm border-t border-outline/20 pt-sm">
+                                  <span className="text-label-sm font-semibold text-text-secondary">Fichas asignadas</span>
+                                  {assigned.length ? (
+                                    <ul className="mt-xs flex flex-wrap gap-xs">
+                                      {assigned.map((entry) => {
+                                        const hero = characters.find((character) => character.id === entry.character_id);
+                                        const readiness = readinessByCharacter[entry.character_id];
+                                        const status = readiness?.needsHelp ? 'Pide ayuda' : readiness?.sheetReady && readiness?.resourcesReady ? 'Listo' : 'En preparación';
+                                        const characterName = hero ? [hero.name, hero.classLine, status].filter(Boolean).join(' · ') : 'Ficha no disponible';
+                                        const busy = assignmentBusyKey === entry.character_id;
+                                        return (
+                                          <li key={entry.character_id}>
+                                            <button
+                                              type="button"
+                                              disabled={Boolean(assignmentBusyKey)}
+                                              onClick={() => releaseParticipantCharacter(entry.character_id)}
+                                              aria-label={`Liberar ${characterName} de ${participant.display_name || 'este integrante'}`}
+                                              title="Liberar asignación"
+                                              className="inline-flex min-h-9 items-center gap-1 rounded-full border border-outline/30 bg-surface-1 px-xs text-label-sm text-text-primary hover:border-semantic-danger/50 hover:text-semantic-danger disabled:opacity-50"
+                                            >
+                                              {busy ? <Icon name="progress_activity" size={15} className="motion-safe:animate-spin" /> : <Icon name="close" size={15} />}
+                                              <span>{characterName}</span>
+                                            </button>
+                                          </li>
+                                        );
+                                      })}
+                                    </ul>
+                                  ) : <p className="mt-xs text-label-sm text-text-muted">Sin fichas asignadas.</p>}
+                                  <div className="mt-xs grid grid-cols-[minmax(0,1fr)_auto] gap-xs">
+                                    <AppSelect
+                                      ariaLabel={`Elegir ficha para ${participant.display_name || 'integrante'}`}
+                                      value={assignmentDrafts[participant.user_id] || ''}
+                                      options={characterOptions}
+                                      onChange={(value) => setAssignmentDrafts((current) => ({ ...current, [participant.user_id]: value }))}
+                                      disabled={Boolean(assignmentBusyKey) || characters.length === 0}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => assignParticipantCharacter(participant.user_id)}
+                                      disabled={!assignmentDrafts[participant.user_id] || selectedCharacterAlreadyAssignedHere || Boolean(assignmentBusyKey)}
+                                      className="inline-flex min-h-11 items-center gap-1 rounded border border-accent-gold/35 bg-accent-gold/10 px-sm text-label-sm font-semibold text-accent-gold hover:bg-accent-gold/15 disabled:cursor-not-allowed disabled:opacity-45"
+                                    >
+                                      <Icon name={assignmentBusyKey === participant.user_id ? 'progress_activity' : selectedCharacterNeedsReassignment ? 'swap_horiz' : 'person_add'} size={16} className={assignmentBusyKey === participant.user_id ? 'motion-safe:animate-spin' : ''} />
+                                      {selectedCharacterAlreadyAssignedHere ? 'Asignado' : selectedCharacterNeedsReassignment ? 'Reasignar' : 'Asignar'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                              {participant.role === 'member' && <RemoveParticipant cid={activeCampaign.id} participant={participant} onChange={reloadParticipantRoster} />}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    ) : (
+                      <p className="mt-xs text-label-sm text-text-secondary">No hay integrantes disponibles para mostrar.</p>
+                    )}
+                  </>
+                )}
+              </details>
+            )}
             <h2 className="epic-heading text-title-md text-accent-gold">
               Party en Vivo ({characters.filter((hero) => topics.attendance[hero.id] !== false).length}/{characters.length})
             </h2>
@@ -3567,6 +3847,29 @@ export default function DmPage() {
         onAdd={() => loadCampaignModule(campaignModuleToLoad, 'merge')}
         onReplace={() => loadCampaignModule(campaignModuleToLoad, 'replace')}
         onCancel={closeCampaignModulePreview}
+      />
+      <ConfirmDialog
+        open={Boolean(assignmentConfirmation)}
+        title={assignmentConfirmation?.action === 'release' ? 'Liberar personaje' : 'Reasignar personaje'}
+        message={assignmentConfirmation
+          ? assignmentConfirmation.action === 'release'
+            ? `Se liberará ${assignmentConfirmation.characterName} de ${assignmentConfirmation.previousOwner}. La ficha y su progreso se conservarán en la campaña.`
+            : `${assignmentConfirmation.characterName} pasará de ${assignmentConfirmation.previousOwner} a ${assignmentConfirmation.nextOwner}. La ficha y su progreso se conservarán.`
+          : ''}
+        confirmLabel={assignmentConfirmation?.action === 'release' ? 'Liberar asignación' : 'Reasignar'}
+        variant={assignmentConfirmation?.action === 'release' ? 'danger' : 'info'}
+        onCancel={() => setAssignmentConfirmation(null)}
+        onConfirm={() => {
+          const pending = assignmentConfirmation;
+          setAssignmentConfirmation(null);
+          if (!pending) return;
+          if (pending.action === 'release') {
+            void releaseParticipantCharacter(pending.characterId, true);
+            return;
+          }
+          const target = participantRoster.participants.find((participant) => participant.user_id === pending.participantId);
+          if (target) void assignParticipantCharacter(target.user_id, pending.characterId, true);
+        }}
       />
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} query={rulesQuery} onQueryChange={setRulesQuery} />
     </div>

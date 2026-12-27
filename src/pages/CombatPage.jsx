@@ -110,6 +110,8 @@ export default function CombatPage() {
     restParty,
     toast,
     activeCampaign,
+    listCampaignCharacterAssignments,
+    subscribeCampaignCharacterAssignments,
     isCampaignLoading,
     campaignState,
     privateCampaignState,
@@ -122,6 +124,42 @@ export default function CombatPage() {
     requestDiceRoll,
   } = useGame();
   const campaignId = activeCampaign?.id || 'baldur';
+  const [characterAssignmentView, setCharacterAssignmentView] = useState({ campaignId: '', status: 'idle', assignments: [], error: '' });
+  const [characterAssignmentRetry, setCharacterAssignmentRetry] = useState(0);
+  useEffect(() => {
+    if (!activeCampaign?.isRemote || activeCampaign.role !== 'member') {
+      return undefined;
+    }
+    let cancelled = false;
+    listCampaignCharacterAssignments(campaignId).then((result) => {
+      if (cancelled) return;
+      setCharacterAssignmentView({
+        campaignId,
+        status: result.ok ? 'ready' : result.unavailable ? 'unavailable' : 'error',
+        assignments: result.ok ? result.assignments : [],
+        error: result.error || '',
+      });
+    }).catch(() => {
+      if (!cancelled) setCharacterAssignmentView({
+        campaignId,
+        status: 'error',
+        assignments: [],
+        error: 'No pudimos revisar tus fichas asignadas. Reintenta para continuar.',
+      });
+    });
+    return () => { cancelled = true; };
+  }, [activeCampaign?.isRemote, activeCampaign?.role, campaignId, characterAssignmentRetry, listCampaignCharacterAssignments]);
+  const assignmentIsCurrent = characterAssignmentView.campaignId === campaignId;
+  const assignmentStatus = activeCampaign?.isRemote && activeCampaign.role === 'member'
+    ? assignmentIsCurrent ? characterAssignmentView.status : 'loading'
+    : 'idle';
+  useEffect(() => {
+    if (!activeCampaign?.isRemote || activeCampaign.role !== 'member') return undefined;
+    return subscribeCampaignCharacterAssignments(campaignId, () => {
+      setCharacterAssignmentView((current) => ({ ...current, status: 'loading' }));
+      setCharacterAssignmentRetry((current) => current + 1);
+    }) || undefined;
+  }, [activeCampaign?.isRemote, activeCampaign?.role, campaignId, subscribeCampaignCharacterAssignments]);
   const [encountersByCampaign, setEncountersByCampaign] = useState(() => ({
     [campaignId]: loadEncounter(campaignId) || EMPTY_ENCOUNTER,
   }));
@@ -360,9 +398,15 @@ export default function CombatPage() {
   const presentCharacters = useMemo(
     () => {
       const attendance = campaignState.playerInfo?.attendance || {};
-      return characters.filter((character) => attendance[character.id] !== false);
+      const isRemotePlayer = activeCampaign?.isRemote && activeCampaign.role === 'member';
+      if (isRemotePlayer && (assignmentStatus === 'loading' || assignmentStatus === 'error')) return [];
+      const assignedIds = new Set(characterAssignmentView.assignments.map((assignment) => assignment.character_id));
+      return characters.filter((character) => (
+        attendance[character.id] !== false &&
+        (!isRemotePlayer || assignmentStatus === 'unavailable' || assignedIds.has(character.id))
+      ));
     },
-    [campaignState.playerInfo?.attendance, characters],
+    [activeCampaign?.isRemote, activeCampaign?.role, assignmentStatus, characterAssignmentView.assignments, campaignState.playerInfo?.attendance, characters],
   );
   const presentCharacterIds = useMemo(
     () => new Set(presentCharacters.map((character) => character.id)),
@@ -2403,6 +2447,31 @@ export default function CombatPage() {
         className="combat-page max-w-[1440px] mx-auto px-md py-md pb-24 page-enter sm:px-lg sm:py-lg"
         data-turn-kind={activeEntry?.kind || 'idle'}
       >
+        {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'loading' && (
+          <p className="mb-md rounded-lg border border-outline/30 bg-surface-1 p-sm text-body-sm text-text-secondary" role="status">
+            <Icon name="progress_activity" size={17} className="mr-xs inline motion-safe:animate-spin text-accent-gold" />
+            Revisando tus fichas asignadas…
+          </p>
+        )}
+        {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'error' && (
+          <div className="mb-md flex flex-col gap-xs rounded-lg border border-semantic-warning/35 bg-semantic-warning/10 p-sm sm:flex-row sm:items-center sm:justify-between" role="alert">
+            <p className="text-body-sm text-text-secondary">{characterAssignmentView.error}</p>
+            <button type="button" onClick={() => {
+              setCharacterAssignmentView((current) => ({ ...current, status: 'loading' }));
+              setCharacterAssignmentRetry((current) => current + 1);
+            }} className="min-h-11 shrink-0 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold">Reintentar</button>
+          </div>
+        )}
+        {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'ready' && presentCharacters.length === 0 && (
+          <p className="mb-md rounded-lg border border-accent-gold/30 bg-surface-1 p-md text-body-sm text-text-secondary" role="status">
+            El DM todavía no te asigna una ficha para este encuentro. Puedes pedírselo desde Grupo en la mesa.
+          </p>
+        )}
+        {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'unavailable' && (
+          <p className="mb-md rounded-lg border border-semantic-warning/30 bg-semantic-warning/10 p-sm text-label-sm text-text-secondary" role="status">
+            Las asignaciones no están disponibles en esta campaña; se conserva el acceso anterior a sus fichas.
+          </p>
+        )}
         {!playerView && <PlayGuide topic="combat"/>}
         {canFinish && sceneEncounter && (
           <section className="mb-md grid gap-sm rounded-lg border-ornate bg-surface-1 p-md">

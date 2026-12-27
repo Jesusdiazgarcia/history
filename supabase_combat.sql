@@ -20,7 +20,8 @@ declare
   current_turn text;
   prior_plan jsonb;
 begin
-  if current_user not in ('authenticated','anon') or public.is_campaign_owner(old.id) then return new; end if;
+  -- Un RPC SECURITY DEFINER cambia current_user, pero no la identidad de Auth.
+  if (actor is null and current_user not in ('authenticated','anon')) or public.is_campaign_owner(old.id) then return new; end if;
   if actor is null or new.id <> old.id or new.state->'liveTable' is distinct from board then
     raise exception 'combat_permission_denied' using errcode='42501';
   end if;

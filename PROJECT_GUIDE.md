@@ -94,7 +94,7 @@ La navegación interna tiene tres áreas: **Preparar**, **Director** y **Grupo**
 
 **Director** permite navegar la trama, conservar la posición de lectura, preparar el texto que se comparte, mantener notas privadas, revelar pistas, registrar decisiones y consecuencias y revisar vínculos sugeridos entre escenas, PNJ, objetos, mapas y encuentros. El lector distingue el borrador del DM del texto publicado al grupo. Cada escena narrativa puede marcarse como pendiente, en curso o completada. Los encuentros identificados desde una escena pasan a Combate como propuesta editable; el resultado vuelve a Director y el DM decide si completa la escena.
 
-**Grupo** reúne asistencia, preparación/listo/ayuda, estado de la sesión, temporizadores, recursos, progresión, votaciones, misiones, botín, descansos y seguimiento del grupo. El DM puede ensayar escenas/encuentros y cerrar una sesión con resumen, decisiones, recompensas y archivo.
+**Grupo** reúne asistencia, preparación/listo/ayuda, estado de la sesión, temporizadores, recursos, progresión, votaciones, misiones, botín, descansos y seguimiento del grupo. En campañas compartidas, el DM puede desplegar el roster de cuentas con nombre visible, rol y presencia comprobable, y asignar, reasignar o liberar fichas. Mesa y Combate filtran las fichas remotas del jugador según su asignación. También puede ensayar escenas/encuentros y cerrar una sesión con resumen, decisiones, recompensas y archivo.
 
 El DM también puede abrir la vista de jugador para revisar qué información es pública. Notas, tramas y secretos del DM se guardan en el estado privado de campaña; no se deben mover a estado público para resolver un problema de interfaz.
 
@@ -119,11 +119,17 @@ La cuenta es opcional; el juego local y las sesiones anónimas siguen siendo vá
 
 - Vincular el usuario anónimo de este dispositivo a correo/contraseña para conservar su identidad y membresías.
 - Iniciar sesión con una cuenta existente o recuperar contraseña.
+- Mantener un nombre visible privado de la cuenta y una foto HTTPS de Google cuando esté disponible; también se puede elegir uno de seis emblemas o iniciales. La elección manual se conserva y no se reemplaza por la foto de Google al recargar. El correo no se publica como nombre visible. Los invitados pueden guardar nombre y emblema opcionales.
 - Listar campañas asociadas a la identidad y mostrar su rol DM/jugador.
+- Guardar como preferencia la última campaña compartida y el último personaje elegido por campaña; al iniciar sesión se retoma solo una campaña disponible para la cuenta.
 - Elegir campañas locales para transferirlas a la cuenta. La transferencia crea una campaña remota y conserva la copia local.
 - Al cerrar sesión, se protegen campañas remotas y cambios pendientes antes de volver al modo invitado.
 
-Las campañas locales se migran por elección. Los PDF importados no se transfieren: sus archivos originales siguen en el navegador. La lista de campañas necesita `supabase_accounts.sql` aplicado en el proyecto Supabase y el proveedor Email/URLs configurados; preparar el SQL en el repo no significa que esté aplicado remotamente.
+Las campañas locales se migran por elección. Los PDF importados no se transfieren: sus archivos originales siguen en el navegador. La lista de campañas necesita `supabase_accounts.sql` aplicado en el proyecto Supabase; perfil y preferencias necesitan además `supabase_user_profiles.sql`; las asignaciones de fichas requieren `supabase_character_assignments.sql`. Las solicitudes, la creación por jugadores, la vista reciente y los avisos necesitan `supabase_user_activity.sql` después de las asignaciones. Preparar el SQL en el repo no significa que esté aplicado remotamente. Consulta el estado real en `docs/USER_SYSTEM_IMPLEMENTATION.md`.
+
+**Acceso a partidas compartidas.** El propietario dirige y puede previsualizar la vista del jugador. Los miembros usan Mesa. Desde Campaña → Grupo → Integrantes se gestionan asignaciones y solicitudes. Una baja conserva las fichas, retira el control de combate e invalida el enlace. Los diarios de personaje siguen a la ficha. Las notas personales y los borradores de la Forja se separan por identidad para campañas compartidas.
+
+**Actividad.** En Inicio se pueden leer y marcar las novedades de la campaña activa. La base de datos registra cambios confirmados. Los avisos efímeros de combate siguen en la mesa. El QR se genera en el dispositivo. La invitación pendiente se conserva hasta 30 minutos en la pestaña original.
 
 ## Funciones transversales y datos
 
@@ -167,7 +173,7 @@ Antes de proponer o implementar una función, comprueba esta lista y el código 
 - Combate: `src/pages/CombatPage.jsx`, `src/pages/combat/`, `src/components/SceneEncounter.jsx`, `src/components/EncounterBalance.jsx`.
 - Dirección y campaña: `src/pages/DmPage.jsx`, `src/pages/TablePage.jsx`, `src/components/CampaignReader.jsx`, `src/components/ScenePaths.jsx`, `src/components/CampaignPdfPanel.jsx`.
 - Reglas y cálculos: `src/utils/`, datos: `src/data/`. Reutiliza funciones de reglas y recompensas en vez de calcular distinto en cada vista.
-- Cuentas: `src/pages/AccountPage.jsx`, `src/lib/supabase.js`, `supabase_accounts.sql`.
+- Cuentas: `src/pages/AccountPage.jsx`, `src/pages/DmPage.jsx`, `src/pages/TablePage.jsx`, `src/pages/CombatPage.jsx`, `src/context/GameContext.jsx`, `src/utils/userProfile.js`, `supabase_accounts.sql`, `supabase_user_profiles.sql`, `supabase_character_assignments.sql`, `supabase_user_activity.sql` y `src/components/CampaignAccess.jsx`.
 - Mapa rápido para instalación y comprobaciones: `README.md`. Guía de identidad gráfica: `brand/death-and-plays/README.md`.
 
 ## Comprobaciones de entrega

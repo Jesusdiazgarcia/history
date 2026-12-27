@@ -1,4 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import { supabase } from '../lib/supabase';
+import { extractInviteCode } from '../utils/inviteLinks';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 
@@ -14,18 +17,32 @@ export default function CampaignInviteDialog({
   onInviteCodeChange,
   onJoin,
   onCopyLink,
+  onShare,
+  onLogin,
   onClose,
 }) {
   const dialogRef = useRef(null);
+  const [preview,setPreview] = useState(null);
+  const code = extractInviteCode(inviteCode,window.location.origin).toLowerCase();
+  useEffect(()=>{
+    if (!open || !supabase || !/^[a-f0-9]{32}$/.test(code)) return;
+    let current=true;
+    supabase.rpc('preview_campaign_invite',{code}).then(({data})=>{
+      if (current) setPreview({code,name:data});
+    });
+    return ()=>{current=false;};
+  },[open,code]);
   const inputRef = useRef(null);
 
   useEffect(() => {
     if (!open) return undefined;
+    const previousFocus = document.activeElement;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     inputRef.current?.focus();
     return () => {
       document.body.style.overflow = previousOverflow;
+      previousFocus?.focus();
     };
   }, [open]);
 
@@ -98,6 +115,7 @@ export default function CampaignInviteDialog({
 
         {isShareMode ? (
           <div className="mt-md">
+            <QRCodeSVG value={inviteUrl} title="Escanea para unirte a la campaña" size={180} marginSize={4} className="mx-auto mb-md h-auto max-w-full rounded" />
             <label htmlFor="campaign-invite-url" className="text-body-sm font-semibold text-text-primary">
               Enlace de invitación
             </label>
@@ -124,6 +142,7 @@ export default function CampaignInviteDialog({
               >
                 Cerrar
               </button>
+              {onShare && <button type="button" className="min-h-11 px-sm text-body-sm text-accent-gold" onClick={onShare}>Compartir</button>}
               <button
                 type="button"
                 onClick={onCopyLink}
@@ -156,6 +175,8 @@ export default function CampaignInviteDialog({
             <p id="campaign-invite-help" className="mt-xs text-label-lg leading-relaxed text-text-muted">
               Al unirte, esta campaña aparecerá en el selector de arriba.
             </p>
+            {preview?.code === code && preview.name && <p role="status" className="mt-sm break-words font-semibold text-accent-gold">{preview.name}</p>}
+            {onLogin && code && <button type="button" onClick={onLogin} disabled={isJoining} className="min-h-11 text-body-sm font-semibold text-accent-gold">Iniciar sesión antes de unirme</button>}
             {errorMessage && (
               <p id="campaign-invite-error" role="alert" className="mt-xs text-body-sm text-semantic-danger">
                 {errorMessage}
@@ -175,7 +196,7 @@ export default function CampaignInviteDialog({
                 className="inline-flex min-h-11 items-center justify-center gap-xs rounded bg-accent-gold px-md text-body-sm font-semibold text-on-accent-gold hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Icon name={isJoining ? 'progress_activity' : 'login'} size={18} />
-                {isJoining ? 'Conectando…' : 'Unirme a la campaña'}
+                {isJoining ? 'Conectando…' : onLogin ? 'Unirme como invitado' : 'Unirme a la campaña'}
               </button>
             </div>
           </form>

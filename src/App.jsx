@@ -492,16 +492,31 @@ function OfflineBanner() {
 }
 
 function AdventureRoutes() {
+  const { activeCampaign, accountPreferences, accountPreferencesStatus, updateAccountPreferences, isPermanentAccount, characters, setTableHeroIds, tableHeroId } = useGame();
+  const member = activeCampaign?.role === 'member';
   useRouteMemory();
   const location = useLocation();
+  const campaignId = activeCampaign?.id;
+  const path = location.pathname;
+  const hero = characters.find(h=>path==='/hoja/'+h.id);
+  useEffect(()=>{
+    if (hero && hero.id!==tableHeroId) setTableHeroIds(prev=>({...prev,[campaignId]:hero.id}));
+  },[campaignId,hero,setTableHeroIds,tableHeroId]);
+  useEffect(()=>{
+    const view = hero ? 'sheet' : path==='/mesa' ? 'table' : '';
+    if (!view || !isPermanentAccount || !activeCampaign?.isRemote || accountPreferencesStatus!=='ready'
+      || accountPreferences?.last_views?.[campaignId]===view) return;
+    const timer=setTimeout(()=>updateAccountPreferences({last_views:{...accountPreferences?.last_views,[campaignId]:view}}),400);
+    return ()=>clearTimeout(timer);
+  },[accountPreferences,accountPreferencesStatus,activeCampaign?.isRemote,campaignId,hero,isPermanentAccount,path,updateAccountPreferences]);
   return (
     <Routes key={location.pathname}>
       <Route path="/" element={<RosterPage />} />
       <Route path="/hoja/:id" element={<SheetPage />} />
       <Route path="/forja" element={<BuilderPage />} />
       <Route path="/grimorio/:id" element={<GrimorioPage />} />
-      <Route path="/combate" element={<CombatPage />} />
-      <Route path="/dm" element={<DmPage />} />
+      <Route path="/combate" element={member ? <Navigate replace to="/mesa" /> : <CombatPage />} />
+      <Route path="/dm" element={member ? <Navigate replace to="/mesa" /> : <DmPage />} />
       <Route path="/mesa" element={<TablePage />} />
       <Route path="/aprender" element={<PracticePage />} />
       <Route path="/cuenta" element={<AccountPage />} />

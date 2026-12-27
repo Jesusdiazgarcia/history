@@ -1,4 +1,4 @@
-import { FEATS } from '../data/dndData';
+import { FEATS } from '../data/feats.js';
 
 const featByName = new Map();
 for (const feat of FEATS) {

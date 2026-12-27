@@ -162,7 +162,7 @@ export default function SheetPage() {
   const [searchParams] = useSearchParams();
   const {
     characters,
-    activeCampaign,
+    activeCampaign, combatUserId,
     campaignState,
     updateCharacter,
     removeCharacter,
@@ -176,10 +176,11 @@ export default function SheetPage() {
     onlineCount,
     lastSyncedAt,
     syncReview,
+    isCampaignLoading,
   } = useGame();
   const char = characters.find((c) => c.id === id);
   const recentCharacterId = char?.id;
-  const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.id || 'baldur'}-${id}`;
+  const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.isRemote ? combatUserId + ':' : ''}${activeCampaign?.id || 'baldur'}-${id}`;
   const quickSkillsKey = `dd5e-quick-skills-v1-${activeCampaign?.id || 'baldur'}-${id}`;
   const [tab, setTab] = useVisitState('sheetTab', window.location.hash === '#progreso' ? 'equipo' : 'combate');
   const [quickTurnOpen, setQuickTurnOpen] = useState(() => searchParams.get('turno') === '1');
@@ -350,6 +351,36 @@ export default function SheetPage() {
     }
   }, [log, id]);
 
+  if (!char && activeCampaign?.isRemote && activeCampaign.role === 'member' && isCampaignLoading) {
+    return (
+      <main className="mx-auto flex min-h-[55vh] max-w-3xl items-center justify-center p-md" aria-live="polite">
+        <p className="rounded-lg border border-outline/30 bg-surface-1 px-md py-sm text-body-sm text-text-secondary">
+          Comprobando qué fichas tienes asignadas…
+        </p>
+      </main>
+    );
+  }
+  if (!char && activeCampaign?.isRemote && activeCampaign.role === 'member') {
+    const message = syncStatus === 'error'
+      ? 'No pudimos comprobar tu acceso a esta ficha. Vuelve a la mesa e inténtalo otra vez.'
+      : syncStatus === 'offline'
+        ? 'Necesitas conexión para comprobar las fichas asignadas a esta campaña.'
+        : 'Esta ficha no está asignada a tu cuenta. Pídele al DM que te la asigne desde Grupo.';
+    return (
+      <main className="mx-auto flex min-h-[55vh] max-w-3xl flex-col items-center justify-center gap-sm p-md text-center">
+        <Icon name={syncStatus === 'error' ? 'sync_problem' : 'person_search'} size={28} className="text-accent-gold" />
+        <h1 className="epic-heading text-title-lg text-text-primary">Ficha no disponible</h1>
+        <p className="max-w-xl text-body-sm text-text-secondary">{message}</p>
+        <button
+          type="button"
+          onClick={() => navigate('/mesa')}
+          className="min-h-11 rounded border border-accent-gold/40 bg-surface-1 px-md text-label-sm font-semibold text-accent-gold hover:bg-surface-2"
+        >
+          Volver a la mesa
+        </button>
+      </main>
+    );
+  }
   if (!char) return <Navigate to="/" replace />;
 
   const remoteSave = Boolean(isCloudSync && activeCampaign?.isRemote);
@@ -1523,13 +1554,13 @@ export default function SheetPage() {
                   >
                     <Icon name="print" size={18} /> Imprimir hoja
                   </button>
-                  <button
+                  {activeCampaign?.role !== 'member' && <button
                     onClick={() => setDeleteOpen(true)}
                     aria-label="Eliminar personaje"
                     className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-semantic-danger"
                   >
                     <Icon name="delete" size={18} /> Eliminar personaje
-                  </button>
+                  </button>}
                   <button
                     onClick={() => performRest('short')}
                     className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-label-sm hover:bg-surface-hover text-text-primary"
