@@ -505,6 +505,9 @@ function AdventureRoutes() {
       <Route path="/mesa" element={<TablePage />} />
       <Route path="/aprender" element={<PracticePage />} />
       <Route path="/cuenta" element={<AccountPage />} />
+      <Route path="/cuenta/crear" element={<AccountPage />} />
+      <Route path="/cuenta/entrar" element={<AccountPage />} />
+      <Route path="/cuenta/google" element={<AccountPage />} />
       <Route path="/cuenta/recuperar" element={<AccountPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

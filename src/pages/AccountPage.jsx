@@ -1,11 +1,45 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import AppHeader, { BrandMark } from '../components/AppHeader';
+import { FcGoogle } from 'react-icons/fc';
+import { googleEnabled } from '../lib/supabase';
 import Icon from '../components/Icon';
 import { useGame } from '../context/GameContext';
+import './AccountPage.css';
 
 const inputClass = 'min-h-12 w-full rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm text-text-primary placeholder:text-text-muted focus:border-accent-gold focus:outline-none focus:ring-2 focus:ring-accent-gold/20';
 const actionClass = 'inline-flex min-h-12 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-lg font-semibold text-on-accent-gold transition-[filter,transform] hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50';
+
+function PasswordField({ id, label, value, onChange, autoComplete, minLength, hint }) {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <div className="grid gap-xs">
+      <label className="text-label-sm text-text-secondary" htmlFor={id}>{label}</label>
+      <div className="relative">
+        <input
+          id={id}
+          className={`${inputClass} pr-12`}
+          type={visible ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          minLength={minLength}
+          value={value}
+          onChange={onChange}
+          required
+        />
+        <button
+          type="button"
+          aria-label={visible ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+          aria-pressed={visible}
+          onClick={() => setVisible((current) => !current)}
+          className="absolute inset-y-0 right-0 inline-flex min-h-11 w-11 items-center justify-center rounded-r-md text-text-secondary hover:text-accent-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-gold/70"
+        >
+          <Icon name={visible ? 'visibility_off' : 'visibility'} size={19} />
+        </button>
+      </div>
+      {hint && <p className="text-label-sm text-text-muted">{hint}</p>}
+    </div>
+  );
+}
 
 export default function AccountPage() {
   const navigate = useNavigate();
@@ -26,13 +60,19 @@ export default function AccountPage() {
     setDashboardRole,
     linkAccount,
     signInAccount,
+    signInWithGoogle,
+    completeGoogleAccountFlow,
     requestAccountPasswordReset,
     updateRecoveredPassword,
     signOutAccount,
     migrateLocalCampaigns,
   } = useGame();
   const isRecoveryRoute = location.pathname === '/cuenta/recuperar';
-  const [mode, setMode] = useState(isRecoveryRoute ? 'reset' : 'link');
+  const isGoogleCallbackRoute = location.pathname === '/cuenta/google';
+  const isRegisterRoute = location.pathname === '/cuenta/crear';
+  const isLoginRoute = location.pathname === '/cuenta/entrar';
+  const isAccessRoute = isRegisterRoute || isLoginRoute;
+  const [mode, setMode] = useState(isRecoveryRoute ? 'reset' : isRegisterRoute ? 'link' : isLoginRoute ? 'login' : 'choose');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -41,21 +81,65 @@ export default function AccountPage() {
   const [message, setMessage] = useState('');
   const [selectedCampaignIds, setSelectedCampaignIds] = useState([]);
   const [migrationReport, setMigrationReport] = useState(null);
+  const [googleCallbackStatus, setGoogleCallbackStatus] = useState('pending');
+  const [googleCallbackMode, setGoogleCallbackMode] = useState('login');
+  const [googleCallbackRetry, setGoogleCallbackRetry] = useState(0);
+  const googleCallbackRequest = useRef(null);
+  const [showGoogle, setShowGoogle] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+
+  useEffect(() => {
+    if (!isAccessRoute || isPermanentAccount || !isCloudSync) return;
+    const controller = new AbortController();
+    googleEnabled(controller.signal).then(enabled => {
+      if (!controller.signal.aborted) setShowGoogle(enabled);
+    }).catch(() => setShowGoogle(false));
+    return () => controller.abort();
+  }, [isAccessRoute, isPermanentAccount, isCloudSync]);
 
   const anonymous = Boolean(accountUser?.is_anonymous);
+
+  useEffect(() => {
+    if (!isGoogleCallbackRoute) return undefined;
+    let active = true;
+    googleCallbackRequest.current ||= completeGoogleAccountFlow();
+    googleCallbackRequest.current.then((result) => {
+      if (!active) return;
+      if (result.ok) {
+        setGoogleCallbackMode(result.mode);
+        setGoogleCallbackStatus('success');
+        setMessage(result.mode === 'link'
+          ? 'Google quedó vinculado. Se conservó la sesión y el acceso a esta partida.'
+          : 'Sesión iniciada. Tus campañas vinculadas ya están disponibles.');
+      } else {
+        setGoogleCallbackStatus(result.retryable ? 'retryable-error' : 'error');
+        setError(result.error || 'No se pudo completar el acceso con Google.');
+      }
+    }).catch(() => {
+      if (!active) return;
+      setGoogleCallbackStatus('retryable-error');
+      setError('No se pudo comprobar el acceso con Google. Revisa la conexión e inténtalo otra vez.');
+    }).finally(() => {
+      if (active) setBusy(false);
+    });
+    return () => { active = false; };
+  }, [completeGoogleAccountFlow, googleCallbackRetry, isGoogleCallbackRoute]);
   const selectedSummaries = useMemo(
     () => localCampaignSummaries.filter((campaign) => selectedCampaignIds.includes(campaign.id)),
     [localCampaignSummaries, selectedCampaignIds],
   );
 
-  useEffect(() => {
-    if (isRecoveryRoute) setMode('reset');
-  }, [isRecoveryRoute]);
-
   const resetFeedback = () => {
     setError('');
     setMessage('');
     setMigrationReport(null);
+  };
+
+  const openAccessFlow = (nextMode) => {
+    resetFeedback();
+    setPassword('');
+    setConfirmPassword('');
+    navigate(nextMode === 'link' ? '/cuenta/crear' : '/cuenta/entrar');
   };
 
   const toggleCampaign = (id) => {
@@ -67,6 +151,7 @@ export default function AccountPage() {
 
   const submitAuth = async (event) => {
     event.preventDefault();
+    if (googleBusy) return;
     resetFeedback();
     if ((mode === 'link' || mode === 'reset') && password.length < 8) {
       setError('Usa una contraseña de al menos 8 caracteres.');
@@ -113,6 +198,20 @@ export default function AccountPage() {
     }
   };
 
+  const submitGoogle = async () => {
+    resetFeedback();
+    setGoogleBusy(true);
+    try {
+      const result = await signInWithGoogle(mode === 'link' ? 'link' : 'login');
+      if (!result.ok) setError(result.error || 'No se pudo abrir el acceso con Google.');
+      else setMessage('Abriendo el acceso seguro de Google…');
+    } catch {
+      setError('No se pudo abrir el acceso con Google. Revisa tu conexión e inténtalo otra vez.');
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
   const submitSignOut = async () => {
     resetFeedback();
     setBusy(true);
@@ -148,25 +247,146 @@ export default function AccountPage() {
     navigate('/');
   };
 
+  const accountPageTitle = isRecoveryRoute
+    ? 'Recuperar acceso'
+    : isPermanentAccount
+      ? 'Tu cuenta'
+      : mode === 'link'
+      ? 'Crear cuenta'
+      : mode === 'login'
+        ? 'Iniciar sesión'
+        : mode === 'recover'
+          ? 'Recuperar acceso'
+          : 'Tu cuenta';
+  const accountIntro = isRecoveryRoute
+    ? 'Crea una contraseña nueva para tu cuenta. Tus campañas seguirán vinculadas.'
+    : isPermanentAccount
+      ? 'Tu cuenta está conectada. Aquí puedes abrir tus campañas vinculadas y revisar su sincronización.'
+      : mode === 'link'
+      ? 'Crea una cuenta vinculada a esta partida para conservar tus campañas y fichas en otros dispositivos.'
+      : mode === 'login'
+        ? 'Entra con la cuenta que ya usas para recuperar sus campañas y fichas.'
+        : mode === 'recover'
+          ? 'Te enviaremos un enlace para recuperar el acceso a tu cuenta.'
+          : 'Elige si quieres guardar tu progreso en una cuenta o continuar como invitado en este navegador.';
+  const handleHeaderBack = () => {
+    if (mode === 'recover' && !isRecoveryRoute) {
+      setMode('login');
+      resetFeedback();
+      return;
+    }
+    navigate(isRecoveryRoute ? '/cuenta/entrar' : isAccessRoute && !isPermanentAccount ? '/cuenta' : '/');
+  };
+  const headerBackLabel = mode === 'recover' || isRecoveryRoute
+    ? 'Volver a iniciar sesión'
+    : isAccessRoute && !isPermanentAccount
+      ? 'Volver al acceso'
+      : 'Volver al grupo';
+  const isAuthScreen = isCloudSync && accountReady && (!isPermanentAccount || isRecoveryRoute);
+  const authAsideTitle = isRecoveryRoute || mode === 'recover'
+    ? 'Vuelve a entrar con calma.'
+    : mode === 'link' || mode === 'choose'
+      ? 'Tu partida, contigo.'
+      : 'Retoma tu campaña.';
+  const authAsideCopy = isRecoveryRoute || mode === 'recover'
+    ? 'Recuperar el acceso no altera las fichas, campañas ni permisos.'
+    : mode === 'link' || mode === 'choose'
+      ? 'Death & Plays guarda el punto de partida; tú decides cuándo dar el siguiente paso.'
+      : 'Entra a tu cuenta y vuelve a las campañas que ya tienes vinculadas.';
+  const authAsidePoints = isRecoveryRoute || mode === 'recover'
+    ? [
+        ['mark_email_read', 'Enlace a tu correo', 'Solo desde ahí podrás crear una contraseña nueva.'],
+        ['lock', 'Acceso protegido', 'La contraseña nueva la verifica Supabase Auth.'],
+      ]
+    : mode === 'link' || mode === 'choose'
+      ? [
+          ['check_circle', 'Progreso conservado', 'Se mantiene la sesión invitada y sus campañas.'],
+          ['layers', 'Sin copias paralelas', 'El alta no crea otra campaña ni reemplaza la actual.'],
+          ['shield', 'Permisos por campaña', 'El rol de DM o jugador no cambia al crear la cuenta.'],
+        ]
+      : [
+          ['inventory_2', 'Campañas vinculadas', 'Recuperas las campañas asociadas a tu cuenta.'],
+          ['shield', 'Permisos por campaña', 'El rol de DM o jugador se mantiene.'],
+          ['key', 'Recuperación disponible', 'Puedes pedir un enlace si olvidas tu contraseña.'],
+        ];
+
+  if (isGoogleCallbackRoute) {
+    return (
+      <main className="mx-auto flex min-h-[65vh] w-full max-w-[36rem] items-center px-md py-lg sm:px-lg">
+        <section className="w-full rounded-2xl border border-outline/35 bg-surface-1 p-lg shadow-[0_24px_80px_rgba(0,0,0,0.25)] sm:p-xl" aria-live="polite">
+          <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent-gold/30 bg-accent-gold/10 text-accent-gold">
+            {googleCallbackStatus === 'pending'
+              ? <Icon name="progress_activity" size={23} className="motion-safe:animate-spin" />
+              : <Icon name={googleCallbackStatus === 'success' ? 'verified_user' : 'shield_lock'} size={23} />}
+          </span>
+          <h1 className="epic-heading mt-md text-title-lg text-text-primary">
+            {googleCallbackStatus === 'pending' ? 'Comprobando tu acceso' : googleCallbackStatus === 'success' ? 'Acceso confirmado' : 'No se completó el acceso'}
+          </h1>
+          <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
+            {!isCloudSync
+              ? 'La conexión con Supabase no está configurada en esta instalación.'
+              : googleCallbackStatus === 'pending'
+                ? 'Estamos verificando la respuesta de Google y preparando tu sesión.'
+                : error || message}
+          </p>
+          {googleCallbackStatus === 'success' ? (
+            <button type="button" onClick={() => navigate(googleCallbackMode === 'link' ? '/' : '/cuenta', { replace: true })} className={`${actionClass} mt-lg w-full`}>
+              <Icon name="arrow_forward" size={18} />
+              {googleCallbackMode === 'link' ? 'Volver a la partida' : 'Ver mis campañas'}
+            </button>
+          ) : googleCallbackStatus === 'retryable-error' ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                googleCallbackRequest.current = null;
+                setGoogleCallbackStatus('pending');
+                setError('');
+                setGoogleCallbackRetry((attempt) => attempt + 1);
+              }}
+              className={`${actionClass} mt-lg w-full`}
+            >
+              <Icon name={busy ? 'progress_activity' : 'refresh'} size={18} className={busy ? 'motion-safe:animate-spin' : ''} />
+              {busy ? 'Comprobando…' : 'Reintentar comprobación'}
+            </button>
+          ) : null}
+          {googleCallbackStatus !== 'success' && (
+            <button type="button" onClick={() => navigate('/cuenta', { replace: true })} className="mt-lg inline-flex min-h-11 items-center gap-xs text-label-sm font-semibold text-accent-gold hover:underline">
+              <Icon name="arrow_back" size={17} /> Volver al acceso
+            </button>
+          )}
+        </section>
+      </main>
+    );
+  }
+
   return (
     <>
-      <AppHeader>
-        <BrandMark subtitle="Cuenta y campañas" />
-        <button type="button" onClick={() => navigate('/')} className="inline-flex min-h-11 items-center gap-xs self-start rounded border border-outline/40 bg-surface-2 px-md text-label-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold lg:self-auto">
-          <Icon name="arrow_back" size={17} /> Volver al grupo
-        </button>
-      </AppHeader>
+      <main className={`mx-auto flex w-full ${isAuthScreen ? 'max-w-5xl' : 'max-w-3xl'} flex-col gap-md px-md py-lg pb-28 sm:px-lg`}>
+        <div className="flex flex-wrap items-center justify-between gap-sm border-b border-outline/20 pb-sm">
+          <div className="flex min-w-0 items-center gap-sm">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent-gold/30 bg-surface-1 text-accent-gold">
+              <Icon name={isAuthScreen ? 'shield_lock' : 'person'} size={20} />
+            </span>
+            <div className="min-w-0">
+              <span className="block text-label-sm font-semibold uppercase tracking-[0.12em] text-text-muted">Cuenta</span>
+              <span className="block truncate text-body-sm font-semibold text-text-primary">{accountPageTitle}</span>
+            </div>
+          </div>
+          <button type="button" onClick={handleHeaderBack} className="inline-flex min-h-11 items-center gap-xs rounded-lg border border-outline/35 bg-surface-1 px-md text-label-sm font-semibold text-text-secondary transition-colors hover:border-accent-gold/45 hover:text-accent-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/70">
+            <Icon name="arrow_back" size={17} /> {headerBackLabel}
+          </button>
+        </div>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-md px-md py-lg pb-28 sm:px-lg">
-        <section className="rounded-xl border border-accent-gold/35 bg-surface-1 p-md sm:p-lg">
+        {!isAuthScreen && <section className="rounded-xl border border-accent-gold/35 bg-surface-1 p-md sm:p-lg">
           <span className="inline-flex items-center gap-xs text-label-sm font-semibold uppercase tracking-wider text-accent-gold">
             <Icon name="person" size={16} /> Datos entre dispositivos
           </span>
-          <h1 className="epic-heading mt-xs text-headline-lg text-text-primary">Tu cuenta</h1>
-          <p className="mt-xs max-w-2xl text-body-sm leading-relaxed text-text-secondary">
-            Vincula este navegador para recuperar tus campañas desde otros dispositivos. También puedes seguir jugando como invitado.
+          <h1 className="epic-heading mt-xs text-headline-lg text-text-primary">{accountPageTitle}</h1>
+          <p className="mt-xs max-w-[42rem] text-body-sm leading-relaxed text-text-secondary">
+            {accountIntro}
           </p>
-        </section>
+        </section>}
 
         {!isCloudSync ? (
           <section className="rounded-xl border border-outline/35 bg-surface-1 p-md sm:p-lg">
@@ -298,64 +518,197 @@ export default function AccountPage() {
             )}
           </>
         ) : (
-          <section className="rounded-xl border border-outline/35 bg-surface-1 p-md sm:p-lg">
+          <section className="overflow-hidden rounded-2xl border border-outline/35 bg-surface-1 shadow-[0_24px_80px_rgba(0,0,0,0.25)]">
+            <div className="grid lg:grid-cols-[0.92fr_1.08fr]">
+              <aside className="account-access-aside relative isolate flex min-h-64 flex-col justify-between gap-xl overflow-hidden border-b border-outline/20 p-md sm:p-lg lg:min-h-[34rem] lg:border-b-0 lg:border-r lg:p-xl">
+                <div className="relative z-10">
+                  <span className="inline-flex items-center gap-xs rounded-full border border-accent-gold/25 bg-surface-1/70 px-sm py-xs text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">
+                    <Icon name={isRecoveryRoute || mode === 'recover' ? 'lock_reset' : mode === 'login' ? 'login' : 'shield_lock'} size={16} />
+                    {isRecoveryRoute || mode === 'recover' ? 'Recuperación segura' : mode === 'login' ? 'Acceso a la cuenta' : 'Continuidad de partida'}
+                  </span>
+                  <h1 className="epic-heading mt-lg max-w-[14ch] text-headline-lg leading-tight text-text-primary sm:text-display-lg-mobile lg:text-display-lg">
+                    {authAsideTitle}
+                  </h1>
+                  <p className="mt-sm max-w-[36ch] text-body-sm leading-relaxed text-text-secondary">{authAsideCopy}</p>
+                  {(mode === 'link' || mode === 'choose') && activeCampaign && (
+                    <div className="mt-xl flex items-center gap-sm rounded-xl border border-accent-gold/25 bg-surface-1/75 p-sm">
+                      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent-gold/10 text-accent-gold">
+                        <Icon name="auto_stories" size={20} />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-label-sm uppercase tracking-wider text-text-muted">Partida actual</span>
+                        <span className="mt-0.5 block truncate text-body-sm font-semibold text-text-primary">{activeCampaign.name}</span>
+                      </span>
+                      <span className="shrink-0 rounded-full bg-surface-2 px-sm py-xs text-label-sm text-text-secondary">
+                        {activeCampaign.isRemote ? 'Compartida' : 'Este dispositivo'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <div className="account-access-details relative z-10 border-t border-outline/25 pt-md">
+                  <p className="text-label-sm font-semibold uppercase tracking-[0.12em] text-text-muted">
+                    {mode === 'login' ? 'Al entrar' : isRecoveryRoute || mode === 'recover' ? 'En este proceso' : 'Lo que queda a salvo'}
+                  </p>
+                  <ul className="mt-sm grid gap-sm">
+                    {authAsidePoints.map(([icon, title, description]) => (
+                      <li key={title} className="flex items-start gap-sm">
+                        <Icon name={icon} size={18} className="mt-0.5 shrink-0 text-accent-gold" />
+                        <span className="min-w-0">
+                          <span className="block text-body-sm font-semibold text-text-primary">{title}</span>
+                          <span className="mt-0.5 block text-label-sm leading-relaxed text-text-secondary">{description}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </aside>
+              <div className="min-w-0 p-md sm:p-xl lg:flex lg:flex-col lg:justify-center lg:p-2xl">
             {isRecoveryRoute ? (
               <>
-                <h2 className="epic-heading text-title-md text-accent-gold">Crear contraseña nueva</h2>
-                <p className="mt-xs text-body-sm text-text-secondary">Usa el enlace que enviamos a tu correo. Esta acción no cambia tus campañas.</p>
+                <h2 className="epic-heading text-title-md text-accent-gold">Crea una contraseña nueva</h2>
+                <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">Usa el enlace de recuperación que enviamos a tu correo. Tus campañas y permisos no cambian.</p>
+                <div className="mt-md flex items-start gap-sm rounded-lg border border-outline/30 bg-surface-2 p-sm text-body-sm text-text-secondary">
+                  <Icon name="lock" size={18} className="mt-0.5 shrink-0 text-accent-gold" />
+                  <p>La contraseña la verifica Supabase Auth; no se guarda en tus fichas ni en tus notas de campaña.</p>
+                </div>
                 <form onSubmit={submitAuth} className="mt-md grid gap-sm">
-                  <label className="grid gap-xs text-label-sm text-text-secondary" htmlFor="account-password">Contraseña nueva
-                    <input id="account-password" className={inputClass} type="password" autoComplete="new-password" minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} required />
-                  </label>
-                  <label className="grid gap-xs text-label-sm text-text-secondary" htmlFor="account-password-confirm">Repetir contraseña
-                    <input id="account-password-confirm" className={inputClass} type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required />
-                  </label>
+                  <PasswordField id="account-password" label="Contraseña nueva" autoComplete="new-password" minLength={8} hint="Usa al menos 8 caracteres." value={password} onChange={(event) => setPassword(event.target.value)} />
+                  <PasswordField id="account-password-confirm" label="Repetir contraseña" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
                   <button className={actionClass} type="submit" disabled={busy || !accountUser || accountUser.is_anonymous}>
-                    <Icon name="key" size={17} /> Actualizar contraseña
+                    <Icon name={busy ? 'progress_activity' : 'key'} size={17} className={busy ? 'motion-safe:animate-spin' : ''} />
+                    {busy ? 'Actualizando…' : 'Actualizar contraseña'}
                   </button>
                   {!accountUser && <p className="text-label-sm text-text-muted">Esperando la validación del enlace de recuperación…</p>}
                 </form>
               </>
+            ) : mode === 'choose' ? (
+              <>
+                <h2 className="epic-heading text-title-md text-accent-gold">Elige cómo quieres continuar</h2>
+                <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">Son dos recorridos distintos. Puedes guardar esta partida en una cuenta o entrar a una que ya tienes.</p>
+                <div className="mt-md grid gap-sm sm:grid-cols-2">
+                  <article className="flex flex-col gap-sm rounded-lg border border-accent-gold/35 bg-surface-2 p-md">
+                    <div className="flex items-center gap-xs text-accent-gold">
+                      <Icon name="save" size={19} />
+                      <h3 className="text-body-sm font-semibold text-text-primary">Crear cuenta</h3>
+                    </div>
+                    <p className="flex-1 text-body-sm leading-relaxed text-text-secondary">Conserva las campañas y fichas de esta sesión invitada para abrirlas en otros dispositivos.</p>
+                    <button type="button" onClick={() => openAccessFlow('link')} className={`${actionClass} w-full`}>
+                      Crear cuenta y guardar partida
+                    </button>
+                  </article>
+                  <article className="flex flex-col gap-sm rounded-lg border border-outline/30 bg-surface-2 p-md">
+                    <div className="flex items-center gap-xs text-text-secondary">
+                      <Icon name="login" size={19} />
+                      <h3 className="text-body-sm font-semibold text-text-primary">Ya tengo cuenta</h3>
+                    </div>
+                    <p className="flex-1 text-body-sm leading-relaxed text-text-secondary">Inicia sesión para recuperar las campañas vinculadas a tu cuenta.</p>
+                    <button type="button" onClick={() => openAccessFlow('login')} className="inline-flex min-h-12 w-full items-center justify-center gap-xs rounded-md border border-outline/40 bg-surface-1 px-md text-label-lg font-semibold text-text-primary transition-colors hover:border-accent-gold/50 hover:text-accent-gold">
+                      Iniciar sesión
+                    </button>
+                  </article>
+                </div>
+                <button type="button" onClick={() => navigate('/')} className="mt-md inline-flex min-h-11 items-center gap-xs text-body-sm text-text-secondary underline-offset-2 hover:text-accent-gold hover:underline">
+                  <Icon name="arrow_back" size={17} /> Seguir como invitado
+                </button>
+              </>
             ) : (
               <>
-                <div className="flex flex-wrap gap-xs border-b border-outline/25 pb-sm" role="tablist" aria-label="Opciones de cuenta">
-                  {anonymous && [
-                    ['link', 'Vincular este dispositivo'],
-                    ['login', 'Ya tengo cuenta'],
-                  ].map(([nextMode, label]) => (
-                    <button key={nextMode} type="button" role="tab" aria-selected={mode === nextMode} onClick={() => { setMode(nextMode); resetFeedback(); }} className={`min-h-11 rounded px-sm text-label-sm font-semibold ${mode === nextMode ? 'bg-accent-gold/15 text-accent-gold' : 'bg-surface-2 text-text-secondary hover:text-text-primary'}`}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <div className="mt-md">
-                  <h2 className="epic-heading text-title-md text-accent-gold">{mode === 'link' ? 'Conservar esta sesión' : mode === 'login' ? 'Iniciar sesión' : 'Recuperar acceso'}</h2>
-                  <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
+                <h2 className="epic-heading text-title-md text-accent-gold">
+                  {mode === 'link' ? 'Guardar esta partida en una cuenta' : mode === 'login' ? 'Accede a tus campañas' : 'Recuperar contraseña'}
+                </h2>
+                <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
+                  {mode === 'link'
+                    ? 'Conservas el acceso a las campañas compartidas. Después podrás elegir qué campañas locales transferir.'
+                    : mode === 'login'
+                      ? 'Entra con la cuenta que usas para jugar.'
+                      : 'Escribe el correo de tu cuenta. Si está registrada, te enviaremos un enlace para restablecer la contraseña.'}
+                </p>
+                <div className="mt-md flex items-start gap-sm rounded-lg border border-outline/30 bg-surface-2 p-sm text-body-sm leading-relaxed text-text-secondary" role="note">
+                  <Icon name="lock" size={18} className="mt-0.5 shrink-0 text-accent-gold" />
+                  <p>
                     {mode === 'link'
-                      ? 'Convertiremos la sesión invitada actual en una cuenta; Supabase conserva el mismo identificador y las campañas que ya pertenecen a este navegador.'
+                      ? 'Tu rol de DM o jugador se mantiene en cada campaña.'
                       : mode === 'login'
-                        ? 'En un dispositivo nuevo, inicia sesión para recuperar las campañas vinculadas a tu cuenta.'
-                        : 'Te enviaremos un enlace seguro para elegir una contraseña nueva.'}
+                        ? 'Iniciar sesión no cambia tus permisos: el rol de DM o jugador se define dentro de cada campaña.'
+                        : 'Por seguridad, el mensaje no confirma si ese correo está registrado.'}
                   </p>
-                  <form onSubmit={submitAuth} className="mt-md grid gap-sm">
-                    <label className="grid gap-xs text-label-sm text-text-secondary" htmlFor="account-email">Correo
-                      <input id="account-email" className={inputClass} type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
-                    </label>
-                    {mode !== 'recover' && <label className="grid gap-xs text-label-sm text-text-secondary" htmlFor="account-password">Contraseña
-                      <input id="account-password" className={inputClass} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? undefined : 8} value={password} onChange={(event) => setPassword(event.target.value)} required />
-                    </label>}
-                    {mode === 'link' && <label className="grid gap-xs text-label-sm text-text-secondary" htmlFor="account-password-confirm">Repetir contraseña
-                      <input id="account-password-confirm" className={inputClass} type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required />
-                    </label>}
-                    <button className={actionClass} type="submit" disabled={busy}>
-                      <Icon name={busy ? 'progress_activity' : mode === 'link' ? 'link' : mode === 'login' ? 'login' : 'mail'} size={17} className={busy ? 'motion-safe:animate-spin' : ''} />
-                      {busy ? 'Procesando…' : mode === 'link' ? 'Vincular cuenta' : mode === 'login' ? 'Iniciar sesión' : 'Enviar enlace de recuperación'}
+                </div>
+                {showGoogle && (mode === 'link' || mode === 'login') && (
+                  <div className="mt-md">
+                    <button
+                      type="button"
+                      disabled={busy || googleBusy}
+                      onClick={submitGoogle}
+                      aria-busy={googleBusy}
+                      className="inline-flex min-h-12 w-full items-center justify-center gap-sm rounded-md border border-white/20 bg-[#f8f9fa] px-md text-label-lg font-semibold text-[#202124] shadow-sm transition-[background-color,transform] hover:bg-white active:scale-[0.99] disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/70"
+                    >
+                      {googleBusy
+                        ? <Icon name="progress_activity" size={18} className="motion-safe:animate-spin" />
+                        : <FcGoogle aria-hidden="true" size={20} className="shrink-0" />}
+                      {googleBusy ? 'Conectando con Google…' : 'Continuar con Google'}
                     </button>
-                    {mode === 'login' && <button type="button" onClick={() => { setMode('recover'); resetFeedback(); }} className="min-h-11 justify-self-start text-label-sm text-text-secondary underline-offset-2 hover:text-accent-gold hover:underline">Olvidé mi contraseña</button>}
-                  </form>
+                    <p className="mt-xs text-center text-label-sm text-text-muted">
+                      {mode === 'link'
+                        ? 'Usa una cuenta de Google que aún no hayas vinculado a Death & Plays.'
+                        : 'Si es tu primera vez con Google, se puede crear una cuenta nueva.'}
+                    </p>
+                    <div className="my-md flex items-center gap-sm text-label-sm text-text-muted" aria-hidden="true">
+                      <span className="h-px flex-1 bg-outline/25" />
+                      <span>o usa tu correo</span>
+                      <span className="h-px flex-1 bg-outline/25" />
+                    </div>
+                  </div>
+                )}
+                <form onSubmit={submitAuth} className="mt-md grid gap-sm">
+                  <label className="grid gap-xs text-label-sm text-text-secondary" htmlFor="account-email">
+                    Correo
+                    <input id="account-email" className={inputClass} type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+                  </label>
+                  {mode !== 'recover' && (
+                    <PasswordField
+                      id="account-password"
+                      label={mode === 'link' ? 'Contraseña nueva' : 'Contraseña'}
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      minLength={mode === 'link' ? 8 : undefined}
+                      hint={mode === 'link' ? 'Usa al menos 8 caracteres.' : undefined}
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                    />
+                  )}
+                  {mode === 'link' && (
+                    <PasswordField
+                      id="account-password-confirm"
+                      label="Repetir contraseña"
+                      autoComplete="new-password"
+                      minLength={8}
+                      value={confirmPassword}
+                      onChange={(event) => setConfirmPassword(event.target.value)}
+                    />
+                  )}
+                  <button className={`${actionClass} w-full`} type="submit" disabled={busy || googleBusy}>
+                    <Icon name={busy ? 'progress_activity' : mode === 'link' ? 'save' : mode === 'login' ? 'login' : 'mail'} size={17} className={busy ? 'motion-safe:animate-spin' : ''} />
+                    {busy ? 'Procesando…' : mode === 'link' ? 'Crear cuenta y conservar partida' : mode === 'login' ? 'Iniciar sesión' : 'Enviar enlace de recuperación'}
+                  </button>
+                </form>
+                <div className="mt-md flex flex-col gap-xs border-t border-outline/25 pt-sm text-body-sm text-text-secondary sm:flex-row sm:items-center sm:justify-between">
+                  {mode === 'link' ? (
+                    <>
+                      <span>¿Ya tienes una cuenta?</span>
+                      <button type="button" onClick={() => openAccessFlow('login')} className="min-h-11 self-start font-semibold text-accent-gold hover:underline sm:self-auto">Iniciar sesión</button>
+                    </>
+                  ) : mode === 'login' ? (
+                    <>
+                      <button type="button" onClick={() => { setMode('recover'); resetFeedback(); }} className="min-h-11 self-start font-semibold text-text-secondary hover:text-accent-gold">Olvidé mi contraseña</button>
+                      {anonymous && <button type="button" onClick={() => openAccessFlow('link')} className="min-h-11 self-start font-semibold text-accent-gold hover:underline sm:self-auto">Crear cuenta y guardar esta partida</button>}
+                    </>
+                  ) : (
+                    <button type="button" onClick={() => { setMode('login'); resetFeedback(); }} className="min-h-11 self-start font-semibold text-accent-gold hover:underline">Volver a iniciar sesión</button>
+                  )}
                 </div>
               </>
             )}
+              </div>
+            </div>
           </section>
         )}
 

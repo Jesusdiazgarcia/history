@@ -16,6 +16,19 @@ Funciona en el teléfono y en la computadora. Puede usarse sola, guardando todo 
 8. En Supabase Auth, habilita el proveedor Email y agrega la URL de tu app y `{URL}/cuenta/recuperar` a **Redirect URLs**. Conserva **Allow anonymous sign-ins** para que siga disponible el modo invitado.
 9. Arranca con `npm run dev`.
 
+### Habilitar acceso con Google
+
+El botón aparece al abrir el registro o el inicio de sesión si Supabase confirma que Google está habilitado. Si el proveedor está desactivado o la consulta falla, sigue disponible el correo.
+
+1. En Google Cloud crea un cliente OAuth de tipo **Aplicación web**.
+2. En **Orígenes autorizados de JavaScript**, agrega el origen local que muestre Vite y el dominio de producción de Vercel.
+3. En **URI de redirección autorizados**, agrega `https://<project-ref>.supabase.co/auth/v1/callback`. Es el callback de Supabase, no el de la app.
+4. En Supabase, abre **Authentication → Sign In / Providers → Google**, habilita el proveedor y pega el Client ID y el Client Secret de Google. Las credenciales se guardan ahí, nunca en el código ni en `.env`.
+5. En **Authentication → URL Configuration → Redirect URLs**, agrega el callback de la app en local (`http://localhost:<puerto-vite>/cuenta/google`) y en producción (`https://<dominio-vercel>/cuenta/google`). El código usa el origen desde el que se abrió la app.
+6. Para el botón de **Crear cuenta y guardar partida**, habilita **Manual Linking** en la configuración de Auth de Supabase. Esta opción permite vincular Google a la identidad invitada actual y conservar el ID de usuario y las campañas.
+
+El botón de “Ya tengo cuenta” inicia una sesión Google separada. Si el navegador invitado ya contiene campañas compartidas, la app bloquea ese cambio para no perder el acceso; primero vincula esa sesión con Google. Vincular una identidad existente a otra cuenta no combina automáticamente las campañas.
+
 Si ya tienes el esquema y el combate actualizados, ejecuta `supabase_accounts.sql` en el SQL Editor. Esta función solo devuelve las campañas de las que la sesión actual ya es miembro; no incluye estado privado ni datos de invitación.
 
 En los modos Asistida y Automática, pulsa **Jugar como** antes de editar una ficha en combate. El primer jugador que vincule una ficha disponible la controla hasta liberarla o hasta que el DM la libere. El DM conserva los controles de turno, las aprobaciones y la crónica. Las propuestas, respuestas y planes se comparten con el grupo. Las tiradas físicas dependen de la honestidad de los jugadores.
