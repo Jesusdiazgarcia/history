@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FcGoogle } from 'react-icons/fc';
-import { googleEnabled } from '../lib/supabase';
+import { FaDiscord } from 'react-icons/fa';
+import { providerNames } from '../utils/providerAuthFlow';
+import { getEnabledProviders } from '../lib/supabase';
 import Icon from '../components/Icon';
 import { useGame } from '../context/GameContext';
 import './AccountPage.css';
@@ -60,15 +62,15 @@ export default function AccountPage() {
     setDashboardRole,
     linkAccount,
     signInAccount,
-    signInWithGoogle,
-    completeGoogleAccountFlow,
+    signInWithProvider,
+    completeProviderAccountFlow,
     requestAccountPasswordReset,
     updateRecoveredPassword,
     signOutAccount,
     migrateLocalCampaigns,
   } = useGame();
   const isRecoveryRoute = location.pathname === '/cuenta/recuperar';
-  const isGoogleCallbackRoute = location.pathname === '/cuenta/google';
+  const callbackProvider = Object.keys(providerNames).find(id => location.pathname === '/cuenta/' + id);
   const isRegisterRoute = location.pathname === '/cuenta/crear';
   const isLoginRoute = location.pathname === '/cuenta/entrar';
   const isAccessRoute = isRegisterRoute || isLoginRoute;
@@ -81,49 +83,49 @@ export default function AccountPage() {
   const [message, setMessage] = useState('');
   const [selectedCampaignIds, setSelectedCampaignIds] = useState([]);
   const [migrationReport, setMigrationReport] = useState(null);
-  const [googleCallbackStatus, setGoogleCallbackStatus] = useState('pending');
-  const [googleCallbackMode, setGoogleCallbackMode] = useState('login');
-  const [googleCallbackRetry, setGoogleCallbackRetry] = useState(0);
-  const googleCallbackRequest = useRef(null);
-  const [showGoogle, setShowGoogle] = useState(false);
-  const [googleBusy, setGoogleBusy] = useState(false);
+  const [providerCallbackStatus, setProviderCallbackStatus] = useState('pending');
+  const [providerCallbackMode, setProviderCallbackMode] = useState('login');
+  const [providerCallbackRetry, setProviderCallbackRetry] = useState(0);
+  const providerCallbackRequest = useRef(null);
+  const [providers, setProviders] = useState([]);
+  const [connecting, setConnecting] = useState(null);
 
   useEffect(() => {
     if (!isAccessRoute || isPermanentAccount || !isCloudSync) return;
     const controller = new AbortController();
-    googleEnabled(controller.signal).then(enabled => {
-      if (!controller.signal.aborted) setShowGoogle(enabled);
-    }).catch(() => setShowGoogle(false));
+    getEnabledProviders(controller.signal).then(enabled => {
+      if (!controller.signal.aborted) setProviders(enabled);
+    }).catch(() => { if (!controller.signal.aborted) setProviders([]); });
     return () => controller.abort();
   }, [isAccessRoute, isPermanentAccount, isCloudSync]);
 
   const anonymous = Boolean(accountUser?.is_anonymous);
 
   useEffect(() => {
-    if (!isGoogleCallbackRoute) return undefined;
+    if (!callbackProvider) return undefined;
     let active = true;
-    googleCallbackRequest.current ||= completeGoogleAccountFlow();
-    googleCallbackRequest.current.then((result) => {
+    providerCallbackRequest.current ||= completeProviderAccountFlow(callbackProvider);
+    providerCallbackRequest.current.then((result) => {
       if (!active) return;
       if (result.ok) {
-        setGoogleCallbackMode(result.mode);
-        setGoogleCallbackStatus('success');
+        setProviderCallbackMode(result.mode);
+        setProviderCallbackStatus('success');
         setMessage(result.mode === 'link'
-          ? 'Google quedó vinculado. Se conservó la sesión y el acceso a esta partida.'
+          ? 'Cuenta vinculada. Se conservó la sesión y el acceso a esta partida.'
           : 'Sesión iniciada. Tus campañas vinculadas ya están disponibles.');
       } else {
-        setGoogleCallbackStatus(result.retryable ? 'retryable-error' : 'error');
-        setError(result.error || 'No se pudo completar el acceso con Google.');
+        setProviderCallbackStatus(result.retryable ? 'retryable-error' : 'error');
+        setError(result.error || 'No se pudo completar el acceso.');
       }
     }).catch(() => {
       if (!active) return;
-      setGoogleCallbackStatus('retryable-error');
-      setError('No se pudo comprobar el acceso con Google. Revisa la conexión e inténtalo otra vez.');
+      setProviderCallbackStatus('retryable-error');
+      setError('No se pudo comprobar el acceso. Revisa la conexión e inténtalo otra vez.');
     }).finally(() => {
       if (active) setBusy(false);
     });
     return () => { active = false; };
-  }, [completeGoogleAccountFlow, googleCallbackRetry, isGoogleCallbackRoute]);
+  }, [completeProviderAccountFlow, providerCallbackRetry, callbackProvider]);
   const selectedSummaries = useMemo(
     () => localCampaignSummaries.filter((campaign) => selectedCampaignIds.includes(campaign.id)),
     [localCampaignSummaries, selectedCampaignIds],
@@ -151,7 +153,7 @@ export default function AccountPage() {
 
   const submitAuth = async (event) => {
     event.preventDefault();
-    if (googleBusy) return;
+    if (connecting !== null) return;
     resetFeedback();
     if ((mode === 'link' || mode === 'reset') && password.length < 8) {
       setError('Usa una contraseña de al menos 8 caracteres.');
@@ -198,17 +200,17 @@ export default function AccountPage() {
     }
   };
 
-  const submitGoogle = async () => {
+  const submitProvider = async (provider) => {
     resetFeedback();
-    setGoogleBusy(true);
+    setConnecting(provider);
     try {
-      const result = await signInWithGoogle(mode === 'link' ? 'link' : 'login');
-      if (!result.ok) setError(result.error || 'No se pudo abrir el acceso con Google.');
-      else setMessage('Abriendo el acceso seguro de Google…');
+      const result = await signInWithProvider(provider, mode === 'link' ? 'link' : 'login');
+      if (!result.ok) setError(result.error || 'No se pudo abrir el acceso.');
+      else setMessage('Abriendo ' + providerNames[provider] + '…');
     } catch {
-      setError('No se pudo abrir el acceso con Google. Revisa tu conexión e inténtalo otra vez.');
+      setError('No se pudo abrir el acceso. Revisa tu conexión e inténtalo otra vez.');
     } finally {
-      setGoogleBusy(false);
+      setConnecting(null);
     }
   };
 
@@ -310,39 +312,39 @@ export default function AccountPage() {
           ['key', 'Recuperación disponible', 'Puedes pedir un enlace si olvidas tu contraseña.'],
         ];
 
-  if (isGoogleCallbackRoute) {
+  if (callbackProvider) {
     return (
       <main className="mx-auto flex min-h-[65vh] w-full max-w-[36rem] items-center px-md py-lg sm:px-lg">
         <section className="w-full rounded-2xl border border-outline/35 bg-surface-1 p-lg shadow-[0_24px_80px_rgba(0,0,0,0.25)] sm:p-xl" aria-live="polite">
           <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-accent-gold/30 bg-accent-gold/10 text-accent-gold">
-            {googleCallbackStatus === 'pending'
+            {providerCallbackStatus === 'pending'
               ? <Icon name="progress_activity" size={23} className="motion-safe:animate-spin" />
-              : <Icon name={googleCallbackStatus === 'success' ? 'verified_user' : 'shield_lock'} size={23} />}
+              : <Icon name={providerCallbackStatus === 'success' ? 'verified_user' : 'shield_lock'} size={23} />}
           </span>
           <h1 className="epic-heading mt-md text-title-lg text-text-primary">
-            {googleCallbackStatus === 'pending' ? 'Comprobando tu acceso' : googleCallbackStatus === 'success' ? 'Acceso confirmado' : 'No se completó el acceso'}
+            {providerCallbackStatus === 'pending' ? 'Comprobando tu acceso' : providerCallbackStatus === 'success' ? 'Acceso confirmado' : 'No se completó el acceso'}
           </h1>
           <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
             {!isCloudSync
               ? 'La conexión con Supabase no está configurada en esta instalación.'
-              : googleCallbackStatus === 'pending'
-                ? 'Estamos verificando la respuesta de Google y preparando tu sesión.'
+              : providerCallbackStatus === 'pending'
+                ? 'Estamos verificando la respuesta del proveedor y preparando tu sesión.'
                 : error || message}
           </p>
-          {googleCallbackStatus === 'success' ? (
-            <button type="button" onClick={() => navigate(googleCallbackMode === 'link' ? '/' : '/cuenta', { replace: true })} className={`${actionClass} mt-lg w-full`}>
+          {providerCallbackStatus === 'success' ? (
+            <button type="button" onClick={() => navigate(providerCallbackMode === 'link' ? '/' : '/cuenta', { replace: true })} className={`${actionClass} mt-lg w-full`}>
               <Icon name="arrow_forward" size={18} />
-              {googleCallbackMode === 'link' ? 'Volver a la partida' : 'Ver mis campañas'}
+              {providerCallbackMode === 'link' ? 'Volver a la partida' : 'Ver mis campañas'}
             </button>
-          ) : googleCallbackStatus === 'retryable-error' ? (
+          ) : providerCallbackStatus === 'retryable-error' ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => {
-                googleCallbackRequest.current = null;
-                setGoogleCallbackStatus('pending');
+                providerCallbackRequest.current = null;
+                setProviderCallbackStatus('pending');
                 setError('');
-                setGoogleCallbackRetry((attempt) => attempt + 1);
+                setProviderCallbackRetry((attempt) => attempt + 1);
               }}
               className={`${actionClass} mt-lg w-full`}
             >
@@ -350,7 +352,7 @@ export default function AccountPage() {
               {busy ? 'Comprobando…' : 'Reintentar comprobación'}
             </button>
           ) : null}
-          {googleCallbackStatus !== 'success' && (
+          {providerCallbackStatus !== 'success' && (
             <button type="button" onClick={() => navigate('/cuenta', { replace: true })} className="mt-lg inline-flex min-h-11 items-center gap-xs text-label-sm font-semibold text-accent-gold hover:underline">
               <Icon name="arrow_back" size={17} /> Volver al acceso
             </button>
@@ -633,24 +635,37 @@ export default function AccountPage() {
                         : 'Por seguridad, el mensaje no confirma si ese correo está registrado.'}
                   </p>
                 </div>
-                {showGoogle && (mode === 'link' || mode === 'login') && (
+                {providers.length > 0 && (mode === 'link' || mode === 'login') && (
                   <div className="mt-md">
-                    <button
-                      type="button"
-                      disabled={busy || googleBusy}
-                      onClick={submitGoogle}
-                      aria-busy={googleBusy}
-                      className="inline-flex min-h-12 w-full items-center justify-center gap-sm rounded-md border border-white/20 bg-[#f8f9fa] px-md text-label-lg font-semibold text-[#202124] shadow-sm transition-[background-color,transform] hover:bg-white active:scale-[0.99] disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/70"
-                    >
-                      {googleBusy
-                        ? <Icon name="progress_activity" size={18} className="motion-safe:animate-spin" />
-                        : <FcGoogle aria-hidden="true" size={20} className="shrink-0" />}
-                      {googleBusy ? 'Conectando con Google…' : 'Continuar con Google'}
-                    </button>
+                    <div className="grid gap-sm">
+                      {providers.map(provider => {
+                        const discord = provider === 'discord';
+                        const pending = connecting === provider;
+                        const Logo = discord ? FaDiscord : FcGoogle;
+                        const colors = discord
+                          ? 'border-[#929cff]/40 bg-[#4752c4] text-white hover:bg-[#404bb4]'
+                          : 'border-white/20 bg-[#f8f9fa] text-[#202124] hover:bg-white';
+                        return (
+                          <button
+                            key={provider}
+                            type="button"
+                            disabled={busy || connecting !== null}
+                            onClick={() => submitProvider(provider)}
+                            aria-busy={pending}
+                            className={`inline-flex min-h-12 w-full items-center justify-center gap-sm rounded-md border px-md text-label-lg font-semibold shadow-sm transition-colors disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold ${colors}`}
+                          >
+                            {pending
+                              ? <Icon name="progress_activity" size={18} className="motion-safe:animate-spin" />
+                              : <Logo aria-hidden="true" size={20} className="shrink-0" />}
+                            {pending ? 'Conectando con ' + providerNames[provider] + '…' : 'Continuar con ' + providerNames[provider]}
+                          </button>
+                        );
+                      })}
+                    </div>
                     <p className="mt-xs text-center text-label-sm text-text-muted">
                       {mode === 'link'
-                        ? 'Usa una cuenta de Google que aún no hayas vinculado a Death & Plays.'
-                        : 'Si es tu primera vez con Google, se puede crear una cuenta nueva.'}
+                        ? 'Elige una cuenta que aún no hayas vinculado a Death & Plays.'
+                        : 'Si es tu primera vez, se puede crear una cuenta nueva.'}
                     </p>
                     <div className="my-md flex items-center gap-sm text-label-sm text-text-muted" aria-hidden="true">
                       <span className="h-px flex-1 bg-outline/25" />
@@ -685,7 +700,7 @@ export default function AccountPage() {
                       onChange={(event) => setConfirmPassword(event.target.value)}
                     />
                   )}
-                  <button className={`${actionClass} w-full`} type="submit" disabled={busy || googleBusy}>
+                  <button className={`${actionClass} w-full`} type="submit" disabled={busy || connecting !== null}>
                     <Icon name={busy ? 'progress_activity' : mode === 'link' ? 'save' : mode === 'login' ? 'login' : 'mail'} size={17} className={busy ? 'motion-safe:animate-spin' : ''} />
                     {busy ? 'Procesando…' : mode === 'link' ? 'Crear cuenta y conservar partida' : mode === 'login' ? 'Iniciar sesión' : 'Enviar enlace de recuperación'}
                   </button>
