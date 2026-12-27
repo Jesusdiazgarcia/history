@@ -1,4 +1,3 @@
-import { enabledProviders } from '../utils/providerAuthFlow';
 import { createClient } from '@supabase/supabase-js';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -9,12 +8,12 @@ export const isSupabaseConfigured = Boolean(url && anonKey);
 
 export const supabase = isSupabaseConfigured ? createClient(url, anonKey) : null;
 
-export async function getEnabledProviders(signal) {
-  if (!isSupabaseConfigured) return [];
+export async function googleEnabled(signal) {
+  if (!isSupabaseConfigured) return false;
   const response = await fetch(new URL('/auth/v1/settings', url), {
     headers: { apikey: anonKey },
     cache: 'no-store',
     signal,
   });
-  return response.ok ? enabledProviders(await response.json()) : [];
+  return response.ok && (await response.json()).external?.google === true;
 }

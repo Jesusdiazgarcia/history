@@ -16,15 +16,6 @@ Funciona en el teléfono y en la computadora. Puede usarse sola, guardando todo 
 8. En Supabase Auth, habilita el proveedor Email y agrega la URL de tu app y `{URL}/cuenta/recuperar` a **Redirect URLs**. Conserva **Allow anonymous sign-ins** para que siga disponible el modo invitado.
 9. Arranca con `npm run dev`.
 
-### Habilitar acceso con Discord
-
-1. En el [portal de Discord](https://discord.com/developers/applications), abre la aplicación y añade en **OAuth2 → Redirects** la URL `https://<project-ref>.supabase.co/auth/v1/callback`. Guarda los cambios.
-2. En Supabase, dentro de **Authentication → URL Configuration → Redirect URLs**, permite `https://<dominio-vercel>/cuenta/discord` y, para desarrollo, `http://localhost:5173/cuenta/discord` con el puerto que use Vite.
-3. En **Authentication → Sign In / Providers → Discord**, activa el proveedor y guarda el Client ID y el Client Secret de OAuth2. Mantén el secreto fuera del repositorio y de Vercel.
-4. Conserva **Allow manual linking** y **Allow anonymous sign-ins** para vincular invitados. Prueba el registro con una partida de prueba y una identidad nueva. Al volver, comprueba que la partida sigue accesible. Para probar el inicio de sesión, usa otro perfil del navegador.
-
-La app consulta los proveedores activos de Supabase. Cada botón aparece de forma independiente. El acceso por correo sigue disponible si falla esa consulta.
-
 ### Habilitar acceso con Google
 
 El botón aparece al abrir el registro o el inicio de sesión si Supabase confirma que Google está habilitado. Si el proveedor está desactivado o la consulta falla, sigue disponible el correo.

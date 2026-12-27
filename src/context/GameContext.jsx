@@ -21,11 +21,11 @@ import {
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { isBuiltinPdfId } from '../utils/campaignLibrary';
 import {
-  startProviderAuth,
-  providerFlowKey,
-  verifyProviderSession,
+  getGoogleCallbackUrl,
+  GOOGLE_AUTH_FLOW_KEY,
+  verifyGoogleSession,
   shouldBlockExternalAccountSwitch,
-} from '../utils/providerAuthFlow';
+} from '../utils/googleAuthFlow';
 
 const STORAGE_KEY = 'dd5e-characters-v1';
 const CAMPAIGNS_KEY = 'dd5e-campaigns-v1';
@@ -67,16 +67,16 @@ const accountAuthMessage = (error) => {
     return 'Ese correo ya tiene cuenta. Elige “Ya tengo cuenta” e inicia sesión.';
   }
   if (message.includes('manual linking') && (message.includes('disabled') || message.includes('not enabled'))) {
-    return 'La vinculación de cuentas está desactivada. Usa tu correo o contacta con quien administra la app.';
+    return 'La vinculación con Google todavía no está habilitada en Supabase. Activa Manual Linking en la configuración de Auth.';
   }
   if (message.includes('identity already exists') || message.includes('identity is already linked')) {
-    return 'Esa identidad ya está vinculada a otra cuenta. Las campañas de invitado se mantienen separadas.';
+    return 'Ese Google ya está asociado a otra cuenta. Entra desde “Ya tengo cuenta”; las campañas invitadas no se fusionan automáticamente.';
   }
   if (message.includes('provider') && (message.includes('not enabled') || message.includes('unsupported'))) {
-    return 'Este proveedor aún no está disponible. Prueba con tu correo.';
+    return 'El acceso con Google todavía no está habilitado en Supabase. Activa el proveedor Google en Authentication → Sign In / Providers.';
   }
   if (message.includes('redirect') && (message.includes('not allowed') || message.includes('allow list'))) {
-    return 'La dirección de retorno no está autorizada. Prueba desde la web principal.';
+    return 'Supabase bloqueó el retorno de Google. Agrega la dirección /cuenta/google de esta app a Redirect URLs.';
   }
   if (message.includes('password') && (message.includes('short') || message.includes('characters'))) {
     return 'La contraseña no cumple los requisitos de seguridad configurados.';
@@ -1649,8 +1649,7 @@ export function GameProvider({ children }) {
     }
   }, [authReady, authUser, campaigns]);
 
-  const signInWithProvider = useCallback(async (provider, mode = 'login') => {
-    const key = providerFlowKey(provider);
+  const signInWithGoogle = useCallback(async (mode = 'login') => {
     const flowMode = mode === 'link' ? 'link' : 'login';
     if (!isSupabaseConfigured || !supabase || !authReady || !authUser) {
       return { ok: false, error: 'La conexión segura todavía no está lista. Inténtalo de nuevo.' };
@@ -1671,53 +1670,55 @@ export function GameProvider({ children }) {
       })) {
         return {
           ok: false,
-          error: 'Este navegador tiene una sesión invitada vinculada a campañas compartidas. Usa «Crear cuenta» para conservar el acceso a esta partida.',
+          error: 'Este navegador tiene una sesión invitada vinculada a campañas compartidas. Vincula primero esa sesión a Google; entrar con otra cuenta podría quitarte el acceso a esta partida.',
         };
       }
     }
 
     const flow = { mode: flowMode, userId: flowMode === 'link' ? authUser.id : null };
     try {
-      sessionStorage.setItem(key, JSON.stringify(flow));
+      sessionStorage.setItem(GOOGLE_AUTH_FLOW_KEY, JSON.stringify(flow));
     } catch {
       return { ok: false, error: 'El navegador no permite guardar el estado temporal del acceso. Revisa la configuración de privacidad e inténtalo otra vez.' };
     }
 
+    const options = { redirectTo: getGoogleCallbackUrl(window.location.origin) };
     try {
-      const result = await startProviderAuth(supabase.auth, provider, flowMode, window.location.origin);
+      const result = flowMode === 'link'
+        ? await supabase.auth.linkIdentity({ provider: 'google', options })
+        : await supabase.auth.signInWithOAuth({ provider: 'google', options });
       if (result.error) throw result.error;
       return { ok: true, mode: flowMode };
     } catch (error) {
-      try { sessionStorage.removeItem(key); } catch { /* La sesión no se altera. */ }
+      try { sessionStorage.removeItem(GOOGLE_AUTH_FLOW_KEY); } catch { /* La sesión no se altera. */ }
       return { ok: false, error: accountAuthMessage(error) };
     }
   }, [authReady, authUser, campaigns]);
 
-  const completeProviderAccountFlow = useCallback(async (provider) => {
-    const key = providerFlowKey(provider);
+  const completeGoogleAccountFlow = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) {
-      return { ok: false, error: 'El acceso requiere una conexión a Supabase.' };
+      return { ok: false, error: 'Google requiere una conexión a Supabase.' };
     }
     const queryError = new URLSearchParams(window.location.search).get('error');
     const hashError = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('error');
     if (queryError || hashError) {
-      try { sessionStorage.removeItem(key); } catch { /* La sesión invitada sigue intacta. */ }
-      return { ok: false, error: 'Se canceló o rechazó el acceso. Puedes volver a intentarlo.' };
+      try { sessionStorage.removeItem(GOOGLE_AUTH_FLOW_KEY); } catch { /* La sesión invitada sigue intacta. */ }
+      return { ok: false, error: 'Google canceló o rechazó el acceso. Tu sesión actual sigue intacta; puedes volver a intentarlo.' };
     }
     let flow;
     try {
-      flow = JSON.parse(sessionStorage.getItem(key) || 'null');
+      flow = JSON.parse(sessionStorage.getItem(GOOGLE_AUTH_FLOW_KEY) || 'null');
     } catch {
-      return { ok: false, error: 'No se pudo recuperar el estado temporal del acceso. Vuelve a iniciar el acceso.' };
+      return { ok: false, error: 'No se pudo recuperar el estado temporal del acceso. Vuelve a iniciar el flujo de Google.' };
     }
     if (!flow || !['login', 'link'].includes(flow.mode)) {
-      return { ok: false, error: 'No hay un acceso pendiente. Vuelve a la pantalla de cuenta para empezar.' };
+      return { ok: false, error: 'No hay un acceso de Google pendiente. Vuelve a la pantalla de cuenta para empezar.' };
     }
 
     try {
-      const result = await verifyProviderSession(supabase.auth, flow, provider);
+      const result = await verifyGoogleSession(supabase.auth, flow);
       if (!result.retryable) {
-        try { sessionStorage.removeItem(key); } catch { /* El flujo ya terminó. */ }
+        try { sessionStorage.removeItem(GOOGLE_AUTH_FLOW_KEY); } catch { /* El flujo ya terminó. */ }
       }
       return result;
     } catch {
@@ -2089,8 +2090,8 @@ export function GameProvider({ children }) {
     refreshAccountCampaigns,
     linkAccount,
     signInAccount,
-    signInWithProvider,
-    completeProviderAccountFlow,
+    signInWithGoogle,
+    completeGoogleAccountFlow,
     requestAccountPasswordReset,
     updateRecoveredPassword,
     signOutAccount,
