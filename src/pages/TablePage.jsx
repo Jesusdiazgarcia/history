@@ -621,37 +621,41 @@ export default function TablePage() {
           </section>
         ) : (
           <>
-        <nav aria-label="Secciones de la mesa" className="grid grid-cols-2 gap-sm">
+        <nav aria-label="Secciones de la mesa" className="grid grid-cols-2 gap-xs rounded-xl border-subtle bg-surface-1 p-xs sm:gap-sm sm:p-sm">
           <button
             type="button"
             onClick={() => setPlayerArea('mesa')}
             aria-pressed={playerArea === 'mesa'}
-            className={`flex min-h-16 items-center gap-xs rounded-lg border p-sm text-left ${
+            className={`flex min-h-12 min-w-0 items-center justify-center gap-xs rounded-md border px-xs py-xs text-center transition-colors sm:min-h-16 sm:justify-start sm:gap-sm sm:p-sm sm:text-left ${
               playerArea === 'mesa'
-                ? 'border-accent-gold bg-accent-gold/10 text-accent-gold'
-                : 'border-outline/30 bg-surface-1 text-text-secondary'
+                ? 'border-accent-gold/55 bg-accent-gold/10 text-accent-gold shadow-sm shadow-accent-gold/10'
+                : 'border-transparent bg-surface-2/70 text-text-secondary hover:border-outline/40 hover:text-text-primary'
             }`}
           >
-            <Icon name="groups" size={20} />
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${playerArea === 'mesa' ? 'bg-accent-gold/15' : 'bg-surface-1'}`}>
+              <Icon name="groups" size={18} />
+            </span>
             <span className="min-w-0">
-              <span className="block text-body-sm font-semibold">Partida</span>
-              <span className="block text-label-sm">Turnos y misiones</span>
+              <span className="block truncate text-body-sm font-semibold">Partida</span>
+              <span className="hidden text-label-sm sm:block">Turnos y misiones</span>
             </span>
           </button>
           <button
             type="button"
             onClick={() => setPlayerArea('cronica')}
             aria-pressed={playerArea === 'cronica'}
-            className={`flex min-h-16 items-center gap-xs rounded-lg border p-sm text-left ${
+            className={`flex min-h-12 min-w-0 items-center justify-center gap-xs rounded-md border px-xs py-xs text-center transition-colors sm:min-h-16 sm:justify-start sm:gap-sm sm:p-sm sm:text-left ${
               playerArea === 'cronica'
-                ? 'border-accent-gold bg-accent-gold/10 text-accent-gold'
-                : 'border-outline/30 bg-surface-1 text-text-secondary'
+                ? 'border-accent-gold/55 bg-accent-gold/10 text-accent-gold shadow-sm shadow-accent-gold/10'
+                : 'border-transparent bg-surface-2/70 text-text-secondary hover:border-outline/40 hover:text-text-primary'
             }`}
           >
-            <Icon name="menu_book" size={20} />
+            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${playerArea === 'cronica' ? 'bg-accent-gold/15' : 'bg-surface-1'}`}>
+              <Icon name="menu_book" size={18} />
+            </span>
             <span className="min-w-0">
-              <span className="block text-body-sm font-semibold">Crónica</span>
-              <span className="block text-label-sm">Diario y recompensas</span>
+              <span className="block truncate text-body-sm font-semibold">Crónica</span>
+              <span className="hidden text-label-sm sm:block">Diario y recompensas</span>
             </span>
           </button>
         </nav>

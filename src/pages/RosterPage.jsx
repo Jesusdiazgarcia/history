@@ -1280,11 +1280,8 @@ export default function RosterPage() {
             {heroes.map((hero) => (
               <article
                 key={hero.id}
-                role="button"
-                tabIndex={0}
                 onClick={() => navigate(`/hoja/${hero.id}`)}
-                onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && navigate(`/hoja/${hero.id}`)}
-                className="group relative bg-surface-1 border-subtle rounded-lg flex flex-col cursor-pointer transition-all duration-200 hover:-translate-y-1 hover:border-accent-gold/50 hover:shadow-[0_16px_40px_rgba(0,0,0,0.5)] focus-visible:border-accent-gold"
+                className="group relative flex cursor-pointer flex-col rounded-lg border-subtle bg-surface-1 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-accent-gold/50 hover:shadow-[0_16px_40px_rgba(0,0,0,0.4)] active:translate-y-0"
               >
                 <div className="relative h-48 shrink-0 rounded-t-lg md:h-56">
                   <div className="absolute inset-0 overflow-hidden rounded-t-lg">

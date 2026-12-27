@@ -2319,7 +2319,9 @@ export default function CombatPage() {
               </h1>
               <p className="text-body-sm text-text-secondary truncate">
                 {!playerView && phase === 'finish' ? (campaignState.progression === 'milestones' ? 'Revisar recompensas' : `Ronda ${encounter.round} · ${defeatedXp} PX pendientes`) :
-                  `Ronda ${encounter.round} · ${sorted.length} ${sorted.length === 1 ? 'combatiente' : 'combatientes'}`}
+                  sorted.length
+                    ? `Ronda ${encounter.round} · ${sorted.length} ${sorted.length === 1 ? 'combatiente' : 'combatientes'}`
+                    : 'Sin combatientes'}
               </p>
             </div>
           </button>
@@ -2886,7 +2888,7 @@ export default function CombatPage() {
               <div className="bg-surface-1 border-2 border-dashed border-outline/60 rounded-lg p-xl text-center flex flex-col items-center gap-sm">
                 <Icon name="groups" size={36} className="text-text-secondary" />
                 <p className="text-body-md text-text-secondary">
-                  No hay combatientes. Crea un héroe o añade un monstruo.
+                  El encuentro todavía no tiene combatientes. Usa «Preparar encuentro» para añadir héroes o criaturas.
                 </p>
               </div>
             ) : (
@@ -3620,13 +3622,15 @@ export default function CombatPage() {
             )}
           </section>
 
-          {!playerView && <aside className={`${focusMode ? 'hidden' : 'flex'} lg:col-span-4 flex-col gap-md`}>
+          {!playerView && <aside className={`${focusMode ? 'hidden' : 'flex'} min-w-0 flex-col gap-md self-start lg:sticky lg:top-28 lg:col-span-4`}>
             <section className="bg-surface-1 border-ornate rounded-lg p-md flex flex-col gap-sm">
               <div className="flex items-center justify-between gap-sm">
-                <h2 className="epic-heading text-title-md text-accent-gold">Turno actual</h2>
-                <span className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-secondary tabular-data">
+                <h2 className="epic-heading text-title-md text-text-primary">
+                  {activeEntry ? 'Turno actual' : sorted.length ? 'Iniciativa pendiente' : 'Encuentro sin iniciar'}
+                </h2>
+                {sorted.length > 0 && <span className="px-sm py-xs rounded bg-surface-2 border-subtle text-label-sm text-text-secondary tabular-data">
                   Ronda {encounter.round}
-                </span>
+                </span>}
               </div>
               {activeEntry && !isLairAction(activeEntry) && (
                 <ol aria-label="Flujo de resolución del turno" className="grid grid-cols-2 gap-1 text-label-sm sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4">
@@ -3727,8 +3731,10 @@ export default function CombatPage() {
                   )}
                 </div>
               ) : (
-                <p className="rounded-lg border-subtle bg-surface-2 p-sm text-body-sm text-text-secondary">
-                  Tira iniciativa o elige un combatiente para destacar el turno activo.
+                <p className="rounded-lg border-subtle bg-surface-2 p-sm text-body-sm leading-relaxed text-text-secondary">
+                  {sorted.length > 0
+                    ? 'Tira iniciativa o elige un combatiente para destacar el turno activo.'
+                    : 'Añade héroes o criaturas y tira iniciativa para comenzar el encuentro.'}
                 </p>
               )}
               {activeEntry && (
@@ -3887,7 +3893,7 @@ export default function CombatPage() {
                 Usa el icono de grupo en cada retrato para aplicar daño, curación o estados a varios objetivos.
               </p>}
 
-              <div className="pt-sm border-t border-outline/30 flex items-center justify-between gap-sm">
+              {sorted.length > 0 && <div className="pt-sm border-t border-outline/30 flex items-center justify-between gap-sm">
                 <span className="text-label-sm text-text-secondary">
                   Temporizador:{' '}
                   <strong
@@ -3921,7 +3927,7 @@ export default function CombatPage() {
                     60s
                   </button>
                 </div>
-              </div>
+              </div>}
 
               {activeNpcCount > 0 && !playerView && (
                 <EncounterBalance heroes={presentCharacters} enemies={activeNpcs} />

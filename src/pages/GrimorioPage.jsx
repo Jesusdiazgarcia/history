@@ -731,7 +731,7 @@ export default function GrimorioPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-lg items-start">
           <section className="lg:col-span-7 bg-surface-1 border-subtle rounded-lg p-lg flex flex-col gap-md">
             <div className="flex flex-wrap items-center justify-between gap-sm">
-              <div className="flex items-center gap-xs flex-wrap">
+              <div className="flex min-w-0 max-w-full flex-nowrap items-center gap-xs overflow-x-auto pb-1 [scrollbar-width:thin] lg:flex-wrap lg:overflow-visible" role="group" aria-label="Filtrar conjuros por preparación y nivel">
                 {[
                   ['all', 'Todos'],
                   ['prepared', `Preparados (${preparedSpellCount}/${suggestedPreparedMax}) · Trucos (${cantripCount}/${limits.cantrips})`],
@@ -740,7 +740,8 @@ export default function GrimorioPage() {
                   <button
                     key={key}
                     onClick={() => setFilter(key)}
-                    className={`min-h-11 px-md rounded-full text-label-sm ${
+                    aria-label={label}
+                    className={`min-h-11 shrink-0 whitespace-nowrap px-md rounded-full text-label-sm ${
                       filter === key
                         ? 'bg-accent-gold text-on-accent-gold font-semibold'
                         : 'bg-surface-2 text-text-secondary hover:text-text-primary'

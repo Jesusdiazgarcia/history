@@ -295,7 +295,7 @@ function DirectorMode({
         <div>
           <p className="director-mode__eyebrow"><Icon name="theater_comedy" size={16} /> Modo Director</p>
           <h2 id="director-mode-title" className="epic-heading text-title-lg text-text-primary">{book?.name || 'Dirige la escena actual'}</h2>
-          <p className="text-body-sm text-text-secondary">{scene ? 'Lee a tu ritmo. Solo el texto que publiques llegará a los jugadores.' : 'Lo que narras, lo que ocultas y lo que ya decidió la mesa en un mismo lugar.'}</p>
+          <p className="text-body-sm text-text-secondary">{scene ? 'Lee a tu ritmo. Solo el texto que publiques llegará a los jugadores.' : 'Prepara una escena en privado y comparte el título y la narración cuando esté lista.'}</p>
         </div>
         <div className="director-mode__header-actions">
           <button type="button" onClick={onOpenPlayerView} className="action-button action-button--quiet director-mode__quiet-action"><Icon name="visibility" size={17} /> Vista jugador</button>
@@ -305,7 +305,7 @@ function DirectorMode({
 
       <div className="director-mode__layout">
         <aside className="director-mode__rail" aria-label="Estado de la sesión">
-          <div className="director-mode__rail-head"><span>Sesión</span><strong>{topics.session?.status === 'active' ? 'En curso' : 'Preparada'}</strong></div>
+          <div className="director-mode__rail-head"><span>Sesión</span><strong>{topics.session?.status === 'active' ? 'En curso' : book ? 'Lista para dirigir' : 'En preparación'}</strong></div>
           <div className="p-sm text-label-sm text-text-secondary">Aventura
             <AppSelect className="mt-xs" ariaLabel="Aventura del Director" value={bookId || ''} onChange={onDirect}
               options={[{ value: '', label: 'Escena manual' }, ...library.map(item => ({ value: item.id, label: item.name }))]} />
@@ -362,7 +362,7 @@ function DirectorMode({
             <span><Icon name="record_voice_over" size={17} /> Texto para narrar</span>
             <span className="flex items-center gap-xs"><span>{unchanged ? 'Publicado' : 'Borrador privado'}</span><MechanicHelp ids={['scene-visibility']} /></span>
           </div>
-          <input aria-label="Título de la escena" placeholder="Título de la escena" value={sceneTitle} onChange={e => edit({ title: e.target.value })} className="director-mode__title-input" />
+          <input aria-label="Título de la escena" placeholder="Nombre del lugar o de la escena" value={sceneTitle} onChange={e => edit({ title: e.target.value })} className="director-mode__title-input" />
           {scene && (scene.passages?.length || scene.narration) ? <details open className="mt-sm rounded bg-surface-1 p-sm text-body-sm">
             <summary className="cursor-pointer text-accent-gold">Extractos de la guía · selecciona qué narrar</summary>
             <div className="max-h-64 overflow-auto">
@@ -374,7 +374,7 @@ function DirectorMode({
               ))}
             </div>
           </details> : null}
-          <textarea aria-label="Texto para jugadores" value={sceneText} onChange={e => edit({ text: e.target.value })} placeholder="Escribe o añade un fragmento para el grupo…" className="director-mode__narration" rows={5} />
+          <textarea aria-label="Texto para jugadores" value={sceneText} onChange={e => edit({ text: e.target.value })} placeholder="Escribe lo que contarás al grupo. Este borrador solo se comparte al publicarlo…" className="director-mode__narration" rows={8} />
           <div className="director-mode__narration-actions">
             <span>{scene ? 'Revisa el borrador antes de compartirlo.' : 'Solo se comparte el título y la narración.'}</span>
             <button type="button" className="action-button action-button--primary" disabled={unchanged || !sceneText.trim() || !sceneTitle.trim()} onClick={() => {
@@ -1566,7 +1566,7 @@ export default function DmPage() {
     return {
       title: 'La party está lista para jugar',
       description: 'Inicia la sesión para abrir una vista enfocada en el turno, la escena y las misiones.',
-      actionLabel: 'Iniciar sesión',
+      actionLabel: 'Iniciar partida',
       onAction: startSession,
     };
   };
@@ -1665,7 +1665,7 @@ export default function DmPage() {
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-24 page-enter flex flex-col gap-lg">
         <nav
           aria-label="Secciones de campaña"
-          className="grid grid-cols-3 gap-xs rounded-lg border-subtle bg-surface-1 p-xs sm:gap-sm sm:p-sm"
+          className="grid grid-cols-3 gap-xs rounded-xl border-subtle bg-surface-1 p-xs shadow-sm sm:gap-sm sm:p-sm"
         >
           {DM_AREAS.map((area) => (
             <button
@@ -1675,8 +1675,8 @@ export default function DmPage() {
               onClick={() => setDmArea(area.key)}
               className={`flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded px-1 text-center transition-colors sm:min-h-16 sm:gap-1 sm:px-sm ${
                 dmArea === area.key
-                  ? 'border border-accent-gold/60 bg-accent-gold/10 text-accent-gold'
-                  : 'bg-surface-2 text-text-secondary hover:text-text-primary'
+                  ? 'border border-accent-gold/60 bg-accent-gold/10 text-accent-gold shadow-sm shadow-accent-gold/10'
+                  : 'border border-transparent bg-surface-2/70 text-text-secondary hover:border-outline/35 hover:text-text-primary'
               }`}
             >
               <span className="inline-flex flex-col sm:flex-row items-center gap-xs text-label-lg font-semibold">
@@ -1691,6 +1691,9 @@ export default function DmPage() {
             </button>
           ))}
         </nav>
+        <p aria-live="polite" className="px-xs text-body-sm text-text-secondary sm:hidden">
+          {DM_AREAS.find(area => area.key === dmArea)?.description}
+        </p>
 
         {hasConflict && <section role="alert" className="rounded-lg border border-semantic-warning bg-surface-1 p-md">
           <h2 className="text-semantic-warning">Cambios pendientes de la mesa</h2>
@@ -2128,13 +2131,18 @@ export default function DmPage() {
                     : 'bg-accent-gold text-on-accent-gold'
                 }`}
               >
-                {activeSession ? 'Ir a seguimiento' : 'Iniciar sesión'}
+                {activeSession ? 'Continuar partida' : 'Iniciar partida'}
               </button>
               <span className="rounded-full bg-surface-2 px-sm py-xs text-label-sm text-text-secondary">
                 Paso {prepStep + 1} de 3
               </span>
             </div>
           </div>
+          <p className="mt-xs text-label-sm text-text-secondary">
+            {activeSession
+              ? 'La partida ya está registrada. Continúa para volver a la escena y al seguimiento.'
+              : 'Al iniciar se guarda la hora y la asistencia, y se abre el seguimiento de la mesa.'}
+          </p>
           <div className="my-md grid grid-cols-3 gap-xs" aria-hidden="true">
             {[0, 1, 2].map((step) => (
               <span key={step} className={`h-1 rounded-full ${step <= prepStep ? 'bg-accent-gold' : 'bg-surface-2'}`} />
@@ -2944,7 +2952,7 @@ export default function DmPage() {
                         }}
                         className="min-h-11 rounded bg-surface-1 px-sm text-label-sm font-semibold text-text-primary"
                       >
-                        Preparar cierre
+                        Preparar resumen de cierre
                       </button>
                     </div>
                   </section>
@@ -3303,15 +3311,23 @@ export default function DmPage() {
                       onClick={prepareSessionWrapUp}
                       className="min-h-11 rounded bg-surface-2 px-md text-label-sm font-semibold text-accent-gold"
                     >
-                      Preparar cierre
+                      Preparar resumen
                     </button>
                   </div>
                   <SessionWrapUpPreview
                     analysis={wrapUpAnalysis}
                     onArchive={commitSessionArchive}
                     onPublish={publishWrapUpPreview}
+                    archiveLabel={activeSession ? 'Guardar y finalizar partida' : 'Guardar en archivo privado'}
                   />
-                  <form onSubmit={archiveSession} className="grid grid-cols-1 sm:grid-cols-2 gap-xs">
+                  <details className="rounded-lg border-subtle bg-surface-2/50 p-sm">
+                    <summary className="flex min-h-11 cursor-pointer items-center text-body-sm font-semibold text-text-secondary hover:text-text-primary">
+                      Escribir el registro manualmente
+                    </summary>
+                    <p className="mb-sm text-label-sm text-text-secondary">
+                      Usa este formulario si prefieres no generar el resumen automático. Guardar también cierra la partida en curso.
+                    </p>
+                    <form onSubmit={archiveSession} className="grid grid-cols-1 gap-xs sm:grid-cols-2">
                     <input
                       required
                       value={sessionArchiveForm.title}
@@ -3333,8 +3349,11 @@ export default function DmPage() {
                     <textarea value={sessionArchiveForm.rewards} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, rewards: e.target.value }))} aria-label="Recompensas obtenidas" rows={2} placeholder="Recompensas obtenidas" className="px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
                     <textarea value={sessionArchiveForm.pending} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, pending: e.target.value }))} aria-label="Asuntos pendientes" rows={2} placeholder="Asuntos pendientes" className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
                     <textarea value={sessionArchiveForm.attendance} onChange={(e) => setSessionArchiveForm((form) => ({ ...form, attendance: e.target.value }))} aria-label="Asistencia de la sesión" rows={2} placeholder="Asistencia" className="sm:col-span-2 px-sm py-xs rounded bg-surface-2 border-subtle text-body-sm text-text-primary resize-y" />
-                    <button type="submit" className="sm:col-span-2 py-xs rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Guardar en el archivo</button>
-                  </form>
+                      <button type="submit" className="sm:col-span-2 min-h-11 rounded bg-accent-gold px-sm text-label-sm font-semibold text-on-accent-gold">
+                        {activeSession ? 'Guardar y finalizar partida' : 'Guardar en archivo privado'}
+                      </button>
+                    </form>
+                  </details>
                   {shareDraft && (
                     <div className="flex flex-col gap-xs rounded bg-surface-2 border-subtle p-sm">
                       <label htmlFor="public-session-summary" className="text-label-sm text-accent-gold font-semibold">

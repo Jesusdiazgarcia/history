@@ -1565,14 +1565,14 @@ export default function SheetPage() {
                 type="button"
                 onClick={() => setTab(key)}
                 aria-pressed={activeTab === key}
-                className={`inline-flex min-h-11 items-center justify-center gap-xs rounded py-sm text-label-sm font-semibold transition-colors ${
+                className={`inline-flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-md px-1 py-xs text-label-sm font-semibold leading-none transition-colors sm:flex-row sm:gap-xs sm:py-sm ${
                   activeTab === key
                     ? 'bg-surface-2 text-accent-gold border border-accent-gold/40'
                     : 'text-text-secondary hover:text-text-primary'
                 }`}
                 >
-                  <Icon name={icon} size={16} />
-                  {label}
+                  <Icon name={icon} size={17} className="shrink-0" />
+                  <span className="truncate">{label}</span>
               </button>
             ))}
           </div>

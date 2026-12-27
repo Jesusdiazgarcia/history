@@ -613,7 +613,11 @@ function Forge({ draftKey, onReset }) {
 
       <main className="max-w-[1440px] mx-auto px-lg py-lg pb-28 lg:pb-lg">
         <details className="mb-md rounded-lg border-subtle bg-surface-1 p-md">
-          <summary className="flex min-h-11 cursor-pointer items-center text-accent-gold">Creación guiada · {cls.name} · {hpMax} PG · CA {finalAc}</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center text-accent-gold">
+            {step < 4
+              ? `Creación guiada · Paso ${step} de ${STEPS.length}`
+              : `Creación guiada · ${cls.name} · ${hpMax} PG · CA ${finalAc}`}
+          </summary>
           <p className="my-sm text-text-secondary">¿Cómo quieres jugar? Al elegir una clase se recomiendan habilidades y atributos. Puedes ajustarlos en los pasos siguientes.</p>
           <div className="flex flex-wrap gap-xs">{Object.keys(playStyles).map(label => <button key={label} aria-pressed={style === label}
             className="min-h-11 rounded bg-surface-2 px-sm py-xs aria-pressed:text-accent-gold" onClick={() => setStyle(label)}>{label}</button>)}</div>
@@ -1354,12 +1358,12 @@ function Forge({ draftKey, onReset }) {
       </main>
 
       {/* Mobile step footer */}
-      <footer className="screen-actions lg:hidden fixed bottom-0 inset-x-0 z-30 glass-panel border-t border-outline/40 p-md pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-sm">
+      <footer className="screen-actions lg:hidden fixed bottom-0 inset-x-0 z-30 glass-panel border-t border-outline/40 p-sm pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-12px_32px_rgba(0,0,0,0.24)] backdrop-blur-xl flex items-center gap-xs sm:gap-sm">
         <button
           type="button"
           onClick={() => go(Math.max(1, step - 1))}
           disabled={step === 1}
-          className="inline-flex min-h-11 w-28 shrink-0 items-center justify-center gap-xs rounded-md border border-outline/30 bg-surface-1/80 px-sm text-label-sm font-medium text-text-secondary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex min-h-11 w-24 shrink-0 items-center justify-center gap-xs rounded-md border border-outline/30 bg-surface-1/90 px-xs text-label-sm font-medium text-text-secondary transition-colors hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40 sm:w-28 sm:px-sm"
         >
           <Icon name="arrow_back" size={16} />
           Anterior
@@ -1371,7 +1375,7 @@ function Forge({ draftKey, onReset }) {
             className="inline-flex min-h-12 flex-1 items-center justify-center gap-sm rounded-md bg-accent-gold px-sm py-xs text-left font-bold text-on-accent-gold shadow-md shadow-accent-gold/15"
           >
             <span className="flex flex-col leading-tight">
-              <span className="text-label-sm font-medium opacity-80">Siguiente</span>
+              <span className="text-label-sm font-medium opacity-80">Paso {step + 1} de {STEPS.length} · Siguiente</span>
               <span className="text-label-lg">{STEPS[step]}</span>
             </span>
             <Icon name="arrow_forward" size={18} />

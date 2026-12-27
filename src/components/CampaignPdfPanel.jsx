@@ -269,35 +269,41 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
   return (
     <section className="flex flex-col gap-sm">
       <div>
-        <h2 className="epic-heading text-title-md text-accent-gold">PDFs de campaña</h2>
+        <h2 className="epic-heading text-title-md text-text-primary">PDFs de campaña</h2>
         <p className="text-body-sm text-text-secondary">
           Los PDF se leen y se guardan en este dispositivo. Solo los documentos de aventura se abren en Director.
         </p>
       </div>
 
-      <div className="rounded-lg border border-accent-gold/25 bg-surface-2/50 p-md">
+      <div className="rounded-lg border-subtle bg-surface-2/50 p-md">
         <div className="flex items-start gap-sm">
           <Icon name="menu_book" size={20} className="mt-0.5 shrink-0 text-accent-gold" />
           <div>
             <h3 className="epic-heading text-title-md text-text-primary">Biblioteca de campaña</h3>
-            <p className="mt-1 text-body-sm text-text-secondary">PDFs ya pasados por el formateador. Agrégalos a esta campaña para leer sus secciones o dirigir sus escenas.</p>
+            <p className="mt-1 text-body-sm leading-relaxed text-text-secondary">Aventuras preparadas para leer sus escenas o dirigirlas desde la mesa.</p>
           </div>
         </div>
-        <div className="mt-sm flex max-h-80 flex-col gap-sm overflow-y-auto pr-xs">
+        <div className="mt-md flex flex-col gap-sm">
           {BUILTIN_KIND_GROUPS.map(([kind, label]) => {
             const books = BUILTIN_PDFS.filter((book) => book.kind === kind);
             if (!books.length) return null;
             return (
-              <div key={kind}>
-                <p className="text-label-sm font-semibold text-text-muted">{label}</p>
-                <ul className="mt-xs grid grid-cols-1 gap-xs sm:grid-cols-2">
+              <details key={kind} open={kind === 'adventure'} className="group rounded-lg border-subtle bg-surface-1/60 p-xs">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-sm rounded px-sm text-body-sm font-semibold text-text-primary transition-colors hover:bg-surface-2 [&::-webkit-details-marker]:hidden">
+                  <span>{label}</span>
+                  <span className="inline-flex shrink-0 items-center gap-xs text-body-sm font-medium text-text-secondary">
+                    {books.length} {kind === 'adventure' ? 'aventuras' : 'documentos'}
+                    <Icon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
+                  </span>
+                </summary>
+                <ul className="grid grid-cols-1 gap-sm px-xs pb-xs pt-sm lg:grid-cols-2">
                   {books.map((book) => {
                     const added = pdfs.some((pdf) => pdf.id === builtinPdfId(book.id));
                     return (
-                      <li key={book.id} className="flex items-start justify-between gap-sm rounded border-subtle bg-surface-1 p-sm">
+                      <li key={book.id} className="flex min-h-24 items-center justify-between gap-sm rounded-lg border-subtle bg-surface-2/70 p-sm sm:items-start">
                         <div className="min-w-0">
-                          <p className="text-body-sm font-semibold text-text-primary">{book.name}</p>
-                          <p className="text-label-sm text-text-muted">
+                          <p className="text-body-sm font-semibold leading-snug text-text-primary">{book.name}</p>
+                          <p className="mt-xs text-body-sm leading-snug text-text-secondary">
                             {[book.theme, `${book.pages} pág.`, `${book.sectionCount} secciones`, book.sceneCount ? `${book.sceneCount} escenas` : '', book.excerpt ? 'extracto' : '']
                               .filter(Boolean)
                               .join(' · ')}
@@ -307,7 +313,7 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                           type="button"
                           onClick={() => addBuiltinPdf(book)}
                           disabled={added || busy}
-                          className="min-h-11 shrink-0 rounded border border-accent-gold/40 px-sm text-label-sm font-semibold text-accent-gold hover:bg-surface-hover disabled:border-subtle disabled:text-text-muted"
+                          className="min-h-11 shrink-0 rounded border border-outline/40 px-sm text-body-sm font-semibold text-accent-gold hover:border-accent-gold/45 hover:bg-surface-hover disabled:border-subtle disabled:text-text-secondary"
                         >
                           {added ? 'En la campaña' : 'Agregar'}
                         </button>
@@ -315,13 +321,13 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
                     );
                   })}
                 </ul>
-              </div>
+              </details>
             );
           })}
         </div>
       </div>
 
-      <div className="rounded-lg border border-accent-gold/35 bg-surface-2/65 p-md">
+      <div className="rounded-lg border-subtle bg-surface-2/65 p-md">
         <div className="flex items-start gap-sm">
           <Icon name="auto_stories" size={20} className="mt-0.5 shrink-0 text-accent-gold" />
           <div>
@@ -335,10 +341,10 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
             ['Estadísticas (opcional)', statsFile, statsRef, setStatsFile],
           ].map(([label, file, ref, setFile]) => (
             <div key={label} className="rounded bg-surface-1 p-sm">
-              <p className="text-label-sm font-semibold text-text-primary">{label}</p>
-              <p className="mt-0.5 truncate text-label-sm text-text-muted">{file?.name || 'Aún no seleccionado'}</p>
+              <p className="text-body-sm font-semibold text-text-primary">{label}</p>
+              <p className="mt-0.5 truncate text-body-sm text-text-secondary">{file?.name || 'Aún no seleccionado'}</p>
               <input ref={ref} type="file" accept="application/pdf,.pdf" aria-label={label} disabled={locked} onChange={(event) => chooseAdventureFile(event, setFile)} hidden />
-              <button type="button" onClick={() => ref.current?.click()} disabled={locked} className="mt-sm min-h-11 rounded border border-outline/50 px-sm text-label-sm font-semibold text-accent-gold hover:border-accent-gold/60 disabled:opacity-60">
+              <button type="button" onClick={() => ref.current?.click()} disabled={locked} className="mt-sm min-h-11 rounded border border-outline/50 px-sm text-body-sm font-semibold text-accent-gold hover:border-accent-gold/60 disabled:opacity-60">
                 {file ? 'Cambiar' : 'Elegir'} PDF de {ref === adventureRef ? 'aventura' : 'estadísticas'}
               </button>
               {file && ref === statsRef && <button type="button" className="min-h-11 px-sm text-label-sm" disabled={locked} onClick={() => setFile(null)}>Quitar fichas</button>}
@@ -348,9 +354,9 @@ export default function CampaignPdfPanel({ campaignId, pdfs, onChange, toast, on
         <div className="mt-sm flex flex-wrap items-center gap-sm">
           <AppSelect value={language} ariaLabel="Idioma de reconocimiento OCR" disabled={locked} onChange={setLanguage}
             options={[{ value: 'spa', label: 'OCR en español' }, { value: 'eng', label: 'OCR en inglés' }]} />
-          <p className="min-w-0 flex-1 basis-60 text-label-sm text-text-secondary">El reconocimiento de páginas escaneadas puede tardar varios minutos. Mantén abierta la mesa.</p>
+          <p className="min-w-0 flex-1 basis-60 text-body-sm leading-relaxed text-text-secondary">El reconocimiento de páginas escaneadas puede tardar varios minutos. Mantén abierta la mesa.</p>
         </div>
-        <button type="button" onClick={() => startImport(adventureFile, true)} disabled={locked || !adventureFile} className="mt-sm inline-flex min-h-11 items-center gap-xs rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold disabled:opacity-60">
+        <button type="button" onClick={() => startImport(adventureFile, true)} disabled={locked || !adventureFile} className="mt-sm inline-flex min-h-11 items-center gap-xs rounded bg-accent-gold px-md text-body-sm font-semibold text-on-accent-gold disabled:opacity-60">
           <Icon name="auto_fix_high" size={18} />
           Interpretar y preparar aventura
         </button>
