@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 390 188">
+<defs>
+<linearGradient id="dp-sky" x2="0" y2="1">
+<stop stop-color="#1a243d"/><stop offset=".42" stop-color="#66748b"/><stop offset=".72" stop-color="#e7ab78"/><stop offset="1" stop-color="#404763"/>
+</linearGradient>
+<radialGradient id="dp-glow"><stop stop-color="#ffebbd"/><stop offset=".35" stop-color="#f9bb7a" stop-opacity=".63"/><stop offset="1" stop-color="#e59071" stop-opacity="0"/></radialGradient>
+<linearGradient id="dp-wall" x2=".8" y2=".4"><stop stop-color="#786255"/><stop offset=".38" stop-color="#3c3844"/><stop offset=".42" stop-color="#272536"/><stop offset="1" stop-color="#171c2e"/></linearGradient>
+<linearGradient id="dp-wood" x2="0" y2="1"><stop stop-color="#192332"/><stop offset="1" stop-color="#080d16"/></linearGradient>
+<pattern id="dp-stars" width="93" height="51" patternUnits="userSpaceOnUse">
+<path d="M8 5h1m37 33h1m29-14h1m-6-16h1M18 31h1" stroke="#f9d7a8" stroke-linecap="round" opacity=".7"/><path d="m32 13 .7 2.4 2.4.6-2.4.5L32 19l-.6-2.5L29 16l2.4-.6Z" fill="#ffe1b7"/>
+</pattern>
+<g id="dp-spire"><path d="M-8 0v-35h16V0" fill="url(#dp-wall)"/><path d="M-10-35h20L4-48 1-61 0-71-1-61-4-49Z" fill="#1e1d2c"/><path d="m-10-35 6-14 3-12 1-10v18l-5 17Z" fill="#775348"/><path d="M-9-34H9M-8-20H8" stroke="#967157" stroke-width="1"/><path d="M-5-30v7m4-7v7m4-7v7M-4-16v5m6-4v5" stroke="#ffd08d" stroke-width="1.45"/><path d="M0-69q5-4 15 1-8-1-15 5" fill="#812e2b"/></g>
+<g id="dp-pine"><path d="M0 0v-5h-10l4-5-5 1 7-8-5 1 7-9-4 2 4-6-3 1 5-13 4 13-3-1 5 7-4-2 7 9-5-2 7 9-5-2 5 6H1v5Z"/></g>
+<g id="dp-valley">
+<path fill="url(#dp-sky)" d="M0 0h390v188H0z"/>
+<circle cx="245" cy="84" r="114" fill="url(#dp-glow)"/>
+<path fill="url(#dp-stars)" d="M0 0h390v72H0z"/>
+<circle cx="244" cy="63" r="27" fill="#fce3b1"/>
+<path fill="#e1ae80" opacity=".35" d="m225 51 9-9 10 7-4 9 9 9-12 3-9-7 4-6zm34 12 6-6 2 9-5 10-10-4z"/>
+<path fill="#dda286" opacity=".46" d="m20 55 83-1 32 4 24-2 17 6 61 2-38 4-52-1-29-5-46-2zm147 27 49-5 35-1 14-5 33 2 28 7-41-3-37 5-16-1Z"/>
+<path fill="#8f777f" d="m0 106 48-21 36 2 48-28 10 8 18-12 43 37 7-6 18 17 14-12 14 10 28-24 60 20 46-39v90H0Z"/>
+<path fill="#e4b08a" opacity=".45" d="m130 73 30-18 28 24-16-8-3 2-10-10-5 8-4-3Zm61 19 19-6 15 15-15-11-4 4Z"/>
+<path fill="#4d526a" d="M0 107 33 61l15 12 7-4 23 25 18-8 16 13 14-5 48 16 15-6 39 16 28-17 53 16 44-39 16 3 21-15v110H0Z"/>
+<path d="M187 123q46-11 77-43l23 5-1 10-7 5-16 1-3 7-12 3-4-2-7 6-10 1-34 10Z" fill="#464253"/>
+<path d="m211 115 43-12 12-12 20 4-20 20-48 6Z" fill="#76605c"/>
+<use href="#dp-spire" transform="translate(267,98) scale(.58)"/>
+<use href="#dp-spire" transform="translate(281,87) scale(.82)"/>
+<use href="#dp-spire" transform="translate(311,88) scale(.9)"/>
+<use href="#dp-spire" transform="translate(294,83) scale(1.05)"/>
+<use href="#dp-spire" transform="translate(324,93) scale(.64)"/>
+<path fill="url(#dp-wall)" d="M264 105V80h11V67h8V57h5v6h6V52h5v17h6v-5h5v13h13V63h5v10h6v16l-32 20Z"/>
+<path d="M266 83h57m-48-11h40m-32-7h11" stroke="#ae7956"/>
+<path d="M270 86v6m5-6v6m5-6v6m1-16v4m7-4v4m7-4v4m10-4v4m7 6v6m8-6v6m5-16v4m3 4v3m-38-20v4m6-4v4" stroke="#ffc072" stroke-width="2"/>
+<use href="#dp-spire" transform="translate(291,100) scale(.6)"/>
+<use href="#dp-spire" transform="translate(255,106) scale(.36)"/>
+<path d="M95 127q17-5 29 0c88 21 120-14 146-25l13-6 20-3 21-7 20-8 9 3 17-12 20-11v130H0V93Z" fill="#212636"/>
+<path fill="#54494d" d="m212 127 52-25 22-7 21-1-28 9-12 2-8 3-5 11-8 1-4 6-2-8-9 10-2-3Zm96-29 35-18-7 13-8 3 5-7-7 3-11 15Z"/>
+<g stroke="#191e30" stroke-width="1.5" fill="none" stroke-linecap="round"><path d="M209 46q4-2 7 3 2-5 7-5M192 35q3 0 5 3 1-4 5-4M201 55q3-1 5 2 1-3 4-3M347 32q4 0 6 4 1-6 7-6"/></g>
+<g fill="#111a28"><use href="#dp-pine" transform="translate(354 106) scale(1.1)"/><use href="#dp-pine" transform="translate(337 127) scale(.9)"/><use href="#dp-pine" transform="translate(320 130) scale(.66)"/><use href="#dp-pine" transform="translate(311 129) scale(.46)"/><use href="#dp-pine" transform="translate(376 106) scale(1.7)"/><use href="#dp-pine" transform="translate(48 113) scale(1.7)"/><use href="#dp-pine" transform="translate(72 123) scale(1.3)"/><use href="#dp-pine" transform="translate(102 134) scale(.7)"/></g>
+<path fill="url(#dp-wood)" d="m0 61 26 24 43 28 74 17 93 20 50-19 46-14 58-35v106H0Z"/>
+<g fill="#0d1421"><use href="#dp-pine" transform="translate(7 125) scale(2.8)"/><use href="#dp-pine" transform="translate(29 131) scale(2.1)"/><use href="#dp-pine" transform="translate(386 129) scale(2.7)"/><use href="#dp-pine" transform="translate(366 154) scale(1.7)"/><use href="#dp-pine" transform="translate(338 166) scale(1.65)"/></g>
+</g>
+</defs>
+<use href="#dp-valley"/>
+</svg>

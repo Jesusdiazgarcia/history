@@ -1,6 +1,16 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useGame } from '../context/GameContext';
+
+const mobileQuery = window.matchMedia('(max-width: 959px)');
+function subscribeMobile(notify) {
+  mobileQuery.addEventListener('change', notify);
+  return () => mobileQuery.removeEventListener('change', notify);
+}
+
+export function useMobileLayout() {
+  return useSyncExternalStore(subscribeMobile, () => mobileQuery.matches);
+}
 
 const visits = new Map();
 let previous;

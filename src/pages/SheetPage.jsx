@@ -5,7 +5,7 @@ import { announceRest } from '../utils/gameArt';
 import PlayGuide from '../components/PlayGuide';
 import { spendCampDie } from '../utils/camp';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import AppSelect from '../components/AppSelect';
 import ArmorShield from '../components/ArmorShield';
@@ -182,7 +182,14 @@ export default function SheetPage() {
   const recentCharacterId = char?.id;
   const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.isRemote ? combatUserId + ':' : ''}${activeCampaign?.id || 'baldur'}-${id}`;
   const quickSkillsKey = `dd5e-quick-skills-v1-${activeCampaign?.id || 'baldur'}-${id}`;
-  const [tab, setTab] = useVisitState('sheetTab', window.location.hash === '#progreso' ? 'equipo' : 'combate');
+  const { hash, key: visitKey } = useLocation();
+  const [tab, setTab] = useVisitState('sheetTab', ['#progreso', '#equipo'].includes(hash) ? 'equipo' : 'combate');
+  useEffect(() => {
+    if (hash !== '#equipo' && hash !== '#salvacion') return;
+    setTab(hash === '#equipo' ? 'equipo' : 'combate');
+    const frame = requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
+  }, [hash, visitKey, setTab]);
   const [quickTurnOpen, setQuickTurnOpen] = useState(() => searchParams.get('turno') === '1');
   const [readingMode, setReadingMode] = useState(false);
   const [personalNotesState, setPersonalNotesState] = useState({ key: '', value: '' });

@@ -9,10 +9,10 @@ import ArmorShield from '../components/ArmorShield';
 import EmptyState from '../components/EmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
 import PromptDialog from '../components/PromptDialog';
-import AppHeader, { BrandMark } from '../components/AppHeader';
+import AppHeader from '../components/AppHeader';
 import SetupChecklist from '../components/SetupChecklist';
 import MechanicHelp from '../components/MechanicHelp';
-import { readHeroId } from '../utils/navigation';
+import { readHeroId, useMobileLayout } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import WelcomeTutorial from '../components/WelcomeTutorial';
 import { CampaignActivity } from '../components/CampaignAccess';
@@ -48,6 +48,8 @@ import { getPdfFile, restorePdfFiles } from '../utils/pdfStore';
 import { formatLastSyncedAt, getSyncStatusLabel } from '../utils/syncStatus';
 import { buildSessionResumeBrief } from '../utils/sessionContinuity';
 import { buildJournalKnownReferences, filterJournalEntries, matchJournalEntryReferences } from '../utils/personalJournal';
+import mobileBanner from '../assets/art/campaign-mobile.svg';
+import './MobileHome.css';
 import campaignBanner from '../assets/art/campaign-banner.jpg';
 import campaignBanner800 from '../assets/art/campaign-banner-800.webp';
 import campaignBanner1200 from '../assets/art/campaign-banner-1200.webp';
@@ -89,6 +91,36 @@ const normalizePartyLoot = (value) => {
   };
 };
 
+function MobileHero({ hero, onOpen }) {
+  const pct = hpPct(hero);
+  const classLine = hero.classLine?.trim() || '';
+  const description = /\d/.test(classLine)
+    ? classLine
+    : [classLine, 'Nivel ' + hero.level].filter(Boolean).join(' · ');
+  return (
+    <button type="button" onClick={onOpen} className="home-hero" aria-label={`Abrir ficha de ${hero.name}`}>
+      <span className="home-portrait">
+        {hero.portrait ? <img src={hero.portrait} alt="" style={portraitFocusStyle(hero.portraitFocus)} />
+          : <Icon name={hero.icon || 'shield'} size={30} />}
+        <ClassFrame hero={hero} />
+      </span>
+      <span className="min-w-0">
+        <span className="epic-heading block text-title-md">{hero.name}</span>
+        <span className="mt-xs block text-label-sm text-text-secondary">{description}</span>
+      </span>
+      <ArmorShield value={hero.ac} className="h-[3.25rem] w-[2.6rem]" />
+      <span className="home-health">
+        <span className="flex justify-between text-label-sm text-text-secondary">
+          Puntos de golpe
+          <b className={hpTextClass(hero)}>{effectiveCurrentHp(hero)} / {effectiveMaxHp(hero)}</b>
+        </span>
+        <LifeFill pct={pct} value={effectiveCurrentHp(hero)}
+          tone={pct >= 50 ? 'bg-semantic-hp' : pct >= 25 ? 'bg-semantic-warning' : 'bg-semantic-danger'} />
+      </span>
+    </button>
+  );
+}
+
 export default function RosterPage() {
   const {
     characters,
@@ -120,6 +152,7 @@ export default function RosterPage() {
     dashboardRole, setDashboardRole, tableHeroId, accountUser, accountPreferences,
   } = useGame();
   const navigate = useNavigate();
+  const mobile = useMobileLayout();
   const syncLabel = getSyncStatusLabel(syncStatus, onlineCount, lastSyncedAt);
   const lastSyncedLabel = formatLastSyncedAt(lastSyncedAt);
   const syncTitle = lastSyncedLabel
@@ -724,13 +757,46 @@ export default function RosterPage() {
     }
   };
 
-  const continueFromDashboard = () => navigate(nextStep.path);
-
-  return (
-    <div className="min-h-screen bg-canvas text-text-primary antialiased">
-      <AppHeader>
-        <div className="home-brand"><BrandMark subtitle="" /></div>
-
+  const mobileHero = mobile && !dm && (myTurn ? playing : characters.find(c => c.id === tableHeroId) || recentCharacter || playing || characters[0]);
+  const showBrief = !mobileHero || Boolean(table?.turns?.length || nextStep.path === '/#resumen' || scene);
+  const continueFromDashboard = () => navigate(showBrief ? nextStep.path : '/mesa');
+  const replayDragon = campaignCover === campaignBanner && (
+    <button
+      type="button"
+      onClick={() => setDragonRun((run) => run + 1)}
+      aria-label="Repetir vuelo del dragón"
+      title="Repetir vuelo del dragón"
+      className="campaign-dragon-replay inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-accent-gold/70 bg-canvas/85 text-accent-gold shadow-lg backdrop-blur hover:bg-accent-gold hover:text-on-accent-gold"
+    >
+      <Icon name="replay" size={20} />{mobile && <span>Repetir vuelo del dragón</span>}
+    </button>
+  );
+  const coverActions = canEditCampaignCover && (
+    <div className={mobile ? "flex flex-wrap gap-xs" : "absolute right-3 top-3 z-20 flex flex-wrap justify-end gap-xs"}>
+      <label className="campaign-cover-label relative inline-flex min-h-11 cursor-pointer items-center gap-xs rounded-md border border-outline/50 bg-canvas/85 px-sm text-label-sm font-semibold text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold">
+        <Icon name="image" size={16} />
+        <span>{campaignCover === campaignBanner ? 'Elegir portada' : 'Cambiar portada'}</span>
+        <input
+          type="file"
+          accept="image/*"
+          aria-label="Elegir portada de campaña"
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          onChange={handleCampaignCoverChange}
+        />
+      </label>
+      {campaignCover !== campaignBanner && (
+        <button
+          type="button"
+          onClick={resetCampaignCover}
+          aria-label="Restaurar portada original"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-outline/50 bg-canvas/85 text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold"
+        >
+          <Icon name="restart_alt" size={16} />
+        </button>
+      )}
+    </div>
+  );
+  const homeControls = (
           <div className="home-controls relative z-[60] flex w-full min-w-0 items-center justify-between gap-xs lg:w-auto lg:justify-end lg:gap-sm">
             <details
               ref={campaignMenuRef}
@@ -977,7 +1043,7 @@ export default function RosterPage() {
                 }
               }}
             >
-              <summary className="inline-flex min-h-11 shrink-0 cursor-pointer list-none items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm font-semibold text-text-primary transition-[transform,border-color,color,background-color] duration-150 hover:border-accent-gold/50 hover:bg-surface-hover hover:text-accent-gold active:scale-[0.98]">
+              <summary aria-label="Gestión" className="inline-flex min-h-11 shrink-0 cursor-pointer list-none items-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm font-semibold text-text-primary transition-[transform,border-color,color,background-color] duration-150 hover:border-accent-gold/50 hover:bg-surface-hover hover:text-accent-gold active:scale-[0.98]">
                 <Icon name="menu" size={18} className="shrink-0 text-accent-gold/80" />
                 <span className="hidden sm:inline">Gestión</span><span className="sr-only sm:hidden">Gestión</span>
                 <Icon name="expand_more" size={18} className="shrink-0 transition-transform group-open:rotate-180" />
@@ -999,6 +1065,8 @@ export default function RosterPage() {
                   <Icon name="person" size={18} />
                   Cuenta y campañas
                 </button>
+                {mobile && coverActions}
+                {mobile && replayDragon}
                 <InstallAppButton toast={toast} />
                 <BeginnerModeToggle className="w-full justify-start" showLabel />
                 <button
@@ -1051,7 +1119,35 @@ export default function RosterPage() {
               onChange={importCharacters}
             />
           </div>
-      </AppHeader>
+  );
+
+  const sessionStatus = (
+    <section aria-label="Estado actual de la partida" className="mt-md rounded-lg border border-outline/30 bg-surface-2/70 p-sm">
+      <div className="flex items-center justify-between gap-xs">
+        <h3 className="text-label-sm font-semibold uppercase tracking-wide text-text-secondary">Estado de la partida</h3>
+        <MechanicHelp ids={['session-status']} />
+      </div>
+      <dl className="mt-xs grid gap-xs sm:grid-cols-2">
+        {[
+          ['Campaña', activeCampaign?.name || 'Sin campaña activa'],
+          ['Escena para la mesa', scene || campaignState.playerInfo?.session?.sceneTitle || 'Sin escena publicada'],
+          ['Combate', table?.turns?.length
+            ? `Ronda ${table.round || 1} · ${table.activeName || 'turno pendiente'}`
+            : 'Sin combate activo'],
+          ['Sincronización', activeCampaign?.isRemote ? syncLabel : 'Solo este dispositivo'],
+        ].map(([label, value]) => (
+          <div key={label} className="min-w-0 rounded border border-outline/25 bg-surface-1 px-sm py-xs">
+            <dt className="text-label-sm text-text-muted">{label}</dt>
+            <dd className="mt-0.5 break-words text-label-sm font-semibold text-text-primary">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+
+  return (
+    <div className="min-h-screen bg-canvas text-text-primary antialiased">
+      {!mobile && <AppHeader>{homeControls}</AppHeader>}
 
       {importError && (
         <div
@@ -1070,13 +1166,14 @@ export default function RosterPage() {
         </div>
       )}
 
-      <main className="mx-auto flex w-full max-w-[1440px] flex-col gap-lg px-md py-md page-enter sm:px-lg sm:py-lg">
+      <main className="roster-main mx-auto flex w-full max-w-[1440px] flex-col gap-lg px-md py-md page-enter sm:px-lg sm:py-lg">
         <h1 id="dashboard-title" tabIndex="-1" className="sr-only">Inicio de {activeCampaign?.name || 'Death & Plays'}</h1>
-        <section aria-labelledby="campaign-title" className="grid min-w-0 gap-md lg:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
-          <div className="relative isolate min-h-[11rem] overflow-hidden rounded-lg border border-outline/50 bg-surface-2 sm:min-h-[19rem] lg:min-h-[17rem]">
+        <section aria-labelledby="campaign-title" className="home-dashboard grid min-w-0 gap-md lg:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
+          <div className="home-cover relative isolate min-h-[11rem] overflow-hidden rounded-lg border border-outline/50 bg-surface-2 sm:min-h-[19rem] lg:min-h-[17rem]">
+            {mobile && homeControls}
             <img
-              src={campaignCover}
-              srcSet={campaignCoverSrcSet}
+              src={mobile && campaignCover === campaignBanner ? mobileBanner : campaignCover}
+              srcSet={mobile ? undefined : campaignCoverSrcSet}
               sizes="(max-width: 640px) calc(100vw - 24px), (max-width: 1023px) calc(100vw - 32px), 65vw"
               alt={`Portada de ${activeCampaign?.name || 'la campaña'}`}
               fetchPriority="high"
@@ -1086,49 +1183,19 @@ export default function RosterPage() {
             <div className="absolute inset-0 bg-gradient-to-r from-canvas/55 via-transparent to-transparent" />
             {campaignCover === campaignBanner && (
               <>
-                <FaDragon
-                  key={dragonRun}
-                  className="campaign-dragon-flight"
-                  aria-hidden="true"
-                  focusable="false"
-                />
-                <button
-                  type="button"
-                  onClick={() => setDragonRun((run) => run + 1)}
-                  aria-label="Repetir vuelo del dragón"
-                  title="Repetir vuelo del dragón"
-                  className="campaign-dragon-replay inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-accent-gold/70 bg-canvas/85 text-accent-gold shadow-lg backdrop-blur hover:bg-accent-gold hover:text-on-accent-gold"
-                >
-                  <Icon name="replay" size={20} />
-                </button>
+                <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+                  <FaDragon
+                    key={dragonRun}
+                    className="campaign-dragon-flight"
+                    aria-hidden="true"
+                    focusable="false"
+                  />
+                </div>
+                {!mobile && replayDragon}
               </>
             )}
-            {canEditCampaignCover && (
-              <div className="absolute right-3 top-3 z-20 flex flex-wrap justify-end gap-xs">
-                <label className="campaign-cover-label relative inline-flex min-h-11 cursor-pointer items-center gap-xs rounded-md border border-outline/50 bg-canvas/85 px-sm text-label-sm font-semibold text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold">
-                  <Icon name="image" size={16} />
-                  <span>{campaignCover === campaignBanner ? 'Elegir portada' : 'Cambiar portada'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    aria-label="Elegir portada de campaña"
-                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                    onChange={handleCampaignCoverChange}
-                  />
-                </label>
-                {campaignCover !== campaignBanner && (
-                  <button
-                    type="button"
-                    onClick={resetCampaignCover}
-                    aria-label="Restaurar portada original"
-                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-outline/50 bg-canvas/85 text-text-primary backdrop-blur transition-colors hover:border-accent-gold/60 hover:text-accent-gold"
-                  >
-                    <Icon name="restart_alt" size={16} />
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="absolute inset-x-0 bottom-0 z-10 p-md sm:p-lg">
+            {!mobile && coverActions}
+            <div className="home-heading absolute inset-x-0 bottom-0 z-10 p-md sm:p-lg">
               <span className="inline-flex items-center gap-xs text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">
                 <Icon name="auto_awesome" size={14} />
                 Campaña activa
@@ -1139,20 +1206,29 @@ export default function RosterPage() {
               >
                 {activeCampaign?.name || 'Tu campaña'}
               </h2>
+              {mobile && <p className="mt-xs flex items-center gap-xs text-label-sm text-text-primary">
+                <Icon name="map" size={16} />
+                {[scene || campaignState.playerInfo?.session?.sceneTitle, table?.turns?.length ? 'Ronda ' + (table.round || 1) : null].filter(Boolean).join(' · ') || (dm ? 'Vista del DM' : 'Jugador')}
+              </p>}
             </div>
           </div>
 
-          <article className="flex min-w-0 flex-col justify-center rounded-lg border border-outline/40 bg-surface-1 p-md sm:p-lg">
-            <span className="text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">
-              {nextStep.eyebrow}
-            </span>
-            <h2 className="epic-heading mt-xs text-title-lg text-text-primary sm:text-headline-lg">
-              {nextStep.title}
-            </h2>
-            <p className="mt-sm text-body-md text-text-secondary">
-              {nextStep.description}
-            </p>
-            {characters.length > 0 && (
+          <article className="home-next flex min-w-0 flex-col justify-center rounded-lg border border-outline/40 bg-surface-1 p-md sm:p-lg">
+            {mobileHero && <MobileHero hero={mobileHero} onOpen={() => navigate('/hoja/' + mobileHero.id)} />}
+            {showBrief && (
+              <div className="home-brief">
+                <span className="text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">
+                  {nextStep.eyebrow}
+                </span>
+                <h2 className="epic-heading mt-xs text-title-lg text-text-primary sm:text-headline-lg">
+                  {nextStep.title}
+                </h2>
+                <p className="mt-sm text-body-md text-text-secondary">
+                  {nextStep.description}
+                </p>
+              </div>
+            )}
+            {characters.length > 0 && (!mobile || dm) && (
               <div className="mt-md flex flex-wrap gap-xs">
                 {[
                   ['groups', `${characters.length} ${characters.length === 1 ? 'personaje' : 'personajes'}`],
@@ -1178,33 +1254,16 @@ export default function RosterPage() {
               onClick={continueFromDashboard}
               className="mt-md inline-flex min-h-12 w-full min-w-0 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold shadow-sm shadow-accent-gold/10 transition-[transform,filter,box-shadow] duration-150 hover:brightness-110 hover:shadow-accent-gold/20 active:scale-[0.98] sm:w-auto sm:self-start"
             >
-              <Icon
-                name={nextStep.icon}
-                size={18}
-              />
-              <span className="min-w-0 truncate">{nextStep.action}</span>
+              {!mobile && <Icon name={nextStep.icon} size={18} />}
+              <span className="min-w-0 truncate">{mobileHero && !showBrief ? 'Ir a la mesa' : nextStep.action}</span>
+              {mobile && <Icon name="arrow_forward" size={19} />}
             </button>
-            <section aria-label="Estado actual de la partida" className="mt-md rounded-lg border border-outline/30 bg-surface-2/70 p-sm">
-              <div className="flex items-center justify-between gap-xs">
-                <h3 className="text-label-sm font-semibold uppercase tracking-wide text-text-secondary">Estado de la partida</h3>
-                <MechanicHelp ids={['session-status']} />
-              </div>
-              <dl className="mt-xs grid gap-xs sm:grid-cols-2">
-                {[
-                  ['Campaña', activeCampaign?.name || 'Sin campaña activa'],
-                  ['Escena para la mesa', scene || campaignState.playerInfo?.session?.sceneTitle || 'Sin escena publicada'],
-                  ['Combate', table?.turns?.length
-                    ? `Ronda ${table.round || 1} · ${table.activeName || 'turno pendiente'}`
-                    : 'Sin combate activo'],
-                  ['Sincronización', activeCampaign?.isRemote ? syncLabel : 'Solo este dispositivo'],
-                ].map(([label, value]) => (
-                  <div key={label} className="min-w-0 rounded border border-outline/25 bg-surface-1 px-sm py-xs">
-                    <dt className="text-label-sm text-text-muted">{label}</dt>
-                    <dd className="mt-0.5 break-words text-label-sm font-semibold text-text-primary">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
+            {mobile ? (
+              <details className="home-status">
+                <summary className="cursor-pointer text-label-sm text-text-secondary">Estado de la partida</summary>
+                {sessionStatus}
+              </details>
+            ) : sessionStatus}
             {!characters.length && !activeCampaign?.isRemote && isCloudSync && <button className="mt-sm min-h-11 text-accent-gold text-label-sm" onClick={openJoinInviteDialog}>Unirse a una campaña</button>}
             {beginnerMode && !dm && (!hasVisitedTable || !characters.length) && <details className="mt-sm text-body-sm text-text-secondary">
               <summary className="cursor-pointer py-sm">Primeros pasos</summary>

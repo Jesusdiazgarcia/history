@@ -1,8 +1,8 @@
-import { hasGrimoire } from '../utils/spellcasting';
+import { adventureRoutes } from '../utils/adventureRoutes';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useGame } from '../context/GameContext';
-import { readHeroId } from '../utils/navigation';
+import { readHeroId, useMobileLayout } from '../utils/navigation';
 import { getSessionIdentity } from '../utils/userProfile';
 import Icon from './Icon';
 import UserAvatar from './UserAvatar';
@@ -28,12 +28,9 @@ function AccountLink({ current, onClick }) {
         {profile ? <UserAvatar profile={profile} size={32} /> : <Icon name={icon} size={21} />}
         {profile && <span className="account-check"><Icon name="check" size={11} /></span>}
       </span>
-      <span aria-live="polite" aria-atomic="true">
-        <span className="account-short" aria-hidden={label === short}>{short}</span>
-        <span className="account-full">
-          <bdi>{label}</bdi>
-          <span>{detail}</span>
-        </span>
+      <span className="account-full" aria-live="polite" aria-atomic="true">
+        <bdi>{label}</bdi>
+        <span>{detail}</span>
       </span>
     </Link>
   );
@@ -42,6 +39,8 @@ function AccountLink({ current, onClick }) {
 export default function AdventureNav({ children }) {
   const { activeCampaign, characters, dashboardRole, campaignState, tableHeroId } = useGame();
   const { pathname, hash, key } = useLocation();
+  const mobile = useMobileLayout();
+  const touchStart = useRef(null);
   const [openKey, setOpenKey] = useState(null);
   const open = openKey === key;
   const trigger = useRef(null);
@@ -59,39 +58,42 @@ export default function AdventureNav({ children }) {
   const hero = characters.find(c => c.id === preferred) || playing || characters[0];
   const myTurn = !dm && table?.activeCharacterId && table.activeCharacterId === playing?.id;
   const save = myTurn && playing.hp?.current === 0 && !playing.dead && !playing.deathSaves?.stable;
-  const main = [
-    ['/', 'Inicio', 'home'],
-    ['/#personajes', 'Personajes', 'groups'],
-    [myTurn && !onTable ? '/mesa#acciones' : '/mesa', myTurn && !onTable ? (save ? 'Salvación' : 'Tu turno') : 'Mesa', myTurn ? 'bolt' : 'casino'],
-    !hero ? ['/forja', 'Crear', 'person_add']
-      : hasGrimoire(hero) ? ['/grimorio/' + hero.id, 'Grimorio', 'auto_stories']
-        : ['/hoja/' + hero.id, 'Ficha', 'person'],
-  ];
-  const tools = [['/dm', 'Campaña', 'shield_person'], ['/combate', 'Combate', 'swords']];
-  const links = dm ? [main[0], tools[0], main[2], tools[1]] : main;
-  const more = [
-    ...(hero ? [['/hoja/' + hero.id, 'Ficha de ' + hero.name, 'person']] : []),
-    ...(dm ? [main[1], ...(hero ? [main[3]] : [])] : []),
-    ...(hero || dm ? [['/forja', 'Crear personaje', 'person_add']] : []),
-    ['/#gestion', 'Gestión de campaña', 'inventory_2'],
-    ['/aprender', 'Aprender a jugar', 'school'],
-  ].filter(([path], i, all) => all.findIndex(([other]) => other === path) === i);
-  const active = path => path === (pathname === '/' ? pathname + hash : pathname) ||
-    (path === '/#personajes' && pathname.startsWith('/hoja/') && !dm && main[3][0] !== pathname);
-  const link = ([path, label, icon]) => (
-    <Link key={path} to={path} aria-current={active(path) ? 'page' : undefined}
-      className={path === '/mesa#acciones' ? 'turn-link' : ''}
-      onClick={() => setOpenKey(null)}>
-      <Icon name={icon} size={20} /><span>{label}</span>
-    </Link>
-  );
+  const { links, more } = adventureRoutes({
+    mobile, dm, hero, playing, myTurn, save, onTable, remote: activeCampaign?.isRemote,
+  });
+  const active = path => {
+    if (path === '/cuenta') return pathname.startsWith('/cuenta');
+    if (path.endsWith('#equipo')) return path === pathname + hash;
+    if (path.startsWith('/mesa')) return onTable;
+    if (path.endsWith('#salvacion')) return false;
+    if (path === '/#personajes' && pathname.startsWith('/hoja/')) {
+      return !mobile && !dm && links[3][0] !== pathname;
+    }
+    return path === (pathname === '/' ? pathname + hash : pathname);
+  };
+  const closeMenu = () => {
+    setOpenKey(null);
+    trigger.current?.focus({ preventScroll: true });
+  };
+  const link = (item) => {
+    const [path, label, icon] = item;
+    const central = mobile && item === links[2];
+    return (
+      <Link key={path} to={path} aria-current={active(path) ? 'page' : undefined}
+        className={central ? 'table-link' : path === '/mesa#acciones' ? 'turn-link' : ''}
+        data-turn={central && myTurn ? 'true' : undefined}
+        onClick={() => setOpenKey(null)}>
+        {central ? <span className="table-die"><Icon name="d20" size={35} /></span> : <Icon name={icon} size={mobile ? 23 : 20} />}
+        <span aria-live={central ? 'polite' : undefined}>{label}</span>
+      </Link>
+    );
+  };
   useEffect(() => {
     if (!open) return;
     const outside = e => { if (!bar.current?.contains(e.target)) setOpenKey(null); };
     const escape = e => {
       if (e.key === 'Escape' && !bar.current?.querySelector('[role="dialog"]')) {
-        setOpenKey(null);
-        trigger.current?.focus();
+        closeMenu();
       }
     };
     document.addEventListener('pointerdown', outside);
@@ -108,6 +110,7 @@ export default function AdventureNav({ children }) {
       <Link to="/" className="adventure-logo" aria-label="Death & Plays · Inicio">
         <img src={logo} width="648" height="216" alt="Death & Plays"/>
       </Link>
+      {mobile && open && <div className="adventure-scrim" aria-hidden="true" onPointerDown={closeMenu} />}
       <nav aria-label="Navegación principal" className="adventure-links">
         {links.map(link)}
         <button type="button" ref={trigger} aria-controls="extra-routes" aria-expanded={open}
@@ -118,6 +121,15 @@ export default function AdventureNav({ children }) {
       </nav>
       <div className="adventure-extra" data-open={open}>
         <nav id="extra-routes" aria-label="Más destinos" hidden={!open}>
+          {mobile && <div className="extra-heading"
+            onTouchStart={event => { touchStart.current = event.touches[0].clientY; }}
+            onTouchEnd={event => {
+              if (touchStart.current !== null && event.changedTouches[0].clientY - touchStart.current > 45) closeMenu();
+              touchStart.current = null;
+            }}>
+            <span>Más opciones</span>
+            <button type="button" aria-label="Cerrar opciones" onClick={closeMenu}><Icon name="close" size={22} /></button>
+          </div>}
           <strong>{activeCampaign?.name || 'Campaña'}</strong>
           {more.map(link)}
         </nav>
