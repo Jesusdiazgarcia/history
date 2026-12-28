@@ -258,9 +258,12 @@
   padding: clamp(.85rem, 2vw, 1.4rem);
   border: 1px solid var(--border-ornate);
   border-radius: .6rem;
-  background: radial-gradient(ellipse at top, var(--ambient-gold), transparent 20rem), var(--bg-surface-1);
+  background:
+    radial-gradient(ellipse at top, var(--ambient-gold), transparent 20rem),
+    linear-gradient(145deg, color-mix(in srgb, var(--bg-surface-2) 55%, var(--bg-surface-1)), var(--bg-surface-1) 38%);
   color: var(--text-primary);
   overflow-wrap: anywhere;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, .2), inset 0 1px rgba(255, 255, 255, .035);
 }
 .campaign-reader > header, .campaign-reader__actions {
   display: flex;
@@ -312,10 +315,56 @@
 .campaign-reader .campaign-reader__contents small { white-space: nowrap; margin: 0; flex: 0 0 auto; }
 .campaign-reader__contents button:is(:hover, [aria-current]) { background: var(--ambient-gold); color: var(--accent-gold); }
 .campaign-reader__passage {
+  position: relative;
+  isolation: isolate;
   max-width: 64ch;
-  margin: .4rem auto .6rem;
+  min-height: 19rem;
+  margin: .8rem auto 1rem;
+  padding: clamp(1rem, 3vw, 2rem) clamp(1.2rem, 4vw, 2.5rem) 2rem;
+  border: 1px solid color-mix(in srgb, var(--border-ornate) 72%, transparent);
+  border-left: 3px solid color-mix(in srgb, var(--accent-gold) 55%, var(--border-ornate));
+  border-radius: .2rem .65rem .65rem .2rem;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--bg-canvas) 38%, var(--bg-surface-1)), transparent 1.4rem),
+    linear-gradient(165deg, color-mix(in srgb, var(--bg-surface-2) 72%, var(--accent-gold)), var(--bg-surface-1) 72%);
+  box-shadow:
+    4px 0 0 -1px var(--bg-surface-1),
+    7px 0 0 -2px var(--border-ornate),
+    0 14px 26px rgba(0, 0, 0, .24),
+    inset 1rem 0 1.5rem -1.25rem rgba(0, 0, 0, .45),
+    inset 0 1px rgba(255, 255, 255, .045);
+  transform-origin: left center;
+}
+.campaign-reader__passage::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: .35rem -.28rem -.35rem .25rem;
+  border: 1px solid color-mix(in srgb, var(--border-ornate) 55%, transparent);
+  border-radius: .2rem .65rem .65rem .2rem;
+  background: var(--bg-surface-2);
+}
+.campaign-reader__passage::after {
+  content: '';
+  position: absolute;
+  top: 1rem;
+  bottom: 1rem;
+  left: .9rem;
+  width: 1px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--accent-gold) 20%, transparent) 18%, color-mix(in srgb, var(--accent-gold) 20%, transparent) 82%, transparent);
+  pointer-events: none;
+}
+.campaign-reader__passage[data-page-turn] {
+  animation: campaign-reader-page-turn 320ms cubic-bezier(.2, .75, .25, 1) both;
+}
+@keyframes campaign-reader-page-turn {
+  from { opacity: .55; transform: perspective(70rem) rotateY(-2deg) translateX(.35rem); }
+  to { opacity: 1; transform: perspective(70rem) rotateY(0) translateX(0); }
 }
 .campaign-reader__passage h3 {
+  margin-bottom: .75rem;
+  padding-bottom: .65rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-ornate) 72%, transparent);
   font-size: clamp(1.1rem, 2vw, 1.45rem);
   line-height: 1.35;
 }
@@ -325,6 +374,16 @@
   font-size: clamp(1rem, 1.3vw, 1.125rem);
   line-height: 1.72;
   white-space: pre-line;
+  text-wrap: pretty;
+}
+.campaign-reader__passage > p::first-letter {
+  float: left;
+  margin: .1em .12em 0 0;
+  color: var(--accent-gold);
+  font-family: 'Cinzel', serif;
+  font-size: 3.15em;
+  font-weight: 700;
+  line-height: .76;
 }
 .campaign-reader__passage mark {
   color: inherit;
@@ -375,6 +434,11 @@
   .director-mode__stage:has(.campaign-reader) { grid-row: 1; padding: .4rem; }
   .director-mode:has(.campaign-reader) { padding: .4rem; }
   .campaign-reader__actions button { flex: 1 1 auto; }
+  .campaign-reader__passage { min-height: 15rem; padding: 1rem 1.15rem 1.5rem; }
+  .campaign-reader__passage::after { left: .72rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .campaign-reader__passage[data-page-turn] { animation: none; }
 }
 .director-mode, .director-mode__sidebar, .director-mode__sidebar article { min-width: 0; overflow-wrap: anywhere; }
 .director-mode button:disabled { opacity: .5; cursor: not-allowed; }

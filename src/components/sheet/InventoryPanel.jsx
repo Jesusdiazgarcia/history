@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Icon from '../Icon';
+import { AnimatedValue } from '../GameArt';
 import AppSelect from '../AppSelect';
 import RarityBadge from '../RarityBadge';
 import ItemIcon from './ItemIcon';
@@ -378,7 +379,9 @@ export default function InventoryPanel({
                     >
                       −
                     </button>
-                    <span className="text-accent-gold font-semibold">{item.uses ?? item.maxUses}/{item.maxUses}</span>
+                    <span className="text-accent-gold font-semibold tabular-data">
+                      <AnimatedValue value={Number(item.uses ?? item.maxUses)}>{item.uses ?? item.maxUses}</AnimatedValue>/{item.maxUses}
+                    </span>
                     <button
                       type="button"
                       aria-label={`Recuperar carga de ${item.name}`}

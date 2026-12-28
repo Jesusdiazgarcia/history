@@ -1,4 +1,5 @@
 import { addResource, resourceOptions } from '../../utils/classResources';
+import { AnimatedValue } from '../GameArt';
 import Icon from '../Icon';
 
 export default function ClassResources({ char, update }) {
@@ -26,7 +27,9 @@ export default function ClassResources({ char, update }) {
       <div className="flex items-center gap-1 tabular-data">
         <button type="button" aria-label={'Gastar ' + res.name} onClick={() => adjust(index, -1)}
           disabled={res.current <= 0} className="sheet-print-hide size-11 rounded bg-surface-1 disabled:opacity-50">−</button>
-        <span className="px-1 font-bold text-accent-gold">{res.current}/{res.max}</span>
+        <span className="px-1 font-bold text-accent-gold tabular-data">
+          <AnimatedValue value={res.current}>{res.current}</AnimatedValue>/{res.max}
+        </span>
         <button type="button" aria-label={'Recuperar ' + res.name} onClick={() => adjust(index, 1)}
           disabled={res.current >= res.max} className="sheet-print-hide size-11 rounded bg-surface-1 disabled:opacity-50">+</button>
         {!tracked(res) && <button type="button" onClick={() => remove(index)} aria-label={'Quitar ' + res.name}

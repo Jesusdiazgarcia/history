@@ -27,6 +27,57 @@ export function ClassFrame({ hero, large = false }) {
   </>;
 }
 
+function motionEnabled() {
+  return document.documentElement.dataset.effects === 'true' &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+export function AnimatedValue({ value, children, className = '' }) {
+  const node = useRef(null);
+  const previous = useRef(value);
+
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = value;
+    if (!Number.isFinite(value) || !Number.isFinite(before) || value === before ||
+        !motionEnabled() || !node.current?.animate) return undefined;
+
+    const element = node.current;
+    const color = getComputedStyle(element).color;
+    const changeColor = value > before ? 'var(--semantic-hp)' : 'var(--semantic-danger)';
+    const animation = element.animate([
+      { transform: 'translateY(2px) scale(.96)', color: changeColor, filter: `drop-shadow(0 0 5px ${changeColor})` },
+      { transform: 'translateY(-1px) scale(1.04)', color: changeColor, filter: `drop-shadow(0 0 5px ${changeColor})`, offset: 0.42 },
+      { transform: 'translateY(0) scale(1)', color, filter: 'none' },
+    ], { duration: 360, easing: 'cubic-bezier(.2, 0, 0, 1)' });
+
+    return () => animation.cancel();
+  }, [value]);
+
+  return <span ref={node} className={`motion-value ${className}`.trim()}>{children ?? value}</span>;
+}
+
+export function ConditionChange({ changeKey, children, className = '', as = 'div', ...props }) {
+  const node = useRef(null);
+  const previous = useRef(changeKey);
+  const Element = as;
+
+  useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = changeKey;
+    if (before === changeKey || !motionEnabled() || !node.current?.animate) return undefined;
+
+    const animation = node.current.animate([
+      { opacity: 0.76, transform: 'translateY(2px)', filter: 'drop-shadow(0 0 7px var(--accent-gold-glow))' },
+      { opacity: 1, transform: 'translateY(0)', filter: 'none' },
+    ], { duration: 320, easing: 'cubic-bezier(.2, 0, 0, 1)' });
+
+    return () => animation.cancel();
+  }, [changeKey]);
+
+  return <Element ref={node} className={`condition-change ${className}`.trim()} {...props}>{children}</Element>;
+}
+
 const actionSymbols = {
   trade: 'currency_exchange', item: 'backpack', help: 'handshake', other: 'more_horiz',
   dodge: 'directions_run', bonus: 'bolt', inspire: 'music_note',

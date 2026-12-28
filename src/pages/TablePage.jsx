@@ -1,4 +1,4 @@
-import { LifeFill } from '../components/GameArt';
+import { ConditionChange, LifeFill } from '../components/GameArt';
 import { playSound } from '../utils/gameSound';
 import { turnId } from '../utils/combatSession';
 import PlayGuide from '../components/PlayGuide';
@@ -949,7 +949,11 @@ export default function TablePage() {
                     ? `Combate en curso · Ronda ${liveTable.round}`
                     : `Encuentro preparado · Ronda ${liveTable.round}`}
                 </p>
-                <h2 id="live-table-title" className="mt-xs epic-heading text-title-lg text-text-primary">
+                <h2
+                  key={activeCharacterTurn ? turnKey : 'other-turn'}
+                  id="live-table-title"
+                  className={`mt-xs epic-heading text-title-lg text-text-primary ${activeCharacterTurn ? 'player-turn-arrive' : ''}`}
+                >
                   {activeCharacterTurn
                     ? '¡Es tu turno!'
                     : activeLiveTurn?.kind === 'enemy'
@@ -1136,9 +1140,9 @@ export default function TablePage() {
                       {current} / {max} PG
                     </p>
                     {conditions.length > 0 && (
-                      <p className="mt-xs text-label-sm text-text-secondary">
+                      <ConditionChange as="p" changeKey={conditions.join('|')} className="mt-xs text-label-sm text-text-secondary">
                         {conditions.join(' · ')}
-                      </p>
+                      </ConditionChange>
                     )}
                     {live?.lastHit && (
                       <p className="mt-xs text-label-sm text-text-secondary">
@@ -1482,7 +1486,7 @@ export default function TablePage() {
                   </div>
                 )}
                 {showConditions && Array.isArray(character.conditions) && character.conditions.length > 0 && (
-                  <div className="mt-xs flex flex-wrap gap-xs">
+                  <ConditionChange changeKey={character.conditions.join('|')} className="mt-xs flex flex-wrap gap-xs">
                     {character.conditions.slice(0, CONDITION_LIMIT).map((condition) => (
                       <span key={condition} className="rounded-full bg-semantic-warning/15 px-xs py-0.5 text-label-sm text-semantic-warning">
                         {condition}
@@ -1491,7 +1495,7 @@ export default function TablePage() {
                     {character.conditions.length > CONDITION_LIMIT && (
                       <span className="text-label-sm text-text-muted">+{character.conditions.length - CONDITION_LIMIT}</span>
                     )}
-                  </div>
+                  </ConditionChange>
                 )}
               </article>
             ))}

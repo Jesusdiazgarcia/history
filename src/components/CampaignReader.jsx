@@ -154,7 +154,7 @@ export default function CampaignReader({ source, book, index, director, onSave }
         <summary>Índice de la aventura <Icon name="expand_more" size={17} /></summary>
         {open && <StoryIndex {...{ source, index, go, director }} bookId={book.id} />}
       </details>
-      <div className="campaign-reader__passage" aria-live="polite" aria-atomic="true">
+      <div key={scene.id + ':' + page} className="campaign-reader__passage" data-page-turn aria-live="polite" aria-atomic="true">
         {scene.chapter && scene.chapter !== scene.title && <strong className="text-label-sm text-accent-gold">{scene.chapter}</strong>}
         <h3 className="epic-heading">{title}</h3>
         {current?.heading && <h4>{current.heading}</h4>}

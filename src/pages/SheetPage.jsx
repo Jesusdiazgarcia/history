@@ -1,5 +1,5 @@
 import { hasGrimoire } from '../utils/spellcasting';
-import { ClassFrame, CardArt, LifeFill } from '../components/GameArt';
+import { AnimatedValue, CardArt, ClassFrame, ConditionChange, LifeFill } from '../components/GameArt';
 import { attackSound, playSound } from '../utils/gameSound';
 import { announceRest } from '../utils/gameArt';
 import PlayGuide from '../components/PlayGuide';
@@ -1724,7 +1724,12 @@ export default function SheetPage() {
                     <Icon name="expand_more" size={18} className="transition-transform group-open:rotate-180" />
                   </span>
                 </summary>
-                <div className="flex flex-wrap items-center gap-xs pb-sm" role="group" aria-label="Estados activos">
+                <ConditionChange
+                  changeKey={`${activeConditions.join('|')}|${char.concentration || ''}|${char.exhaustion || 0}|${armorEffects.nonProficient}|${armorEffects.speedPenalty}`}
+                  className="flex flex-wrap items-center gap-xs pb-sm"
+                  role="group"
+                  aria-label="Estados activos"
+                >
                   {activeConditions.map((condition) => (
                     <button
                       key={condition}
@@ -1755,7 +1760,7 @@ export default function SheetPage() {
                       Velocidad reducida por requisito de Fuerza
                     </span>
                   )}
-                </div>
+                </ConditionChange>
               </details>
             ) : (
               <p className="mt-sm text-label-sm text-semantic-hp">Sin estados que vigilar</p>
@@ -1856,7 +1861,8 @@ export default function SheetPage() {
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-body-sm font-semibold text-text-primary">{item.name}</p>
                         <p className="text-label-sm text-text-secondary">
-                          {hasCharges ? `${availableUses}/${item.maxUses} cargas` : `${availableUses} disponibles`}
+                          <AnimatedValue value={availableUses}>{availableUses}</AnimatedValue>
+                          {hasCharges ? `/${item.maxUses} cargas` : ' disponibles'}
                         </p>
                       </div>
                       <button
@@ -2450,7 +2456,9 @@ export default function SheetPage() {
                   <div className="flex flex-wrap items-center gap-md text-body-sm text-text-secondary">
                     <span className="tabular-data">
                       Dados de Golpe: <strong className="text-text-primary">{char.hitDice}</strong>
-                      {char.hitDiceSpent ? ` (${char.hitDiceSpent} ${char.hitDiceSpent === 1 ? 'gastado' : 'gastados'})` : ''}
+                      {Number(char.hitDiceSpent) > 0 && (
+                        <> (<AnimatedValue value={Number(char.hitDiceSpent)}>{char.hitDiceSpent}</AnimatedValue> {Number(char.hitDiceSpent) === 1 ? 'gastado' : 'gastados'})</>
+                      )}
                     </span>
                     {dieOptions.length > 1 ? (
                       <select
@@ -2640,7 +2648,7 @@ export default function SheetPage() {
                                 {tierLabel(lvl)}
                               </span>
                               <span className="text-label-sm text-text-secondary tabular-data">
-                                {available} / {arr.length}
+                                <AnimatedValue value={available}>{available}</AnimatedValue> / {arr.length}
                               </span>
                             </div>
                           <div className="flex items-center gap-sm">

@@ -19,7 +19,7 @@ import { bossTitle, combatPhase, isEncounterEnemy } from '../utils/combatNavigat
 import { recordHpDeeds, removeOperationDeeds } from '../utils/deeds';
 import { teamOutcome, finishTeam } from '../utils/cooperativeActions';
 import { turnWarning } from '../utils/combatGuidance';
-import { LifeFill } from '../components/GameArt';
+import { AnimatedValue, ConditionChange, LifeFill } from '../components/GameArt';
 import { announceCritical } from '../utils/gameArt';
 import { applyReward, closeEncounter, emptyLoot, pendingXp, splitRewards, combineRewards, trackParticipation } from '../utils/encounterRewards';
 import ArmorShield from '../components/ArmorShield';
@@ -2873,7 +2873,9 @@ export default function CombatPage() {
                             const available = values.filter(Boolean).length;
                             return (
                               <div key={level} className="flex min-h-11 items-center justify-between gap-xs border-t border-outline/20">
-                                <span className="text-label-sm text-semantic-magic">Ranuras Nv. {level}: {available}/{values.length}</span>
+                                <span className="text-label-sm text-semantic-magic">
+                                  Ranuras Nv. {level}: <AnimatedValue value={available}>{available}</AnimatedValue>/{values.length}
+                                </span>
                                 <div className="flex gap-xs">
                                   <button
                                     type="button"
@@ -3262,7 +3264,7 @@ export default function CombatPage() {
                             label={`Estados de ${playerView && entry.kind === 'npc' ? 'enemigo' : nameOf(entry)}`}
                           >
                             {playerView ? (
-                              <div className="flex flex-wrap gap-xs">
+                              <ConditionChange changeKey={activeConditions.join('|')} className="flex flex-wrap gap-xs">
                                 {activeConditions.length ? activeConditions.map((condition) => (
                                   <button
                                     key={condition}
@@ -3277,9 +3279,9 @@ export default function CombatPage() {
                                 )) : (
                                   <span className="text-label-sm text-text-muted">Sin estados activos</span>
                                 )}
-                              </div>
+                              </ConditionChange>
                             ) : (
-                              <div className="grid gap-sm sm:grid-cols-2">
+                              <ConditionChange changeKey={activeConditions.join('|')} className="grid gap-sm sm:grid-cols-2">
                                 {CONDITION_GROUPS.map((group) => (
                                   <div key={group.label} className="rounded-md border border-outline/20 bg-surface-1/60 p-sm">
                                     <h4 className="mb-xs text-label-sm font-semibold text-text-secondary">{group.label}</h4>
@@ -3318,7 +3320,7 @@ export default function CombatPage() {
                                     </div>
                                   </div>
                                 ))}
-                              </div>
+                              </ConditionChange>
                             )}
                           </CardPanel>
                         )}

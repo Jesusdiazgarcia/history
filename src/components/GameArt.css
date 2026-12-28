@@ -179,7 +179,31 @@ div:has(> .life-track) { overflow: visible; }
   font: 800 1rem/1.25 system-ui,sans-serif;
   pointer-events: none;
 }
-:root[data-effects=false] :is(.flash-damage,.flash-heal,.combat-turn-arrive,.turn-pulse) { animation: none; }
+.motion-value { display: inline-block; vertical-align: baseline; }
+:root[data-effects=false] :is(.flash-damage,.flash-heal,.combat-turn-arrive,.player-turn-arrive,.turn-pulse) { animation: none; }
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-effects=true] .player-turn-arrive {
+    animation: player-turn-arrival 540ms cubic-bezier(.2, 0, 0, 1) both;
+  }
+  :root[data-effects=true] .turn-pulse {
+    animation: turn-focus-pulse 620ms cubic-bezier(.2, 0, 0, 1) both;
+  }
+}
+@keyframes player-turn-arrival {
+  0% { opacity: .72; transform: translateY(4px); text-shadow: 0 0 0 transparent; }
+  45% { opacity: 1; transform: translateY(-1px); text-shadow: 0 0 13px var(--accent-gold-glow); }
+  100% { opacity: 1; transform: translateY(0); text-shadow: 0 0 0 transparent; }
+}
+@keyframes turn-focus-pulse {
+  0% { transform: translateY(2px); box-shadow: 0 0 0 transparent; }
+  46% { transform: translateY(0); box-shadow: 0 0 18px var(--accent-gold-glow); }
+  100% { transform: translateY(0); box-shadow: 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .player-turn-arrive,
+  .turn-pulse,
+  .combat-turn-arrive { animation: none; transition: none; }
+}
 @media (prefers-reduced-motion:no-preference) {
   :root[data-effects=true] .life-fill { transition: width .55s cubic-bezier(.18,.72,.26,1),background-color .4s; }
   :root[data-effects=true] .card-art img { transition: transform .32s ease; }
