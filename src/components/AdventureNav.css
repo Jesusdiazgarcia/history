@@ -33,6 +33,7 @@
   transition: background .16s, color .16s;
 }
 .adventure-links > * { justify-content: center; height: 100%; }
+.adventure-links > * .material-symbols-outlined { flex: none; }
 .adventure-links > :is(:hover,[aria-expanded=true],[aria-current],.current-extra), #extra-routes a:is(:hover,[aria-current]) {
   background: var(--ambient-gold);
   color: var(--accent-gold);
@@ -42,7 +43,7 @@
   background: var(--accent-gold); box-shadow: 0 0 9px var(--accent-gold-glow);
 }
 .adventure-links .turn-link { color: var(--semantic-hp); }
-#extra-routes, .adventure-tools #accessibility-settings {
+#extra-routes {
   position: absolute;
   top: calc(100% + .25rem);
   right: 1rem;
@@ -57,7 +58,7 @@
 }
 #extra-routes strong { display: block; padding: .5rem .8rem; color: var(--accent-gold); }
 #extra-routes :is(strong,span) { overflow-wrap: anywhere; min-width: 0; }
-html:has(#global-search-dialog[open]) { overflow: hidden; }
+html:has(#global-search-dialog[open], #accessibility-settings[open]) { overflow: hidden; }
 .adventure-account {
   display: flex;
   align-items: center;
@@ -115,8 +116,19 @@ html:has(#global-search-dialog[open]) { overflow: hidden; }
 }
 .travel-shell :is(#personajes,#gestion,#acciones,#salvacion,#resumen) { scroll-margin-top: 12rem; }
 .travel-shell #gestion[open] { border-color: var(--border-ornate); }
-@media (max-width: 1120px) {
-  .adventure-links > * { padding: 0 .5rem; font-size: .82rem; gap: .25rem; }
+@media (min-width: 960px) {
+  .adventure-links > * { white-space: nowrap; }
+}
+@media (min-width: 960px) and (max-width: 1260px) {
+  .adventure-inner { padding-inline: .65rem; }
+  .account-full { max-width: 8rem; }
+  .account-full > * { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .adventure-account { gap: .25rem; padding-inline: .35rem; }
+  .adventure-tools { gap: .2rem; }
+  .adventure-logo { max-width: 7rem; }
+}
+@media (max-width: 1260px) {
+  .adventure-links > * { padding: 0 .42rem; font-size: .82rem; gap: .25rem; }
   .adventure-tools > button span:not(.material-symbols-outlined) { display:none; }
   .adventure-logo { width: 7rem; }
 }
@@ -173,7 +185,7 @@ html:has(#global-search-dialog[open]) { overflow: hidden; }
     background: var(--bg-surface-1); border: 1px solid var(--border-subtle); border-radius: 1.4rem 1.4rem 0 0;
     box-shadow: 0 -12px 40px var(--panel-shadow);
   }
-  .adventure-extra[data-open=false]:not(:has([role=dialog])) { display: none; }
+  .adventure-extra[data-open=false]:not(:has(dialog[open])) { display: none; }
   #extra-routes {
     position: static; width: 100%; border: none; max-height: calc(95dvh - 5rem - env(safe-area-inset-bottom));
     overscroll-behavior: contain; box-shadow: none; border-radius: inherit;
@@ -190,7 +202,6 @@ html:has(#global-search-dialog[open]) { overflow: hidden; }
   #extra-routes a .material-symbols-outlined { color: var(--accent-gold); }
   .adventure-tools { justify-content: space-around; padding: .5rem; border-top: 1px solid var(--border-subtle); }
   .adventure-tools > button span:not(.material-symbols-outlined):not(:last-child) {display:inline;}
-  .adventure-tools #accessibility-settings { inset: auto 0 0 auto; max-height: calc(100dvh - 6rem); width: 100%; }
   .travel-shell > div > header.sticky { top:0; }
   .travel-shell[data-screen="hoja"] > div > header.sticky,
   .travel-shell[data-screen="dm"] > div > header.sticky,
@@ -207,9 +218,7 @@ html:has(#global-search-dialog[open]) { overflow: hidden; }
   .travel-shell .sync-notice { bottom:calc(var(--dock) + .5rem); }
   .travel-shell:is([data-screen=combate],[data-screen=forja]) .sync-notice { bottom:calc(var(--dock) + 5rem); }
 }
-@media (min-width:960px) {
-  .travel-shell .home-controls { width:100%; justify-content:space-between; }
-}
+
 @media (prefers-reduced-motion:no-preference) {
   #extra-routes:not([hidden]), .turn-notice:not(:empty) a { animation: reveal-route .16s ease-out; }
   @keyframes reveal-route { from { opacity:0; transform:translateY(4px); } }

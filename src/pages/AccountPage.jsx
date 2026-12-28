@@ -373,7 +373,7 @@ export default function AccountPage() {
     ? 'Volver a iniciar sesión'
     : isAccessRoute && !isPermanentAccount
       ? 'Volver al acceso'
-      : 'Volver al grupo';
+      : 'Volver al inicio';
   const isAuthScreen = isCloudSync && accountReady && (!isPermanentAccount || isRecoveryRoute);
   const authAsideTitle = isRecoveryRoute || mode === 'recover'
     ? 'Vuelve a entrar con calma.'
@@ -617,9 +617,9 @@ export default function AccountPage() {
               ) : (
                 <div className="mt-md rounded-lg border border-dashed border-outline/35 bg-surface-2/50 p-md">
                   <p className="text-body-sm text-text-primary">Todavía no hay campañas vinculadas a esta cuenta.</p>
-                  <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">Si eres DM, vuelve al grupo y crea una campaña compartida. Si eres jugador, pide al DM un enlace de invitación y únete desde el menú de campañas.</p>
-                  <button type="button" onClick={() => navigate('/')} className="mt-sm inline-flex min-h-11 items-center gap-xs rounded border border-outline/40 bg-surface-1 px-sm text-label-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold">
-                    <Icon name="arrow_back" size={17} /> Volver al grupo
+                  <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">Puedes crear una campaña compartida o unirte con el código de tu DM.</p>
+                  <button type="button" onClick={() => navigate('/campanas')} className="mt-sm inline-flex min-h-11 items-center gap-xs rounded border border-outline/40 bg-surface-1 px-sm text-label-sm font-semibold text-text-primary hover:border-accent-gold/50 hover:text-accent-gold">
+                    <Icon name="map" size={17} /> Abrir Campañas
                   </button>
                 </div>
               )}

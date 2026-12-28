@@ -1,8 +1,9 @@
 import { LifeFill } from '../components/GameArt';
 import Camp from '../components/Camp';
-import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useReturn, useVisitState } from '../utils/navigation';
+import { isDmArea, readDmArea, rememberDmArea, resolveDmArea } from '../utils/dmNavigation';
 import Icon from '../components/Icon';
 import ArmorShield from '../components/ArmorShield';
 import CampaignPdfPanel from '../components/CampaignPdfPanel';
@@ -160,7 +161,7 @@ const DEFAULT_TOPICS = {
 
 const DM_AREAS = [
   { key: 'preparar', label: 'Preparar', description: 'Aventura y sesión', icon: 'edit_note' },
-  { key: 'director', label: 'Director', description: 'Narración y decisiones', icon: 'theater_comedy' },
+  { key: 'director', label: 'Narrar', description: 'Narración y decisiones', icon: 'theater_comedy' },
   { key: 'mesa', label: 'Grupo', description: 'Asistencia y recursos', icon: 'groups' },
 ];
 
@@ -235,7 +236,7 @@ function DirectorMode({
   onRevealClue,
   onAddDecision,
   onOpenCombat,
-  onOpenPlayerView,
+  onOpenProjector,
 }) {
   const director = topics.director || {};
   const bookId = book?.id;
@@ -301,7 +302,7 @@ function DirectorMode({
           <p className="text-body-sm text-text-secondary">{scene ? 'Lee a tu ritmo. Solo el texto que publiques llegará a los jugadores.' : 'Prepara una escena en privado y comparte el título y la narración cuando esté lista.'}</p>
         </div>
         <div className="director-mode__header-actions">
-          <button type="button" onClick={onOpenPlayerView} className="action-button action-button--quiet director-mode__quiet-action"><Icon name="visibility" size={17} /> Vista jugador</button>
+          <button type="button" onClick={onOpenProjector} className="action-button action-button--quiet director-mode__quiet-action"><Icon name="present_to_all" size={17} /> Proyectar mesa</button>
           {board.sceneId && <button type="button" className="action-button action-button--danger director-mode__quiet-action" onClick={() => onClear({ id: board.sceneId, title: board.sceneTitle })}>Retirar escena pública</button>}
         </div>
       </header>
@@ -578,8 +579,9 @@ function CampaignPrepBoard({
 
 export default function DmPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const goBack = useReturn();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedTool = searchParams.get('tool');
   const {
     characters,
@@ -671,13 +673,48 @@ export default function DmPage() {
     }
   };
   const [tab, setTab] = useVisitState('dmTab', 'quests');
-  const [dmArea, setDmArea] = useVisitState('dmArea', ['mesa','director'].includes(searchParams.get('area')) ? searchParams.get('area') : 'preparar');
+  const campaignId = activeCampaign?.id;
+  const requestedArea = searchParams.get('area');
+  const [dmArea, setDmAreaState] = useVisitState(
+    'dmArea',
+    () => resolveDmArea(searchParams, campaignId, accountPreferences?.last_views?.[campaignId]),
+    true,
+  );
+  const areaInteraction = useRef({ key: location.key, changed: false });
+  if (areaInteraction.current.key !== location.key) {
+    areaInteraction.current = { key: location.key, changed: false };
+  }
+  const setDmArea = useCallback((area) => {
+    if (!isDmArea(area)) return;
+    areaInteraction.current.changed = true;
+    setDmAreaState(area);
+    rememberDmArea(campaignId, area);
+    if (searchParams.get('area') !== area) {
+      const next = new URLSearchParams(searchParams);
+      next.set('area', area);
+      setSearchParams(next, { replace: true });
+    }
+  }, [campaignId, searchParams, setSearchParams, setDmAreaState]);
   useEffect(() => {
+    if (isDmArea(requestedArea) || !isPermanentAccount || activeCampaign?.role !== 'owner' ||
+      accountPreferencesStatus !== 'ready' || areaInteraction.current.changed || readDmArea(campaignId)) return;
+    const savedArea = accountPreferences?.last_views?.[campaignId];
+    if (!isDmArea(savedArea) || savedArea === dmArea) return;
+    setDmAreaState(savedArea);
+    rememberDmArea(campaignId, savedArea);
+    const next = new URLSearchParams(searchParams);
+    next.set('area', savedArea);
+    setSearchParams(next, { replace: true });
+  }, [requestedArea, isPermanentAccount, activeCampaign?.role, accountPreferencesStatus,
+    accountPreferences, campaignId, dmArea, searchParams, setSearchParams, setDmAreaState]);
+  useEffect(() => {
+    if (!isDmArea(dmArea) || !campaignId) return;
+    rememberDmArea(campaignId, dmArea);
     if (!isPermanentAccount || activeCampaign?.role !== 'owner' || accountPreferencesStatus !== 'ready' ||
-      accountPreferences?.last_views?.[activeCampaign.id] === dmArea) return;
-    const timer=setTimeout(()=>updateAccountPreferences({last_views:{...accountPreferences?.last_views,[activeCampaign.id]:dmArea}}),400);
+      accountPreferences?.last_views?.[campaignId] === dmArea) return;
+    const timer=setTimeout(()=>updateAccountPreferences({last_views:{...accountPreferences?.last_views,[campaignId]:dmArea}}),400);
     return ()=>clearTimeout(timer);
-  }, [isPermanentAccount, activeCampaign, accountPreferencesStatus, accountPreferences, dmArea, updateAccountPreferences]);
+  }, [isPermanentAccount, activeCampaign?.role, accountPreferencesStatus, accountPreferences, campaignId, dmArea, updateAccountPreferences]);
   useEffect(() => {
     if (!activeCampaign?.isRemote || activeCampaign.role !== 'owner') return undefined;
     let cancelled = false;
@@ -1235,7 +1272,7 @@ export default function DmPage() {
       }, ...(Array.isArray(current.lootOffers) ? current.lootOffers : [])],
     }));
     setLootOfferDraft('');
-    toast('Objeto abierto para que la party indique interés', 'gold');
+    toast('Objeto abierto para que el grupo indique interés', 'gold');
   };
 
   const assignLootOfferToCharacter = (offerId, characterId) => {
@@ -1270,7 +1307,7 @@ export default function DmPage() {
       }, ...current.campaignDecisions].slice(0, 40),
     }));
     setDecisionDraft('');
-    toast('Decisión añadida a la crónica de la party', 'heal');
+    toast('Decisión añadida a la crónica del grupo', 'heal');
   };
 
   const closePlayerPoll = () => {
@@ -1305,7 +1342,7 @@ export default function DmPage() {
       }, ...current.worldConsequences].slice(0, 40),
     }));
     setWorldConsequenceDraft('');
-    toast('Cambio del mundo publicado para la party', 'heal');
+    toast('Cambio del mundo publicado para el grupo', 'heal');
   };
 
   const addNarrativeConsequence = (input) => {
@@ -1491,7 +1528,7 @@ export default function DmPage() {
       playerPoll,
       campaignActivity: appendCampaignActivity(current.campaignActivity, {
         actor: 'DM',
-        action: 'publicó una votación para la party',
+        action: 'publicó una votación para el grupo',
       }),
     }));
     setPollForm({ question: '', options: '' });
@@ -1519,7 +1556,7 @@ export default function DmPage() {
         ...current.publishedRecaps.filter((item) => item.id !== recap.id),
       ].slice(0, 24),
     }));
-    toast('Resumen de sesión publicado para la party', 'heal');
+    toast('Resumen de sesión publicado para el grupo', 'heal');
   };
 
   const updateSession = (patch) =>
@@ -1617,7 +1654,7 @@ export default function DmPage() {
     if (isCampaignLoading) {
       return {
         title: 'Cargando la campaña',
-        description: 'Espera un momento mientras se prepara la información de la party.',
+        description: 'Espera un momento mientras se prepara la información del grupo.',
         actionLabel: 'Cargando…',
         onAction: undefined,
         disabled: true,
@@ -1634,7 +1671,7 @@ export default function DmPage() {
     if (characters.length === 0) {
       return {
         title: 'Crea el primer personaje',
-        description: 'Añade una ficha para preparar la party y organizar la sesión.',
+        description: 'Añade una ficha para preparar el grupo y organizar la sesión.',
         actionLabel: 'Crear personaje',
         onAction: () => navigate('/forja'),
       };
@@ -1649,7 +1686,7 @@ export default function DmPage() {
     }
     if (activePoll) {
       return {
-        title: 'La party tiene una decisión abierta',
+        title: 'El grupo tiene una decisión abierta',
         description: activePoll.question,
         actionLabel: 'Ver decisión',
         onAction: openSessionFocus,
@@ -1658,14 +1695,14 @@ export default function DmPage() {
     if (helpRequestedCharacters.length > 0) {
       return {
         title: `${helpRequestedCharacters[0].name} necesita ayuda`,
-        description: 'Revisa la preparación de la party antes de empezar.',
-        actionLabel: 'Revisar party',
+        description: 'Revisa la preparación del grupo antes de empezar.',
+        actionLabel: 'Revisar grupo',
         onAction: openPartyWorkspace,
       };
     }
     if (needsAttention.length > 0) {
       return {
-        title: 'Revisa el estado de la party',
+        title: 'Revisa el estado del grupo',
         description: `${needsAttention[0].character.name} tiene recursos o PG que requieren atención.`,
         actionLabel: 'Revisar personajes',
         onAction: openPartyWorkspace,
@@ -1692,7 +1729,7 @@ export default function DmPage() {
       };
     }
     return {
-      title: 'La party está lista para jugar',
+      title: 'El grupo está listo para jugar',
       description: 'Inicia la sesión para abrir una vista enfocada en el turno, la escena y las misiones.',
       actionLabel: 'Iniciar partida',
       onAction: startSession,
@@ -1778,14 +1815,6 @@ export default function DmPage() {
             >
               <Icon name="menu_book" size={18} />
             </button>
-            <button
-              type="button"
-              onClick={() => navigate('/mesa?preview=dm')}
-              className="inline-flex min-h-11 items-center gap-xs rounded bg-semantic-magic/15 px-md text-label-lg text-semantic-magic hover:bg-semantic-magic/25"
-            >
-              <Icon name="visibility" size={16} />
-              <span>Vista de jugador</span>
-            </button>
           </div>
         </div>
       </header>
@@ -1865,7 +1894,7 @@ export default function DmPage() {
               onRevealClue={revealSessionClue}
               onAddDecision={addCampaignDecision}
               onOpenCombat={npc => navigate('/combate', { state: npc?.name ? { npc, campaign: activeCampaign?.id || 'baldur' } : null })}
-              onOpenPlayerView={() => window.open('/mesa?projector=1', 'dm-projector', 'popup=yes,width=1280,height=800')}
+              onOpenProjector={() => window.open('/mesa?projector=1', 'dm-projector', 'popup=yes,width=1280,height=800')}
             />
           </>
         )}
@@ -1916,6 +1945,22 @@ export default function DmPage() {
           </section>
         )}
 
+        {dmArea === 'mesa' && (
+          <nav aria-label="Administración de la campaña" className="flex flex-wrap gap-xs">
+            <button type="button" onClick={() => navigate('/#exploracion-grupo')}
+              className="action-button action-button--quiet min-h-11">
+              <Icon name="visibility" size={18} /> Abrir exploración del grupo
+            </button>
+            <button type="button" onClick={() => navigate('/#diario-grupo')}
+              className="action-button action-button--quiet min-h-11">
+              <Icon name="menu_book" size={18} /> Administrar diario del grupo
+            </button>
+            <button type="button" onClick={() => navigate('/#botin-compartido')}
+              className="action-button action-button--quiet min-h-11">
+              <Icon name="savings" size={18} /> Administrar botín compartido
+            </button>
+          </nav>
+        )}
         {dmArea === 'mesa' && <Camp dm heroes={characters.filter(h=>topics.attendance[h.id]!==false)}/>}
         {dmArea === 'mesa' && <details className="rounded-lg border-subtle bg-surface-1 p-md">
           <summary className="cursor-pointer text-accent-gold">Progresión · {campaignState.progression === 'milestones' ? 'Hitos' : 'Experiencia'}</summary>
@@ -2058,7 +2103,7 @@ export default function DmPage() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-xs text-body-sm text-text-secondary">Las decisiones de la party aparecerán aquí.</p>
+                    <p className="mt-xs text-body-sm text-text-secondary">Las decisiones del grupo aparecerán aquí.</p>
                   )}
                 </article>
               </div>
@@ -2524,7 +2569,7 @@ export default function DmPage() {
             ? 'grid grid-cols-1 items-start gap-lg scroll-mt-24'
             : 'hidden'}
         >
-          {/* Party en vivo */}
+          {/* Grupo en vivo */}
           <section hidden={dmArea !== 'mesa'} className={dmArea === 'mesa' ? 'flex flex-col gap-md' : 'hidden'}>
             {activeCampaign?.isRemote && activeCampaign.role === 'owner' && (
               <details className="rounded-lg border border-outline/30 bg-surface-1 p-sm">
@@ -2679,7 +2724,7 @@ export default function DmPage() {
               </details>
             )}
             <h2 className="epic-heading text-title-md text-accent-gold">
-              Party en Vivo ({characters.filter((hero) => topics.attendance[hero.id] !== false).length}/{characters.length})
+              Grupo en vivo ({characters.filter((hero) => topics.attendance[hero.id] !== false).length}/{characters.length})
             </h2>
             {characters.length === 0 ? (
               <EmptyState
@@ -2687,7 +2732,7 @@ export default function DmPage() {
                 loading={isCampaignLoading}
                 title={isCampaignLoading
                   ? 'Cargando personajes'
-                  : 'Aún no hay personajes en la party'}
+                  : 'Aún no hay personajes en el grupo'}
                 description={isCampaignLoading
                   ? 'Espera un momento mientras se cargan las fichas de la campaña.'
                   : 'Crea la primera ficha o importa personajes para preparar la sesión.'}
@@ -2872,7 +2917,7 @@ export default function DmPage() {
                   <details className="rounded bg-surface-2 px-sm">
                     <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-sm text-label-sm text-text-secondary">
                       Asignar a personajes
-                      <span>{questForm.characterIds.length ? `${questForm.characterIds.length} seleccionados` : 'Toda la party'}</span>
+                      <span>{questForm.characterIds.length ? `${questForm.characterIds.length} seleccionados` : 'Todo el grupo'}</span>
                     </summary>
                     <div className="grid grid-cols-1 gap-xs pb-sm sm:grid-cols-2">
                       {characters.map((character) => (
@@ -2898,7 +2943,7 @@ export default function DmPage() {
                       checked={questForm.publish}
                       onChange={(event) => setQuestForm((current) => ({ ...current, publish: event.target.checked }))}
                     />
-                    Compartir misión y progreso con la party
+                    Compartir misión y progreso con el grupo
                   </label>
                   <button
                     type="submit"
@@ -2951,7 +2996,7 @@ export default function DmPage() {
                       <p className="text-label-sm text-text-muted">
                         {q.characterIds?.length
                           ? `Asignada a: ${characters.filter((character) => q.characterIds.includes(character.id)).map((character) => character.name).join(', ')}`
-                          : 'Asignada a toda la party'}
+                          : 'Asignada a todo el grupo'}
                         {' · '}
                         {topics.playerQuests.some((item) => item.id === q.id) ? 'Visible para jugadores' : 'Privada'}
                       </p>
@@ -3322,7 +3367,7 @@ export default function DmPage() {
                 <section className="rounded-lg border border-semantic-magic/35 bg-semantic-magic/5 p-md">
                   <h3 className="text-label-lg font-semibold text-semantic-magic">Resumen visible para jugadores</h3>
                   <p className="mt-xs text-label-sm text-text-secondary">
-                    Solo estos campos aparecen en el grupo de aventureros. Mantén aquí la información que la party ya conoce; las notas privadas y los secretos no se comparten.
+                    Solo estos campos aparecen en la mesa de aventureros. Mantén aquí la información que el grupo ya conoce; las notas privadas y los secretos no se comparten.
                   </p>
                   <div className="mt-sm grid grid-cols-1 gap-sm lg:grid-cols-2">
                     {[
@@ -3346,7 +3391,7 @@ export default function DmPage() {
                 </section>
 
                 <section className="rounded-lg border border-accent-gold/35 bg-accent-gold/5 p-md">
-                  <h3 className="text-label-lg font-semibold text-accent-gold">Tablero y escena para la party</h3>
+                  <h3 className="text-label-lg font-semibold text-accent-gold">Tablero y escena para el grupo</h3>
                   <p className="mt-xs text-label-sm text-text-secondary">
                     Revisa el texto antes de publicarlo. Las pistas y la escena se registran en los diarios de los presentes.
                   </p>
@@ -3468,7 +3513,7 @@ export default function DmPage() {
                   <div className="flex flex-col gap-xs">
                     <h3 className="text-label-lg font-semibold text-accent-gold">Reparto de botín</h3>
                     <p className="text-label-sm text-text-secondary">
-                      La party marca lo que le interesa. Al asignarlo, el objeto se añade al inventario del personaje.
+                      El grupo marca lo que le interesa. Al asignarlo, el objeto se añade al inventario del personaje.
                     </p>
                     <form onSubmit={addLootOffer} className="flex flex-col gap-xs sm:flex-row">
                       <input
@@ -3521,7 +3566,7 @@ export default function DmPage() {
                         compact
                         icon="redeem"
                         title="Aún no hay botín publicado"
-                        description="Añade un objeto arriba para que la party indique su interés."
+                        description="Añade un objeto arriba para que el grupo indique su interés."
                       />
                     )}
                   </div>
@@ -3529,7 +3574,7 @@ export default function DmPage() {
 
                 <section className="grid grid-cols-1 gap-md lg:grid-cols-2">
                   <div className="rounded-lg border-subtle bg-surface-1 p-md">
-                    <h3 className="text-label-lg font-semibold text-semantic-magic">Decisiones de la party</h3>
+                    <h3 className="text-label-lg font-semibold text-semantic-magic">Decisiones del grupo</h3>
                     <form onSubmit={addCampaignDecision} className="mt-sm flex flex-col gap-xs">
                       <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
                         Decisión que debe quedar en la crónica

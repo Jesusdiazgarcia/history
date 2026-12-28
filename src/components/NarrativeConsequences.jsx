@@ -214,7 +214,7 @@ export default function NarrativeConsequences({ topics, onSubmit }) {
         </ul>
       ) : (
         <p className="mt-sm text-label-sm text-text-muted">
-          Aún no hay consecuencias registradas. Las decisiones sin efecto quedan en la crónica de la party.
+          Aún no hay consecuencias registradas. Las decisiones sin efecto quedan en la crónica del grupo.
         </p>
       )}
     </section>

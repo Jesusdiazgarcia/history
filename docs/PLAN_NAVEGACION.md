@@ -1,6 +1,6 @@
 # Death & Plays · Fase de diseño de la navegación
 
-**Estado** · Propuesta previa a la implementación. Las rutas citadas existen en el proyecto. Los nombres, la distribución y los objetivos de uso que se proponen todavía deben probarse.
+**Estado** · Implementación local de las fases 0–6. Las tablas siguientes conservan el diagnóstico y los criterios originales; los cambios actuales y las comprobaciones reales se resumen al final. No representa una prueba con jugadores nuevos ni una sesión remota de dos cuentas.
 
 ## Decisión principal
 
@@ -121,4 +121,10 @@ Orden sugerido en **Más del jugador** · Personajes, Equipo si no está en la b
 | Destinos internos y regreso | [navigation.js](../src/utils/navigation.js), [SheetPage.jsx](../src/pages/SheetPage.jsx), [InventoryPanel.jsx](../src/components/sheet/InventoryPanel.jsx) |
 | Partida, director y combate | [TablePage.jsx](../src/pages/TablePage.jsx), [DmPage.jsx](../src/pages/DmPage.jsx), [CombatPage.jsx](../src/pages/CombatPage.jsx), [pruebas de combate](../src/utils/combatNavigation.test.js) |
 
-Esta fase documenta el diagnóstico y las decisiones que conviene validar. Los recorridos y las cifras son criterios para las pruebas futuras. No representan mediciones de usuarios.
+## Estado de verificación
+
+Comprobado localmente en Chromium con datos ficticios a 320, 390, 768, 959, 960 y 1440 px. La Mesa mostró el inicio de una escena corta sin desplazarse; no hubo desbordamiento horizontal. También se comprobó selección de ficha, navegación a Crónica, estado correcto cuando existe una escena publicada, menú Más, preferencia de texto al 120 %, Escape y retorno del foco, vista de mesa, continuidad del Director con posición de lectura, y apertura de un destino dentro de dos secciones plegables.
+
+Las pruebas unitarias de navegación y estados afectados pasan. No se verificaron con una cuenta remota independiente la invitación, las asignaciones ni Realtime, y no se hizo una prueba moderada de usabilidad. Esos límites se mantienen explícitos; las observaciones de Chromium son de recorridos simulados con datos de prueba.
+
+Cambios aplicados: se conserva la barra híbrida; Crear deja de repetirse en Más cuando ya está disponible desde Personajes; Preferencias y Buscar quedan en los controles inferiores de Más en móvil y Cuenta permanece visible como estado de sesión en la cabecera. El jugador conserva una entrada directa a Crónica. El DM vuelve a Narrar/Preparar/Grupo según su contexto de campaña y usa una vista pública distinta de la proyección. Los anclajes desde Grupo abren tanto el desplegable destino como sus contenedores. Los nombres visibles del grupo se unificaron en español.

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useGame } from '../context/GameContext';
+import { openNavigationDetails } from './navigationTargets';
 
 const mobileQuery = window.matchMedia('(max-width: 959px)');
 function subscribeMobile(notify) {
@@ -41,7 +42,7 @@ export function useRouteMemory() {
     const restore = () => {
       const anchor = hash && (!saved || navigationType !== 'POP') && document.getElementById(hash.slice(1));
       if (anchor) {
-        if (anchor.tagName === 'DETAILS') anchor.setAttribute('open', '');
+        openNavigationDetails(anchor);
         if (anchor.hasAttribute('tabindex')) anchor.focus({ preventScroll: true });
         anchor.scrollIntoView({block:'start',behavior:'instant'});
         const header = anchor.closest('.travel-shell > div')?.querySelector('header.sticky');
@@ -95,10 +96,4 @@ export function useVisitState(name, initial, resetOnVisit = false) {
     };
   }, [key, name, value]);
   return [value, setValue];
-}
-
-export function readRecentHeroId(campaignId) {
-  try {
-    return JSON.parse(localStorage.getItem('dd5e-recent-characters-v1') || '{}')?.[campaignId];
-  } catch { return null; }
 }

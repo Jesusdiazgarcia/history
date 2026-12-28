@@ -5,6 +5,7 @@ import Atmosphere, { SoundControls } from './components/Atmosphere';
 import { GameProvider, useGame } from './context/GameContext';
 import Icon from './components/Icon';
 import AdventureNav from './components/AdventureNav';
+import InstallAppButton from './components/InstallAppButton';
 import { useRouteMemory } from './utils/navigation';
 import PageSkeleton from './components/PageSkeleton';
 import ContextualLearning from './components/ContextualLearning';
@@ -124,12 +125,12 @@ function readAccessibilitySettings() {
 
 function AccessibilityControls() {
   const location = useLocation();
-  const { activeCampaign } = useGame();
+  const { activeCampaign, toast } = useGame();
   const isProjector = location.pathname === '/mesa' &&
     new URLSearchParams(location.search).get('projector') === '1';
   const positionClass = isProjector ? 'hidden' : 'static';
   const [settings, setSettings] = useState(readAccessibilitySettings);
-  const [isOpen, setIsOpen] = useState(false);
+  const preferences = useRef(null);
   const themeKey = `dd5e-theme-v1-${activeCampaign?.id || 'default'}`;
   useEffect(() => {
     document.documentElement.style.fontSize = `${settings.textScale}%`;
@@ -143,17 +144,18 @@ function AccessibilityControls() {
 
   return (
     <div className={`${positionClass} z-40`}>
-      <section
-        id="accessibility-settings"
-        aria-label="Preferencias de apariencia y accesibilidad"
-        className={`${isOpen ? 'absolute right-0 top-full z-50 mt-xs md:static md:mb-xs md:mt-0' : 'hidden'} w-[min(20rem,calc(100vw-2rem))] max-h-[75dvh] overflow-auto rounded-lg border-subtle bg-surface-1 p-md shadow-xl`}
+      <dialog
+        ref={preferences} id="accessibility-settings" aria-label="Preferencias"
+        onClick={event => { if (event.target === event.currentTarget) preferences.current.close(); }}
+        className="m-auto w-[min(25rem,calc(100vw-2rem))] max-h-[85dvh] overflow-auto rounded-lg border-subtle bg-surface-1 text-text-primary shadow-xl backdrop:bg-black/70"
       >
+        <div className="p-md">
           <div className="flex items-center justify-between gap-sm">
             <h2 className="text-label-lg font-semibold text-text-primary">Preferencias</h2>
             <button
               type="button"
-              onClick={() => setIsOpen(false)}
-              aria-label="Cerrar preferencias de accesibilidad"
+              onClick={() => preferences.current.close()}
+              aria-label="Cerrar preferencias"
               className="min-h-11 min-w-11 rounded bg-surface-2 text-text-secondary"
             >
               ×
@@ -191,17 +193,18 @@ function AccessibilityControls() {
           </div>
           <SoundControls />
           <CampaignThemeControls key={themeKey} themeKey={themeKey} />
-      </section>
+          <InstallAppButton toast={toast} />
+        </div>
+      </dialog>
       <button
         type="button"
-        aria-label="Abrir preferencias de apariencia y accesibilidad"
-        aria-expanded={isOpen}
-        aria-controls={isOpen ? 'accessibility-settings' : undefined}
-        onClick={() => setIsOpen((open) => !open)}
+        aria-label="Preferencias" title="Preferencias"
+        aria-haspopup="dialog" aria-controls="accessibility-settings"
+        onClick={() => preferences.current.showModal()}
         className="inline-flex min-h-11 min-w-11 items-center justify-center gap-xs rounded border border-accent-gold/50 bg-surface-2 px-sm text-accent-gold md:rounded-full md:bg-surface-1 md:px-0 md:shadow-lg"
       >
-        <Icon name="accessibility_new" size={20} />
-        <span className="text-label-sm md:sr-only">Apariencia</span>
+        <Icon name="settings" size={20} />
+        <span className="text-label-sm min-[960px]:sr-only">Preferencias</span>
       </button>
     </div>
   );
@@ -483,6 +486,7 @@ function AdventureRoutes() {
       <Route path="/dm" element={member ? <Navigate replace to="/mesa" /> : <DmPage />} />
       <Route path="/mesa" element={<TablePage />} />
       <Route path="/aprender" element={<PracticePage />} />
+      <Route path="/campanas" element={<RosterPage campaignsOnly />} />
       <Route path="/cuenta" element={<AccountPage />} />
       <Route path="/cuenta/crear" element={<AccountPage key="crear" />} />
       <Route path="/cuenta/entrar" element={<AccountPage key="entrar" />} />

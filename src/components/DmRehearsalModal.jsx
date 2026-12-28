@@ -139,7 +139,7 @@ export default function DmRehearsalModal({ scenario, characters, onClose }) {
         ) : (
           <div className="mt-md flex flex-col gap-sm">
             <p className="text-body-sm text-text-secondary">
-              Practica iniciativa, orden y ritmo de turnos con una copia temporal de la party y del borrador.
+              Practica iniciativa, orden y ritmo de turnos con una copia temporal del grupo y del borrador.
             </p>
             <div className="flex flex-wrap gap-xs">
               <button type="button" onClick={startEncounter} className="min-h-11 rounded bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold">

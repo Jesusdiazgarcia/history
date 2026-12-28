@@ -4,7 +4,7 @@ import BeginnerTip from './BeginnerTip';
 import { formatPublicSharePreview } from '../utils/sessionWrapUp';
 
 /**
- * Vista previa aislada de cierre de sesión (privada del DM vs pública para la party).
+ * Vista previa aislada de cierre de sesión (privada del DM vs pública para el grupo).
  * No publica ni reparte recompensas por sí misma; recibe el resultado de analyzeSessionWrapUp().
  */
 export default function SessionWrapUpPreview({

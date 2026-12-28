@@ -39,6 +39,7 @@ export function resolvePlayerTableStatus({
     (typeof recap?.objective === 'string' && recap.objective.trim()) ||
     objectives[0] ||
     '';
+  const hasPublishedScene = typeof board?.sceneText === 'string' && board.sceneText.trim().length > 0;
 
   if (!selectedCharacter) {
     return {
@@ -238,7 +239,9 @@ export function resolvePlayerTableStatus({
     whoActs,
     expected: knownObjective
       ? 'Sigue la escena con el grupo y participa cuando el DM te pida una tirada o decisión.'
-      : 'Espera a que el DM publique la siguiente escena, objetivo o votación.',
+      : hasPublishedScene
+        ? 'Continúa la escena compartida y participa cuando el DM te pida una tirada o decisión.'
+        : 'Espera a que el DM publique la siguiente escena, objetivo o votación.',
     knownObjective,
     blockedReason: '',
     nextStep: 'Puedes consultar tus misiones activas o enviar un aviso rápido al DM.',

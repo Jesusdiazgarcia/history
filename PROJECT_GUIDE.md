@@ -22,20 +22,29 @@
 
 | Ruta | Apartado | Para qué sirve |
 | --- | --- | --- |
-| `/` | Inicio / Grupo | Elegir campaña y rol, consultar personajes y abrir las acciones de campaña. |
-| `/#personajes` | Personajes | Buscar, filtrar, ordenar, importar y abrir fichas. |
+| `/` | Inicio | Elegir la vista, cambiar de campaña y continuar la partida según su estado. |
+| `/campanas` | Campañas | Cambiar, crear, unirse por código, invitar y gestionar respaldos según permisos. |
+| `/#personajes` | Personajes | Elegir con quién jugar, abrir fichas e importar o exportar personajes. |
 | `/forja` | Forja | Crear un personaje con un proceso guiado. |
 | `/hoja/:id` | Ficha | Consultar y administrar un personaje. |
 | `/grimorio/:id` | Grimorio | Consultar y administrar los conjuros de un personaje. |
 | `/combate` | Combate | Preparar y resolver encuentros tácticos. |
-| `/dm` | Campaña / DM | Preparar, narrar y administrar la campaña como DM. |
+| `/dm` | Director | Preparar, Narrar y Grupo. Las rutas `?area=director` y `?area=mesa` abren Narrar y Grupo. |
 | `/mesa` | Mesa del jugador | Ver el estado compartido y participar en la sesión. |
+| `/mesa?area=cronica` | Crónica | Abrir directamente el diario, el botín y el historial compartido. |
+| `/mesa?preview=dm` | Vista de mesa | Consultar lo compartido y regresar al punto de partida sin tomar el control de una ficha. |
 | `/mesa?projector=1` | Proyector | Mostrar contenido público de la mesa sin navegación de control. |
 | `/aprender` | Aprender | Practicar tiradas y consultar minitutoriales sin alterar la campaña. |
 | `/cuenta` | Cuenta | Vincular una sesión invitada, iniciar sesión o transferir campañas locales. |
 | `/cuenta/recuperar` | Recuperar acceso | Establecer una contraseña nueva desde el enlace de Supabase. |
 
-La navegación principal adapta sus accesos al rol y al personaje seleccionado. En móvil usa una barra compacta; **Más** contiene destinos secundarios. En la pantalla inicial, **Gestión** agrupa la ayuda de inicio, la cuenta y preferencias como instalación, guía y sonido.
+La barra mantiene cinco posiciones en ambos formatos. Para un jugador con ficha son **Inicio, Ficha, Mesa, Grimorio o Equipo y Más**. El centro también indica una solicitud, el turno o una salvación. Consultar otra ficha conserva la selección de Mesa. Sin personaje elegido, Personajes y Crear/Aprender ocupan los accesos válidos. Para el DM son **Inicio, Director, Vista de mesa, Combate y Más**; el ojo se llama «Vista» en móvil.
+
+**Más → Campañas** abre el selector, unión, invitaciones y respaldos. **Más → Personajes** lleva al listado; al abrirlo también se puede crear una ficha. El enlace antiguo `/#gestion` sigue funcionando, pero las herramientas de partida se encuentran en Inicio y el DM puede llegar a Exploración, Diario o Botín desde **Director → Grupo**. No se duplica un acceso a Crear cuando el jugador ya tiene personaje.
+
+En móvil, el nombre de cuenta y el estado de sesión permanecen visibles en la cabecera; Cuenta, Buscar y Preferencias se abren desde Más. En escritorio, Cuenta, Buscar y Preferencias quedan directamente en la cabecera. Preferencias incluye apariencia, accesibilidad, sonido, guía e instalación cuando esté disponible. **Aprender → Cómo empezar** vuelve a abrir la guía inicial.
+
+El Director recuerda Preparar, Narrar o Grupo por campaña. Un parámetro válido como `?area=director` abre explícitamente Narrar; una pestaña ya abierta conserva su última sección antes de recurrir a la preferencia de cuenta. Vista de mesa vuelve a esa sección y posición. Proyectar mesa permanece como una acción independiente.
 
 ## Apartados y funciones
 
@@ -45,8 +54,8 @@ Es la entrada para escoger con qué campaña y rol se va a trabajar. Presenta un
 
 - Crear una campaña local/remota, cambiar de campaña, unirse mediante invitación y compartir o renovar la invitación del DM.
 - Elegir entre la perspectiva de DM y jugador. En una campaña compartida, la membresía limita el rol; el selector no concede permisos de base de datos.
-- Buscar, filtrar y ordenar personajes; marcar favoritos y abrir ficha o Grimorio.
-- Crear una ficha nueva, importar/exportar fichas y gestionar la portada/tema de campaña según permisos.
+- Desplegar Personajes para marcar favoritos, elegir con quién jugar y abrir una ficha, su Equipo o su Grimorio.
+- Abrir **Campañas** para cambiar, crear o unirse a una campaña, invitar y gestionar respaldos. En Personajes se crea una ficha nueva y se importan/exportan fichas.
 - Consultar diario, botín, recompensas e historial de campaña, además de exportar/restaurar respaldos.
 - Abrir búsqueda global con `Ctrl+K`.
 

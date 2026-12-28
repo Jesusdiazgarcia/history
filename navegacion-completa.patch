@@ -1,0 +1,176 @@
+diff --git a/src/App.jsx b/src/App.jsx
+index f0a76b5..69298c3 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -21,6 +21,7 @@ const DmPage = lazy(() => import('./pages/DmPage'));
+ const TablePage = lazy(() => import('./pages/TablePage'));
+ const PracticePage = lazy(() => import('./pages/PracticePage'));
+ const AccountPage = lazy(() => import('./pages/AccountPage'));
++const CampaignsPage = lazy(() => import('./pages/CampaignsPage'));
+ 
+ const TOAST_BORDER = {
+   gold: 'border-accent-gold',
+@@ -519,6 +520,7 @@ function AdventureRoutes() {
+       <Route path="/dm" element={member ? <Navigate replace to="/mesa" /> : <DmPage />} />
+       <Route path="/mesa" element={<TablePage />} />
+       <Route path="/aprender" element={<PracticePage />} />
++      <Route path="/campanas" element={<CampaignsPage />} />
+       <Route path="/cuenta" element={<AccountPage />} />
+       <Route path="/cuenta/crear" element={<AccountPage key="crear" />} />
+       <Route path="/cuenta/entrar" element={<AccountPage key="entrar" />} />
+diff --git a/src/components/AdventureNav.jsx b/src/components/AdventureNav.jsx
+index 4b018da..4d89959 100644
+--- a/src/components/AdventureNav.jsx
++++ b/src/components/AdventureNav.jsx
+@@ -66,6 +66,7 @@ export default function AdventureNav({ children }) {
+     if (path.endsWith('#equipo')) return path === pathname + hash;
+     if (path.startsWith('/mesa')) return onTable;
+     if (path.endsWith('#salvacion')) return false;
++    if (mobile && !dm && hash === '#equipo' && path === pathname) return !links.some(([p]) => p === pathname + hash);
+     if (path === '/#personajes' && pathname.startsWith('/hoja/')) {
+       return !mobile && !dm && links[3][0] !== pathname;
+     }
+diff --git a/src/pages/CampaignsPage.jsx b/src/pages/CampaignsPage.jsx
+new file mode 100644
+index 0000000..92acef5
+--- /dev/null
++++ b/src/pages/CampaignsPage.jsx
+@@ -0,0 +1,49 @@
++import { useState } from 'react';
++import { Link } from 'react-router-dom';
++import { useGame } from '../context/GameContext';
++import Icon from '../components/Icon';
++
++export default function CampaignsPage() {
++  const { campaigns, activeCampaign, switchCampaign, createCampaign } = useGame();
++  const [name, setName] = useState('');
++  const [busy, setBusy] = useState(false);
++  const create = async event => {
++    event.preventDefault();
++    setBusy(true);
++    try {
++      if (await createCampaign(name)) setName('');
++    } finally {
++      setBusy(false);
++    }
++  };
++  return (
++    <main className="mx-auto grid max-w-xl gap-md px-md py-lg">
++      <h1 className="font-display text-display-lg text-accent-gold">Campañas</h1>
++      <ul className="grid gap-sm">
++        {campaigns.map(campaign => {
++          const current = campaign.id === activeCampaign?.id;
++          return (
++            <li key={campaign.id}>
++              <button type="button" aria-pressed={current} onClick={() => switchCampaign(campaign.id)}
++                className={`flex min-h-14 w-full items-center gap-sm rounded border bg-surface-1 px-md text-left ${current ? 'border-accent-gold text-accent-gold' : 'border-outline/30'}`}>
++                <Icon name="map" size={20} />
++                <span className="min-w-0 flex-1 break-words">{campaign.name}</span>
++                {current && <span className="text-label-sm">Activa</span>}
++              </button>
++            </li>
++          );
++        })}
++      </ul>
++      <form onSubmit={create} className="grid gap-xs">
++        <label htmlFor="campaign-name" className="text-body-sm text-text-secondary">Nueva campaña</label>
++        <div className="flex gap-xs">
++          <input id="campaign-name" value={name} onChange={e => setName(e.target.value)}
++            className="min-h-11 min-w-0 flex-1 rounded border border-outline/30 bg-surface-2 px-sm" />
++          <button type="submit" disabled={busy || !name.trim()}
++            className="min-h-11 rounded bg-accent-gold px-md font-semibold text-canvas disabled:opacity-50">Crear</button>
++        </div>
++      </form>
++      <Link to="/cuenta" className="min-h-11 py-sm text-accent-gold">Campañas en la nube y cuenta</Link>
++    </main>
++  );
++}
+diff --git a/src/pages/RosterPage.jsx b/src/pages/RosterPage.jsx
+index 471a40b..8936910 100644
+--- a/src/pages/RosterPage.jsx
++++ b/src/pages/RosterPage.jsx
+@@ -13,7 +13,6 @@ import AppHeader from '../components/AppHeader';
+ import SetupChecklist from '../components/SetupChecklist';
+ import MechanicHelp from '../components/MechanicHelp';
+ import { readHeroId, useMobileLayout } from '../utils/navigation';
+-import BeginnerModeToggle from '../components/BeginnerModeToggle';
+ import WelcomeTutorial from '../components/WelcomeTutorial';
+ import { CampaignActivity } from '../components/CampaignAccess';
+ import { pendingInvite, saveInvite, clearInvite } from '../utils/inviteLinks';
+@@ -129,8 +128,6 @@ export default function RosterPage() {
+     replaceCharacters,
+     restParty,
+     toast,
+-    soundEnabled,
+-    toggleSound,
+     campaigns,
+     activeCampaign,
+     switchCampaign,
+@@ -1059,25 +1056,15 @@ export default function RosterPage() {
+                 </button>
+                 <button
+                   type="button"
+-                  onClick={() => navigate('/cuenta')}
++                  onClick={() => navigate('/campanas')}
+                   className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+                 >
+-                  <Icon name="person" size={18} />
+-                  Cuenta y campañas
++                  <Icon name="map" size={18} />
++                  Campañas
+                 </button>
+                 {mobile && coverActions}
+                 {mobile && replayDragon}
+                 <InstallAppButton toast={toast} />
+-                <BeginnerModeToggle className="w-full justify-start" showLabel />
+-                <button
+-                  type="button"
+-                  onClick={toggleSound}
+-                  aria-label={soundEnabled ? 'Silenciar sonidos' : 'Activar sonidos'}
+-                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+-                >
+-                  <Icon name={soundEnabled ? 'volume_up' : 'volume_off'} size={18} />
+-                  {soundEnabled ? 'Silenciar sonidos' : 'Activar sonidos'}
+-                </button>
+                 <div className="my-xs border-t border-outline/30" />
+                 <button
+                   type="button"
+diff --git a/src/utils/adventureRoutes.js b/src/utils/adventureRoutes.js
+index 634f95e..af5afbf 100644
+--- a/src/utils/adventureRoutes.js
++++ b/src/utils/adventureRoutes.js
+@@ -14,9 +14,9 @@ export function adventureRoutes({ mobile, dm, hero, playing, myTurn, save, remot
+     myTurn ? 'bolt' : 'casino',
+   ];
+   const links = dm
+-    ? [home, ['/dm', 'Campaña', 'shield_person'], table, ['/combate', 'Combate', 'swords']]
++    ? [home, ['/dm', 'Director', 'shield_person'], table, ['/combate', 'Combate', 'swords']]
+     : mobile && hero
+-      ? [home, sheet, table, spells || group]
++      ? [home, sheet, table, spells || [sheet[0] + '#equipo', 'Equipo', 'backpack']]
+       : [home, group, table, spells || sheet || create];
+ 
+   const more = [
+@@ -26,7 +26,8 @@ export function adventureRoutes({ mobile, dm, hero, playing, myTurn, save, remot
+     spells,
+     mobile && hero && [sheet[0] + '#equipo', 'Equipo', 'backpack'],
+     ['/forja', 'Crear personaje', 'person_add'],
+-    ['/#gestion', 'Gestión de campaña', 'inventory_2'],
++    ['/campanas', 'Campañas', 'map'],
++    ['/#gestion', 'Herramientas de campaña', 'inventory_2'],
+     ['/aprender', 'Aprender a jugar', 'school'],
+     mobile && ['/cuenta', 'Mi cuenta', 'person_outline'],
+   ].filter(item => item && !links.some(([path]) => path === item[0]));
+diff --git a/src/utils/adventureRoutes.test.js b/src/utils/adventureRoutes.test.js
+index fb712e5..e7e4f8c 100644
+--- a/src/utils/adventureRoutes.test.js
++++ b/src/utils/adventureRoutes.test.js
+@@ -14,7 +14,7 @@ describe('Navegación de aventura', () => {
+     expect(paths(adventureRoutes({ ...mobile, dm: true }).links)).toEqual(['/', '/dm', '/mesa', '/combate']);
+   });
+   it('evita accesos duplicados cuando no hay magia o todavía no hay ficha', () => {
+-    expect(paths(adventureRoutes({ ...mobile, hero: fighter }).links)).toEqual(['/', '/hoja/p2', '/mesa', '/#personajes']);
++    expect(paths(adventureRoutes({ ...mobile, hero: fighter }).links)).toEqual(['/', '/hoja/p2', '/mesa', '/hoja/p2#equipo']);
+     expect(paths(adventureRoutes({ mobile: true }).links)).toEqual(['/', '/#personajes', '/mesa', '/forja']);
+   });
+   it('muestra el turno y distingue las salvaciones de la ficha local', () => {

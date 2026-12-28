@@ -127,4 +127,17 @@ describe('tableStatus', () => {
     ];
     expect(dedupePublishedRecaps(recap, publishedRecaps).map((item) => item.id)).toEqual(['r1']);
   });
+
+  it('does not tell players to wait for a scene when the DM has already published one', () => {
+    const published = resolvePlayerTableStatus({
+      selectedCharacter: hero,
+      board: { sceneTitle: 'La cripta', sceneText: 'Una luz azul se mueve detrás de la puerta.' },
+      recap: {},
+    });
+    const empty = resolvePlayerTableStatus({ selectedCharacter: hero, board: {}, recap: {} });
+
+    expect(published.expected).toMatch(/continúa la escena compartida/i);
+    expect(published.expected).not.toMatch(/espera.*publique/i);
+    expect(empty.expected).toMatch(/espera.*publique/i);
+  });
 });

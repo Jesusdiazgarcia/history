@@ -179,11 +179,11 @@ export default function SheetPage() {
     isCampaignLoading,
   } = useGame();
   const char = characters.find((c) => c.id === id);
-  const recentCharacterId = char?.id;
   const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.isRemote ? combatUserId + ':' : ''}${activeCampaign?.id || 'baldur'}-${id}`;
   const quickSkillsKey = `dd5e-quick-skills-v1-${activeCampaign?.id || 'baldur'}-${id}`;
   const { hash } = useLocation();
-  const [tab, setTab] = useVisitState('sheetTab', ['#progreso', '#equipo'].includes(hash) ? 'equipo' : 'combate', true);
+  const tab = ({ '#equipo': 'equipo', '#progreso': 'equipo', '#atributos': 'atributos', '#magia': 'magia' })[hash] || 'combate';
+  const setTab = section => navigate('#' + section);
   const [quickTurnOpen, setQuickTurnOpen] = useState(() => searchParams.get('turno') === '1');
   const [readingMode, setReadingMode] = useState(false);
   const [personalNotesState, setPersonalNotesState] = useState({ key: '', value: '' });
@@ -268,19 +268,6 @@ export default function SheetPage() {
   });
   const flashTimer = useRef(null);
 
-  useEffect(() => {
-    if (!recentCharacterId) return;
-    try {
-      const saved = JSON.parse(localStorage.getItem('dd5e-recent-characters-v1') || '{}');
-      const recentByCampaign = saved && typeof saved === 'object' && !Array.isArray(saved)
-        ? saved
-        : {};
-      recentByCampaign[activeCampaign?.id || 'baldur'] = recentCharacterId;
-      localStorage.setItem('dd5e-recent-characters-v1', JSON.stringify(recentByCampaign));
-    } catch (error) {
-      console.error('No se pudo recordar la última ficha visitada.', error);
-    }
-  }, [activeCampaign?.id, recentCharacterId]);
 
   const hitDieMatchAll = useMemo(() => [...(char?.hitDice || '').matchAll(/(\d+)d(\d+)/g)], [char?.hitDice]);
   const dieOptions = useMemo(
@@ -2625,7 +2612,7 @@ export default function SheetPage() {
                       className="sheet-print-hide inline-flex items-center gap-xs px-sm py-xs rounded bg-surface-2 border border-semantic-magic/50 text-semantic-magic text-label-sm font-semibold hover:bg-surface-hover"
                     >
                       <Icon name="auto_stories" size={14} />
-                      Abrir Grimorio
+                      Preparar conjuros en el Grimorio
                     </button>
                   )}
                   {char.concentration && (

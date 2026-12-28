@@ -94,6 +94,9 @@ export default function PracticePage() {
             Práctica sin riesgo
           </span>
           <h1 className="fantasy-title mt-xs text-title-lg text-text-primary sm:text-headline-lg">Aprende jugando</h1>
+          <button type="button" onClick={() => navigate('/?guia=1')} className="inline-flex min-h-11 items-center gap-xs text-label-lg text-accent-gold">
+            <Icon name="school" size={18} /> Cómo empezar
+          </button>
           <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
             Prueba las tiradas básicas. Nada de lo que hagas aquí cambia personajes, recursos ni la campaña.
           </p>

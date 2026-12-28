@@ -789,7 +789,7 @@ export default function DmToolsPanel({
                 rows={2}
                 value={sceneForm.description}
                 onChange={(event) => setSceneForm((current) => ({ ...current, description: event.target.value }))}
-                placeholder="Texto que verá la party al proyectar esta escena"
+                placeholder="Texto que verá el grupo al proyectar esta escena"
                 className="min-h-20 resize-y rounded bg-surface-1 px-sm py-xs text-body-sm text-text-primary"
               />
             </label>

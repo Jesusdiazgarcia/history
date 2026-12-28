@@ -1,0 +1,88 @@
+diff --git a/src/components/AdventureNav.jsx b/src/components/AdventureNav.jsx
+index 4b018da..4d89959 100644
+--- a/src/components/AdventureNav.jsx
++++ b/src/components/AdventureNav.jsx
+@@ -66,6 +66,7 @@ export default function AdventureNav({ children }) {
+     if (path.endsWith('#equipo')) return path === pathname + hash;
+     if (path.startsWith('/mesa')) return onTable;
+     if (path.endsWith('#salvacion')) return false;
++    if (mobile && !dm && hash === '#equipo' && path === pathname) return !links.some(([p]) => p === pathname + hash);
+     if (path === '/#personajes' && pathname.startsWith('/hoja/')) {
+       return !mobile && !dm && links[3][0] !== pathname;
+     }
+diff --git a/src/pages/RosterPage.jsx b/src/pages/RosterPage.jsx
+index 471a40b..40d173a 100644
+--- a/src/pages/RosterPage.jsx
++++ b/src/pages/RosterPage.jsx
+@@ -13,7 +13,6 @@ import AppHeader from '../components/AppHeader';
+ import SetupChecklist from '../components/SetupChecklist';
+ import MechanicHelp from '../components/MechanicHelp';
+ import { readHeroId, useMobileLayout } from '../utils/navigation';
+-import BeginnerModeToggle from '../components/BeginnerModeToggle';
+ import WelcomeTutorial from '../components/WelcomeTutorial';
+ import { CampaignActivity } from '../components/CampaignAccess';
+ import { pendingInvite, saveInvite, clearInvite } from '../utils/inviteLinks';
+@@ -129,8 +128,6 @@ export default function RosterPage() {
+     replaceCharacters,
+     restParty,
+     toast,
+-    soundEnabled,
+-    toggleSound,
+     campaigns,
+     activeCampaign,
+     switchCampaign,
+@@ -1068,16 +1065,6 @@ export default function RosterPage() {
+                 {mobile && coverActions}
+                 {mobile && replayDragon}
+                 <InstallAppButton toast={toast} />
+-                <BeginnerModeToggle className="w-full justify-start" showLabel />
+-                <button
+-                  type="button"
+-                  onClick={toggleSound}
+-                  aria-label={soundEnabled ? 'Silenciar sonidos' : 'Activar sonidos'}
+-                  className="inline-flex min-h-11 items-center gap-sm rounded px-sm text-left text-body-sm text-text-primary hover:bg-surface-2"
+-                >
+-                  <Icon name={soundEnabled ? 'volume_up' : 'volume_off'} size={18} />
+-                  {soundEnabled ? 'Silenciar sonidos' : 'Activar sonidos'}
+-                </button>
+                 <div className="my-xs border-t border-outline/30" />
+                 <button
+                   type="button"
+diff --git a/src/utils/adventureRoutes.js b/src/utils/adventureRoutes.js
+index 634f95e..4127df3 100644
+--- a/src/utils/adventureRoutes.js
++++ b/src/utils/adventureRoutes.js
+@@ -14,9 +14,9 @@ export function adventureRoutes({ mobile, dm, hero, playing, myTurn, save, remot
+     myTurn ? 'bolt' : 'casino',
+   ];
+   const links = dm
+-    ? [home, ['/dm', 'Campaña', 'shield_person'], table, ['/combate', 'Combate', 'swords']]
++    ? [home, ['/dm', 'Director', 'shield_person'], table, ['/combate', 'Combate', 'swords']]
+     : mobile && hero
+-      ? [home, sheet, table, spells || group]
++      ? [home, sheet, table, spells || [sheet[0] + '#equipo', 'Equipo', 'backpack']]
+       : [home, group, table, spells || sheet || create];
+ 
+   const more = [
+@@ -26,7 +26,7 @@ export function adventureRoutes({ mobile, dm, hero, playing, myTurn, save, remot
+     spells,
+     mobile && hero && [sheet[0] + '#equipo', 'Equipo', 'backpack'],
+     ['/forja', 'Crear personaje', 'person_add'],
+-    ['/#gestion', 'Gestión de campaña', 'inventory_2'],
++    ['/#gestion', 'Herramientas de campaña', 'inventory_2'],
+     ['/aprender', 'Aprender a jugar', 'school'],
+     mobile && ['/cuenta', 'Mi cuenta', 'person_outline'],
+   ].filter(item => item && !links.some(([path]) => path === item[0]));
+diff --git a/src/utils/adventureRoutes.test.js b/src/utils/adventureRoutes.test.js
+index fb712e5..e7e4f8c 100644
+--- a/src/utils/adventureRoutes.test.js
++++ b/src/utils/adventureRoutes.test.js
+@@ -14,7 +14,7 @@ describe('Navegación de aventura', () => {
+     expect(paths(adventureRoutes({ ...mobile, dm: true }).links)).toEqual(['/', '/dm', '/mesa', '/combate']);
+   });
+   it('evita accesos duplicados cuando no hay magia o todavía no hay ficha', () => {
+-    expect(paths(adventureRoutes({ ...mobile, hero: fighter }).links)).toEqual(['/', '/hoja/p2', '/mesa', '/#personajes']);
++    expect(paths(adventureRoutes({ ...mobile, hero: fighter }).links)).toEqual(['/', '/hoja/p2', '/mesa', '/hoja/p2#equipo']);
+     expect(paths(adventureRoutes({ mobile: true }).links)).toEqual(['/', '/#personajes', '/mesa', '/forja']);
+   });
+   it('muestra el turno y distingue las salvaciones de la ficha local', () => {

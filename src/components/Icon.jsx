@@ -1,6 +1,9 @@
 import { createElement } from 'react';
 import { GiCrossedSwords } from 'react-icons/gi';
 import {
+  MdSettings, MdSearch, MdPerson, MdOutlineImage, MdReplay, MdOutlineStarBorder, MdStar,
+  MdOutlineDescription, MdArrowBack, MdVolumeUp, MdVolumeOff, MdPlayArrow, MdDownload, MdUpload,
+  MdGroupAdd, MdAutorenew, MdRestartAlt, MdDarkMode, MdHistoryEdu, MdVisibilityOff, MdAdd, MdDeleteForever, MdMenuBook,
   MdNotificationsNone, MdAutoStories, MdBackpack, MdBolt, MdCheck, MdCurrencyExchange, MdDirectionsRun,
   MdExpandMore, MdExplore, MdHandshake, MdLightbulb, MdMoreHoriz, MdMusicNote,
   MdQuestionMark, MdSchool, MdShield, MdOutlineShield, MdCasino, MdPsychology,
@@ -8,10 +11,17 @@ import {
   MdTrendingUp, MdVolunteerActivism, MdClose, MdPersonOutline, MdDevices,
   MdOutlineHome, MdOutlineBadge, MdOutlineMap, MdOutlineAdminPanelSettings, MdMenu, MdArrowForward, MdOutlinePersonAdd,
   MdTheaterComedy, MdVisibility, MdPlayCircle, MdLock, MdGroups, MdHistory, MdAltRoute, MdRecordVoiceOver,
+  MdBookmark, MdCampaign, MdChevronRight, MdEditNote, MdLandscape, MdNotificationsActive,
+  MdPresentToAll, MdRefresh, MdSavings, MdGraphicEq, MdEmojiEvents,
 } from 'react-icons/md';
 
 // Las acciones, los selectores y la ayuda siguen siendo legibles sin la fuente remota.
 const symbols = new Map(Object.entries({
+  settings:MdSettings, search:MdSearch, person:MdPerson, image:MdOutlineImage, replay:MdReplay,
+  star_border:MdOutlineStarBorder, star:MdStar, description:MdOutlineDescription, arrow_back:MdArrowBack,
+  volume_up:MdVolumeUp, volume_off:MdVolumeOff, play_arrow:MdPlayArrow, download:MdDownload, upload:MdUpload,
+  group_add:MdGroupAdd, autorenew:MdAutorenew, restart_alt:MdRestartAlt, dark_mode:MdDarkMode,
+  history_edu:MdHistoryEdu, visibility_off:MdVisibilityOff, add:MdAdd, delete_forever:MdDeleteForever, menu_book:MdMenuBook,
   person_outline:MdPersonOutline, devices:MdDevices,
   home:MdOutlineHome, badge:MdOutlineBadge, map:MdOutlineMap, shield_person:MdOutlineAdminPanelSettings,
   menu:MdMenu, arrow_forward:MdArrowForward, person_add:MdOutlinePersonAdd,
@@ -25,6 +35,10 @@ const symbols = new Map(Object.entries({
   trending_up:MdTrendingUp, volunteer_activism:MdVolunteerActivism, close:MdClose,
   theater_comedy:MdTheaterComedy, visibility:MdVisibility, play_circle:MdPlayCircle, lock:MdLock,
   groups:MdGroups, history:MdHistory, alt_route:MdAltRoute, record_voice_over:MdRecordVoiceOver,
+  bookmark:MdBookmark, campaign:MdCampaign, chevron_right:MdChevronRight, edit_note:MdEditNote,
+  landscape:MdLandscape, notifications_active:MdNotificationsActive, present_to_all:MdPresentToAll,
+  progress_activity:MdAutorenew, refresh:MdRefresh, savings:MdSavings,
+  graphic_eq:MdGraphicEq, emoji_events:MdEmojiEvents, camping:MdBedtime,
 }).map(([key, glyph]) => [key, createElement(glyph, { size:'1em', style:{ display:'block' } })]));
 
 export default function Icon({ name, size = 18, className = '', fill = false }) {
