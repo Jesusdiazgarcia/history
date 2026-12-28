@@ -308,10 +308,11 @@ export default function TablePage() {
 
   const targetAllowed = activeCampaign?.role !== 'member' || !campaignState.combatSession ||
     campaignState.combatSession.mode === 'manual' ||
-    (combatUserId && campaignState.combatSession.claims[selectedCharacter?.id] === combatUserId);
+    (combatUserId && campaignState.combatSession.claims?.[selectedCharacter?.id] === combatUserId);
+  const canTarget = Boolean(!previewMode && !projectorMode && selectedCharacter && targetAllowed);
   const toggleCombatTarget = (enemyId) => {
-    if (previewMode || !selectedCharacter || !targetAllowed) return;
-    if (liveCombatants.some(c=>c.id===enemyId && c.protectedTarget)) return;
+    if (!canTarget || !liveCombatants.some(c => c.id === enemyId && c.kind === 'enemy' &&
+      !c.protectedTarget && c.healthStatus !== 'Caído')) return;
     updateCampaignState((current) => {
       const currentTargets = current.combatTargets;
       const nextTargets = currentTargets && typeof currentTargets === 'object' && !Array.isArray(currentTargets)
@@ -786,13 +787,20 @@ export default function TablePage() {
         </section>
         {tableStatus.urgent && publishedScene}
 
+        {liveTable?.map ? (
+          <SharedMap key={[campaignId, campaignState.combatSession?.id, selectedCharacter?.id].join(':')}
+            table={{ ...liveTable, combatants: liveCombatants }}
+            heroId={selectedCharacter?.id} targetId={selectedCombatTarget?.id}
+            onTarget={canTarget ? toggleCombatTarget : undefined} />
+        ) : liveCombatants.length > 0 && (
+          <p className="text-label-sm text-text-secondary">El DM aún no comparte el tablero.</p>
+        )}
         {showCombatActions && (
           <section id="acciones" tabIndex={-1} aria-label="Acciones de combate">
             <PlayerCombat key={campaignState.combatSession.id + selectedCharacter.id} hero={selectedCharacter} heroes={presentCharacters} target={selectedCombatTarget} changeTarget={toggleCombatTarget}/>
           </section>
         )}
         {!previewMode && !projectorMode && selectedCharacter && <Camp hero={selectedCharacter} heroes={presentCharacters}/>}
-        <SharedMap table={liveTable} />
         {!projectorMode && !previewMode && <PlayGuide topic="table" hero={selectedCharacter}/>}
         {!projectorMode && (
           <CooperativeActions
@@ -1009,9 +1017,7 @@ export default function TablePage() {
               <div className="mt-sm grid grid-cols-1 gap-xs sm:grid-cols-2 lg:grid-cols-3">
                 {liveCombatants.map((combatant) => {
                   const isSelectedTarget = selectedCombatTarget?.id === combatant.id;
-                  const canSelectTarget = Boolean(selectedCharacter) && targetAllowed &&
-                    !previewMode &&
-                    combatant.healthStatus !== 'Caído';
+                  const canSelectTarget = canTarget && combatant.healthStatus !== 'Caído';
                   return (
                     <article
                       key={combatant.id}

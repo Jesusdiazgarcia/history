@@ -103,7 +103,7 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
   }
   return <div className="dm-toolset">
     <CombatPrompts {...{entries,session,nameOf,setEncounter,recordUndo,changeHp,addLog}} />
-    <TacticalBoard entries={entries} activeId={active?.id} heroes={heroById} terrain={encounter.terrain}
+    <TacticalBoard sharing={!!session} entries={entries} activeId={active?.id} heroes={heroById} terrain={encounter.terrain}
       {...{nameOf,update,aim,setCover}} selectArea={ids=>{selectArea(ids);toast(ids.length+' objetivos seleccionados','gold');}} />
     <details className="table-tool">
       <summary><Icon name="lightbulb" size={19}/> Asistente del DM <small>{saves.length ? (saves.length === 1 ? '1 salvación pendiente' : saves.length+' salvaciones pendientes') : active ? nameOf(active) : 'Sin turno'}</small></summary>
