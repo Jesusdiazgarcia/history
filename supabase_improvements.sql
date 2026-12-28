@@ -350,7 +350,9 @@ begin
       and member.user_id = auth.uid()
   ) then
     return query
-    select campaign.id, campaign.name, campaign.characters, campaign.state, member.role
+    select campaign.id, campaign.name,
+      case when member.role = 'owner' then campaign.characters else '[]'::jsonb end,
+      campaign.state, member.role
     from public.campaigns campaign
     join public.campaign_members member
       on member.campaign_id = campaign.id
@@ -378,7 +380,9 @@ begin
   end if;
 
   return query
-  select campaign.id, campaign.name, campaign.characters, campaign.state, member.role
+  select campaign.id, campaign.name,
+    case when member.role = 'owner' then campaign.characters else '[]'::jsonb end,
+    campaign.state, member.role
   from public.campaigns campaign
   join public.campaign_members member
     on member.campaign_id = campaign.id

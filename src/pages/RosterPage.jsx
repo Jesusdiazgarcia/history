@@ -20,6 +20,8 @@ import { playerPrompt } from '../utils/adventureRoutes';
 import { loadEncounter } from './combat/combatData';
 import CampaignInviteDialog from '../components/CampaignInviteDialog';
 import CampaignHistoryPanel from '../components/CampaignHistoryPanel';
+import CampaignCharacterSetupDialog from '../components/CampaignCharacterSetupDialog';
+import CharacterShareDialog from '../components/CharacterShareDialog';
 import { useGame } from '../context/GameContext';
 import { isTableVisited, subscribeSetupProgress } from '../utils/setupProgress';
 import {
@@ -39,6 +41,12 @@ import {
 } from '../utils/character';
 import { SKILLS } from '../data/skills';
 import { normalizeCharacter, decodeCharacterCode } from '../utils/importCharacter';
+import {
+  clearPendingCampaignCharacterSetup,
+  copyCharacterIntoCampaign,
+  readPendingCampaignCharacterSetup,
+  savePendingCampaignCharacterSetup,
+} from '../utils/campaignCharacterSetup';
 import { separateCampaignData } from '../utils/campaignState';
 import { createCampaignBackup, normalizeCampaignBackup, missingPdfNames, preparePdfRestore, withCampaignPdfs } from '../utils/campaignBackup';
 import { getPdfFile, restorePdfFiles } from '../utils/pdfStore';
@@ -149,6 +157,7 @@ export default function RosterPage({ campaignsOnly = false }) {
     privateCampaignState,
     replacePrivateCampaignState,
     dashboardRole, setDashboardRole, tableSelection, accountUser,
+    localCharactersForInvite, syncNotice, accountReady,
   } = useGame();
   const navigate = useNavigate();
   const mobile = useMobileLayout();
@@ -169,6 +178,10 @@ export default function RosterPage({ campaignsOnly = false }) {
   const [heroCodeDraft, setHeroCodeDraft] = useState('');
   const [heroCodeOpen, setHeroCodeOpen] = useState(false);
   const [heroCodeError, setHeroCodeError] = useState('');
+  const [characterForShare, setCharacterForShare] = useState(null);
+  const [pendingCharacterSetup, setPendingCharacterSetup] = useState(readPendingCampaignCharacterSetup);
+  const [joiningCharacter, setJoiningCharacter] = useState(false);
+  const [joinCharacterError, setJoinCharacterError] = useState('');
   const hasVisitedTable = useSyncExternalStore(
     subscribeSetupProgress,
     isTableVisited,
@@ -188,11 +201,31 @@ export default function RosterPage({ campaignsOnly = false }) {
   const [journalQuery, setJournalQuery] = useState('');
   const [journalForm, setJournalForm] = useState({ session: '#15', tag: 'Misión', text: '' });
   const campaignId = activeCampaign?.id || 'baldur';
+  const invitationSetupOpen = !campaignsOnly && Boolean(
+    pendingCharacterSetup && pendingCharacterSetup.campaignId === campaignId &&
+    activeCampaign?.role === 'member' && (!pendingCharacterSetup.userId || pendingCharacterSetup.userId === accountUser?.id),
+  );
+  const invitationSetupReady = accountReady && !isCampaignLoading && syncStatus === 'synced';
   const currentCampaign = useRef(campaignId);
   useEffect(() => {
     currentCampaign.current = campaignId;
     return () => { currentCampaign.current = null; };
   }, [campaignId]);
+  useEffect(() => {
+    const stored = readPendingCampaignCharacterSetup();
+    if (stored?.userId && accountUser?.id && stored.userId !== accountUser.id) {
+      clearPendingCampaignCharacterSetup(stored.campaignId);
+      setPendingCharacterSetup(null);
+      return;
+    }
+    setPendingCharacterSetup(stored);
+  }, [accountUser?.id]);
+  useEffect(() => {
+    if (!pendingCharacterSetup || pendingCharacterSetup.campaignId !== campaignId ||
+        activeCampaign?.role !== 'member' || characters.length === 0) return;
+    clearPendingCampaignCharacterSetup(campaignId);
+    setPendingCharacterSetup(null);
+  }, [activeCampaign?.role, campaignId, characters.length, pendingCharacterSetup]);
   const campaignCover = typeof campaignState.sharedCampaignCover === 'string' &&
     campaignState.sharedCampaignCover.startsWith('data:image/')
     ? campaignState.sharedCampaignCover
@@ -320,7 +353,18 @@ export default function RosterPage({ campaignsOnly = false }) {
       if (joined) {
         closeJoinInviteDialog();
         setWelcomeTutorialOpen(false);
-        navigate(joined.role === 'owner' ? '/dm' : '/mesa', {replace:true});
+        if (joined.needsCharacterSetup) {
+          const setup = {
+            campaignId: joined.id,
+            campaignName: joined.name || '',
+            userId: accountUser?.id || '',
+          };
+          savePendingCampaignCharacterSetup(setup);
+          setPendingCharacterSetup(setup);
+          navigate('/', { replace: true });
+        } else {
+          navigate(joined.role === 'owner' ? '/dm' : '/mesa', { replace: true });
+        }
       }
     } catch (error) {
       console.error('No se pudo completar la unión a la campaña.', error);
@@ -384,6 +428,51 @@ export default function RosterPage({ campaignsOnly = false }) {
     link.click();
     URL.revokeObjectURL(url);
     toast(`${characters.length} fichas exportadas`, 'gold');
+  };
+
+  const exportCharacter = (character) => {
+    const blob = new Blob([JSON.stringify(character, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `death-and-plays-${character.name.trim().replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'personaje'}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`Ficha exportada: ${character.name}`, 'gold');
+  };
+
+  const createNewFromInvitation = () => {
+    setJoinCharacterError('');
+    setPendingCharacterSetup(null);
+    navigate('/forja');
+  };
+
+  const addExistingCharacterToCampaign = async (sourceCharacter) => {
+    if (!sourceCharacter || joiningCharacter) return;
+    setJoiningCharacter(true);
+    setJoinCharacterError('');
+    try {
+      const copy = copyCharacterIntoCampaign(sourceCharacter);
+      const accepted = await addCharacter(copy);
+      if (!accepted) {
+        setJoinCharacterError(syncNotice || 'No se pudo añadir la ficha. Espera a que la campaña esté lista y vuelve a intentarlo.');
+        return;
+      }
+      clearPendingCampaignCharacterSetup(campaignId);
+      setPendingCharacterSetup(null);
+      toast(`Se añadió una copia de ${copy.name} a la campaña.`, 'heal');
+      navigate('/mesa');
+    } catch (error) {
+      setJoinCharacterError(error?.message || 'No se pudo añadir la ficha a la campaña.');
+    } finally {
+      setJoiningCharacter(false);
+    }
+  };
+
+  const deferInvitationCharacter = () => {
+    clearPendingCampaignCharacterSetup(campaignId);
+    setPendingCharacterSetup(null);
+    setJoinCharacterError('');
   };
 
   const exportFullCampaign = async () => {
@@ -455,6 +544,8 @@ export default function RosterPage({ campaignsOnly = false }) {
             const exists = characters.some((c) => c.id === single.id);
             const accepted = exists ? updateCharacter(single.id, () => single) : await addCharacter(single);
             if (!accepted) return;
+            clearPendingCampaignCharacterSetup(campaignId);
+            setPendingCharacterSetup(null);
             setImportError('');
             toast(`Ficha importada: ${single.name}`, 'heal');
             return;
@@ -652,6 +743,18 @@ export default function RosterPage({ campaignsOnly = false }) {
     setHeroCodeOpen(true);
   };
 
+  const openInvitationCodeImport = () => {
+    setJoinCharacterError('');
+    setPendingCharacterSetup(null);
+    openHeroCodeDialog();
+  };
+
+  const closeHeroCodeDialog = () => {
+    setHeroCodeOpen(false);
+    const pending = readPendingCampaignCharacterSetup();
+    if (pending?.campaignId === campaignId) setPendingCharacterSetup(pending);
+  };
+
   const importHeroCode = async () => {
     const code = heroCodeDraft.trim();
     if (!code) {
@@ -663,6 +766,8 @@ export default function RosterPage({ campaignsOnly = false }) {
       const exists = characters.some((c) => c.id === hero.id);
       const accepted = exists ? updateCharacter(hero.id, () => hero) : await addCharacter(hero);
       if (!accepted) return;
+      clearPendingCampaignCharacterSetup(campaignId);
+      setPendingCharacterSetup(null);
       setHeroCodeDraft('');
       setHeroCodeError('');
       setHeroCodeOpen(false);
@@ -1151,6 +1256,16 @@ export default function RosterPage({ campaignsOnly = false }) {
                       {hasGrimoire(hero) ? 'Grimorio' : 'Equipo'}
                     </button>
                   </div>
+                  <div className="flex flex-wrap gap-xs">
+                    <button type="button" onClick={(event) => { event.stopPropagation(); setCharacterForShare(hero); }}
+                      className="inline-flex min-h-11 flex-1 items-center justify-center gap-xs rounded border border-outline/35 bg-surface-2 px-sm text-label-sm font-semibold text-text-secondary hover:border-accent-gold/50 hover:text-accent-gold">
+                      <Icon name="share" size={17} /> Compartir ficha
+                    </button>
+                    <button type="button" onClick={(event) => { event.stopPropagation(); exportCharacter(hero); }}
+                      className="inline-flex min-h-11 items-center justify-center gap-xs rounded border border-outline/35 bg-surface-2 px-sm text-label-sm font-semibold text-text-secondary hover:border-accent-gold/50 hover:text-accent-gold">
+                      <Icon name="download" size={17} /> Exportar
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}
@@ -1634,6 +1749,30 @@ export default function RosterPage({ campaignsOnly = false }) {
         onClose={closeJoinInviteDialog}
       />
 
+      <CampaignCharacterSetupDialog
+        open={invitationSetupOpen}
+        campaignName={pendingCharacterSetup?.campaignName || activeCampaign?.name}
+        characters={localCharactersForInvite}
+        ready={invitationSetupReady && !joiningCharacter}
+        statusMessage={joinCharacterError || importError || (isCampaignLoading
+          ? 'Estamos comprobando tu acceso antes de añadir una ficha.'
+          : syncStatus === 'error'
+            ? syncNotice || 'No se pudo verificar la campaña. Revisa la conexión o consulta al DM.'
+            : '')}
+        onCreate={createNewFromInvitation}
+        onUse={addExistingCharacterToCampaign}
+        onImportCode={openInvitationCodeImport}
+        onImportFile={() => importRef.current?.click()}
+        onLater={deferInvitationCharacter}
+      />
+
+      <CharacterShareDialog
+        character={characterForShare}
+        onClose={() => setCharacterForShare(null)}
+        onDownload={() => characterForShare && exportCharacter(characterForShare)}
+        toast={toast}
+      />
+
       <PromptDialog
         open={heroCodeOpen}
         title="Importar por código"
@@ -1644,7 +1783,7 @@ export default function RosterPage({ campaignsOnly = false }) {
           setHeroCodeError('');
         }}
         onConfirm={importHeroCode}
-        onCancel={() => setHeroCodeOpen(false)}
+        onCancel={closeHeroCodeDialog}
         confirmLabel="Importar"
         placeholder="Pega aquí el código que te compartieron"
         error={heroCodeError}

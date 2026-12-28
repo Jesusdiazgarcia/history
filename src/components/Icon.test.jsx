@@ -6,7 +6,7 @@ it('renderiza los iconos usados en la navegación del DM sin depender de texto d
   const names = [
     'edit_note', 'present_to_all', 'bookmark', 'campaign', 'chevron_right',
     'landscape', 'notifications_active', 'progress_activity', 'refresh', 'savings',
-    'graphic_eq', 'emoji_events', 'camping',
+    'graphic_eq', 'emoji_events', 'camping', 'share', 'content_copy',
   ];
   const html = renderToStaticMarkup(<>{names.map(name => <Icon key={name} name={name} />)}</>);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeCharacter } from './importCharacter';
+import { decodeCharacterCode, encodeCharacterCode, normalizeCharacter } from './importCharacter';
 
 describe('character import goals', () => {
   it('preserves personal goals and their completion state', () => {
@@ -42,5 +42,28 @@ describe('character import goals', () => {
       { name: 'Rayo de Escarcha', bonus: 5, bonusSource: 'spell', dmg: '1d8', type: 'Frío' },
       { name: 'Daga', bonus: 4, dmg: '1d4+2', type: 'Perforante' },
     ]);
+  });
+
+  it('shares a full character through a Unicode-safe code that can be imported again', () => {
+    const character = normalizeCharacter({
+      id: 'hero-share-1',
+      name: 'Iria del Alba',
+      level: 3,
+      classLine: 'Clériga · Dominio de la Vida',
+      stats: { fue: 10, des: 12, con: 14, int: 11, sab: 16, car: 13 },
+      hp: { current: 22, max: 24 },
+      ac: 16,
+      speed: 9,
+      notes: 'Busca a su hermana en la Cripta.',
+      inventory: [{ name: 'Medallón de Ámbar', rarity: 'pocoComun' }],
+    });
+
+    expect(decodeCharacterCode(encodeCharacterCode(character))).toMatchObject({
+      id: 'hero-share-1',
+      name: 'Iria del Alba',
+      classLine: 'Clériga · Dominio de la Vida',
+      notes: 'Busca a su hermana en la Cripta.',
+      inventory: [{ name: 'Medallón de Ámbar', weight: 0, rarity: 'pocoComun' }],
+    });
   });
 });

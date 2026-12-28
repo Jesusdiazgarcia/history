@@ -54,8 +54,8 @@ Es la entrada para escoger con qué campaña y rol se va a trabajar. Presenta un
 
 - Crear una campaña local/remota, cambiar de campaña, unirse mediante invitación y compartir o renovar la invitación del DM.
 - Elegir entre la perspectiva de DM y jugador. En una campaña compartida, la membresía limita el rol; el selector no concede permisos de base de datos.
-- Desplegar Personajes para marcar favoritos, elegir con quién jugar y abrir una ficha, su Equipo o su Grimorio.
-- Abrir **Campañas** para cambiar, crear o unirse a una campaña, invitar y gestionar respaldos. En Personajes se crea una ficha nueva y se importan/exportan fichas.
+- Desplegar Personajes para marcar favoritos, elegir con quién jugar y abrir una ficha, su Equipo o su Grimorio. Cada ficha se puede descargar como JSON o compartir mediante código.
+- Abrir **Campañas** para cambiar, crear o unirse a una campaña, invitar y gestionar respaldos. Al aceptar una invitación como miembro nuevo, se puede crear un personaje o copiar uno existente de una campaña local; la copia no altera el original.
 - Consultar diario, botín, recompensas e historial de campaña, además de exportar/restaurar respaldos.
 - Abrir búsqueda global con `Ctrl+K`.
 
@@ -134,7 +134,7 @@ La cuenta es opcional; el juego local y las sesiones anónimas siguen siendo vá
 - Elegir campañas locales para transferirlas a la cuenta. La transferencia crea una campaña remota y conserva la copia local.
 - Al cerrar sesión, se protegen campañas remotas y cambios pendientes antes de volver al modo invitado.
 
-Las campañas locales se migran por elección. Los PDF importados no se transfieren: sus archivos originales siguen en el navegador. La lista de campañas necesita `supabase_accounts.sql` aplicado en el proyecto Supabase; perfil y preferencias necesitan además `supabase_user_profiles.sql`; las asignaciones de fichas requieren `supabase_character_assignments.sql`. Las solicitudes, la creación por jugadores, la vista reciente y los avisos necesitan `supabase_user_activity.sql` después de las asignaciones. Preparar el SQL en el repo no significa que esté aplicado remotamente. Consulta el estado real en `docs/USER_SYSTEM_IMPLEMENTATION.md`.
+Las campañas locales se migran por elección. Los PDF importados no se transfieren: sus archivos originales siguen en el navegador. La lista de campañas necesita `supabase_accounts.sql` aplicado en el proyecto Supabase; perfil y preferencias necesitan además `supabase_user_profiles.sql`; el aislamiento y la asignación de fichas, la creación de personajes por un miembro y la lectura segura después de una invitación requieren la versión actual de `supabase_character_assignments.sql`. Las solicitudes, la vista reciente y los avisos necesitan `supabase_user_activity.sql` después de las asignaciones. Preparar el SQL en el repo no significa que esté aplicado remotamente. Consulta el estado real en `docs/USER_SYSTEM_IMPLEMENTATION.md`.
 
 **Acceso a partidas compartidas.** El propietario dirige y puede previsualizar la vista del jugador. Los miembros usan Mesa. Desde Campaña → Grupo → Integrantes se gestionan asignaciones y solicitudes. Una baja conserva las fichas, retira el control de combate e invalida el enlace. Los diarios de personaje siguen a la ficha. Las notas personales y los borradores de la Forja se separan por identidad para campañas compartidas.
 

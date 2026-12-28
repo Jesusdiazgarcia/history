@@ -14,7 +14,7 @@ Funciona en el teléfono y en la computadora. Puede usarse sola, guardando todo 
 6. Ejecuta `supabase_combat.sql` para proteger las operaciones de la mesa compartida.
 7. Ejecuta `supabase_accounts.sql` para permitir recuperar la lista de campañas de la cuenta autenticada.
 8. Ejecuta `supabase_user_profiles.sql` para crear perfiles visibles y preferencias de continuidad.
-9. Ejecuta `supabase_character_assignments.sql` para activar la asignación de fichas por integrante en campañas compartidas.
+9. Ejecuta la versión actual de `supabase_character_assignments.sql` para activar la asignación, la creación segura de fichas y la lectura filtrada del roster en campañas compartidas.
 10. Ejecuta `supabase_user_activity.sql` para solicitudes, creación de fichas por jugadores, actividad y continuidad de vista.
 11. En Supabase Auth, habilita el proveedor Email y agrega la URL de tu app y `{URL}/cuenta/recuperar` a **Redirect URLs**. Conserva **Allow anonymous sign-ins** para que siga disponible el modo invitado.
 12. Arranca con `npm run dev`.
@@ -42,9 +42,9 @@ Los PDF importados mantienen sus archivos originales en IndexedDB del navegador.
 
 La pantalla Cuenta permite definir un nombre visible y escoger un emblema, iniciales o la foto de Google para la identidad persistente o la sesión invitada. El perfil no muestra el correo a otros usuarios. Las preferencias guardan la última campaña y personaje; la reanudación se limita a campañas remotas que la cuenta todavía tiene disponibles. El resto del estado de usuario y sus pendientes de implementación está en [docs/USER_SYSTEM_IMPLEMENTATION.md](docs/USER_SYSTEM_IMPLEMENTATION.md).
 
-En **Grupo**, el DM puede desplegar el roster de cuentas de la campaña compartida. Muestra nombre, avatar, rol y estado de conexión cuando Presence lo confirma; permite asignar, reasignar o liberar fichas. Con `supabase_character_assignments.sql` aplicado, el servidor devuelve al jugador solo sus fichas y combina sus cambios sin reemplazar las de otras personas; Roster, Mesa, Combate y la ficha respetan esa asignación. Las campañas existentes requieren que el DM asigne personajes desde Grupo. Antes de aplicar la migración, se conserva el comportamiento compartido anterior para no bloquear una instalación durante el despliegue.
+En **Grupo**, el DM puede desplegar el roster de cuentas de la campaña compartida. Muestra nombre, avatar, rol y estado de conexión cuando Presence lo confirma; permite asignar, reasignar o liberar fichas. Con la versión actual de `supabase_character_assignments.sql` aplicada, el servidor devuelve al jugador solo sus fichas y combina sus cambios sin reemplazar las de otras personas; Roster, Mesa, Combate y la ficha respetan esa asignación. Al aceptar una invitación, un miembro nuevo puede crear una ficha o añadir una copia de una de sus fichas locales. Las campañas existentes requieren que el DM asigne personajes desde Grupo. Sin la migración, el cliente ya no usa la lectura antigua del roster para miembros; pide activar la migración antes de consultar o agregar fichas.
 
-En **Inicio → Invitar jugadores**, comparte el enlace o muestra el QR. El jugador puede entrar como invitado o identificarse primero. En **Mesa** puede solicitar una ficha libre o crearla. En **Campaña → Grupo → Integrantes de la campaña**, el DM resuelve solicitudes y gestiona el acceso. Retirar a un integrante conserva sus fichas y caduca el enlace para todos. Para seguir invitando hay que renovarlo.
+En **Inicio → Invitar jugadores**, comparte el enlace o muestra el QR. El jugador puede entrar como invitado o identificarse primero. Al entrar, elige crear una ficha o copiar una ficha local existente; también puede importar un archivo o código desde Personajes. La copia queda en la campaña y la ficha original no se modifica. En **Campaña → Grupo → Integrantes de la campaña**, el DM resuelve solicitudes y gestiona el acceso. Retirar a un integrante conserva sus fichas y caduca el enlace para todos. Para seguir invitando hay que renovarlo.
 
 **Inicio → Actividad de la campaña** reúne los últimos 50 avisos de la cuenta en esa campaña. Las solicitudes de turno y las reacciones siguen en la mesa. Los PDF originales continúan en el navegador de origen.
 
@@ -192,4 +192,4 @@ Una identidad anónima vive en el navegador. Si se borran los datos o se cambia 
 ## Otros archivos del proyecto
 
 - `prototype/`: maquetas y capturas, aparte de la app. No se usan en producción.
-- La base de datos se configura, en orden, con `supabase_schema.sql`, `supabase_improvements.sql`, `supabase_combat.sql`, `supabase_accounts.sql`, `supabase_user_profiles.sql`, `supabase_character_assignments.sql` y `supabase_user_activity.sql`.
+- La base de datos se configura, en orden, con `supabase_schema.sql`, `supabase_improvements.sql`, `supabase_combat.sql`, `supabase_accounts.sql`, `supabase_user_profiles.sql`, la versión actualizada de `supabase_character_assignments.sql` y `supabase_user_activity.sql`. En instalaciones existentes vuelve a ejecutar la versión actual de `supabase_character_assignments.sql`; no vuelvas a aplicar el esquema base aisladamente porque puede restaurar funciones o permisos anteriores. Coordina la migración con el cliente actualizado.

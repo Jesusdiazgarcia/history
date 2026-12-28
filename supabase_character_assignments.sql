@@ -30,6 +30,87 @@ create policy "members can read own character assignments"
 revoke all on public.campaign_character_assignments from public, anon, authenticated;
 grant select on public.campaign_character_assignments to authenticated;
 
+-- Un participante puede incorporar solo una ficha propia a su campaña.
+-- La asignación y el roster se guardan en la misma transacción para evitar fichas sin dueño.
+create or replace function public.create_my_character(cid text, hero jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, public, auth, pg_temp
+as $$
+declare
+  current_user_id uuid := auth.uid();
+  campaign_row public.campaigns%rowtype;
+  character_id text;
+begin
+  if current_user_id is null then
+    raise exception 'authentication_required';
+  end if;
+  if not public.is_campaign_member(cid) then
+    raise exception 'campaign_membership_required';
+  end if;
+  if public.is_campaign_owner(cid) then
+    raise exception 'campaign_member_required';
+  end if;
+  if jsonb_typeof(hero) is distinct from 'object'
+     or jsonb_typeof(hero->'id') is distinct from 'string'
+     or jsonb_typeof(hero->'name') is distinct from 'string' then
+    raise exception 'invalid_character';
+  end if;
+  character_id := btrim(hero->>'id');
+  if length(character_id) < 1 or length(character_id) > 160
+     or length(btrim(hero->>'name')) < 1 then
+    raise exception 'invalid_character';
+  end if;
+
+  select campaign.* into campaign_row
+  from public.campaigns campaign
+  where campaign.id = cid
+  for update;
+  if not found then
+    raise exception 'campaign_not_found';
+  end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(
+      case when jsonb_typeof(campaign_row.characters) = 'array' then campaign_row.characters else '[]'::jsonb end
+    ) as stored(value)
+    where stored.value->>'id' = character_id
+  ) then
+    if exists (
+      select 1
+      from jsonb_array_elements(campaign_row.characters) as stored(value)
+      join public.campaign_character_assignments assignment
+        on assignment.campaign_id = cid
+       and assignment.character_id = character_id
+       and assignment.user_id = current_user_id
+      where stored.value->>'id' = character_id
+        and stored.value = hero
+    ) then
+      return;
+    end if;
+    raise exception 'character_already_exists' using errcode = '42501';
+  end if;
+
+  insert into public.campaign_character_assignments (
+    campaign_id, character_id, user_id, assigned_by
+  ) values (
+    cid, character_id, current_user_id, current_user_id
+  );
+  update public.campaigns campaign
+  set characters = (case
+        when jsonb_typeof(campaign.characters) = 'array' then campaign.characters
+        else '[]'::jsonb
+      end) || jsonb_build_array(hero),
+      updated_at = greatest(clock_timestamp(), campaign.updated_at + interval '1 microsecond')
+  where campaign.id = cid;
+end;
+$$;
+
+revoke all on function public.create_my_character(text, jsonb) from public, anon, authenticated;
+grant execute on function public.create_my_character(text, jsonb) to authenticated;
+
 create or replace function public.list_campaign_character_assignments(target_campaign_id text)
 returns table(character_id text, user_id uuid)
 language sql

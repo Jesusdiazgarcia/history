@@ -12,7 +12,7 @@ import {
   MdOutlineHome, MdOutlineBadge, MdOutlineMap, MdOutlineAdminPanelSettings, MdMenu, MdArrowForward, MdOutlinePersonAdd,
   MdTheaterComedy, MdVisibility, MdPlayCircle, MdLock, MdGroups, MdHistory, MdAltRoute, MdRecordVoiceOver,
   MdBookmark, MdCampaign, MdChevronRight, MdEditNote, MdLandscape, MdNotificationsActive,
-  MdPresentToAll, MdRefresh, MdSavings, MdGraphicEq, MdEmojiEvents,
+  MdPresentToAll, MdRefresh, MdSavings, MdGraphicEq, MdEmojiEvents, MdShare, MdContentCopy,
 } from 'react-icons/md';
 
 // Las acciones, los selectores y la ayuda siguen siendo legibles sin la fuente remota.
@@ -39,6 +39,7 @@ const symbols = new Map(Object.entries({
   landscape:MdLandscape, notifications_active:MdNotificationsActive, present_to_all:MdPresentToAll,
   progress_activity:MdAutorenew, refresh:MdRefresh, savings:MdSavings,
   graphic_eq:MdGraphicEq, emoji_events:MdEmojiEvents, camping:MdBedtime,
+  share:MdShare, content_copy:MdContentCopy,
 }).map(([key, glyph]) => [key, createElement(glyph, { size:'1em', style:{ display:'block' } })]));
 
 export default function Icon({ name, size = 18, className = '', fill = false }) {

@@ -82,6 +82,10 @@ async function validate() {
     assert.equal((await as(actor,'select * from campaigns')).length,0);
     await as(actor, 'select * from join_campaign_by_invite($1)',[invite]);
   }
+  await test('La invitación base no devuelve el roster completo a un miembro', async () => {
+    const [joined] = await as(first, 'select * from join_campaign_by_invite($1)', [invite]);
+    assert.deepEqual(joined.campaign_characters, []);
+  });
   await test('Reaplicar schema, improvements y combate conserva campaña, miembros y estado privado', async () => {
     const before = await read(dm);
     const beforePrivate = await as(dm, "select state from campaign_private_state where campaign_id='test'");
@@ -498,8 +502,11 @@ async function validate() {
     await approve(dm,second);
     await assert.rejects(approve(dm,first),{code:'42501'});
     assert.equal((await as(second,"select kind from user_activity where kind='approved'")).length,1);
+    const [secondJoin] = await as(second,'select * from join_campaign_by_invite($1)',[invite]);
+    assert.deepEqual(secondJoin.campaign_characters.map(character => character.id),['bea']);
     const create = id => as(first,"select create_my_character('test',$1)",[JSON.stringify({id,name:'Ari'})]);
     await assert.rejects(create('bea'),{code:'42501'});
+    await create('ari');
     await create('ari');
     assert.deepEqual((await snapshot(first)).characters.map(c=>c.id),['ada','ari']);
     await assert.rejects(as(first,'select characters from campaigns'),{code:'42501'});

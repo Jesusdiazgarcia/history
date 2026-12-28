@@ -90,17 +90,55 @@ end $$;
 
 create or replace function public.create_my_character(cid text, hero jsonb)
 returns void language plpgsql security definer set search_path=pg_catalog,public as $$
-declare hid text := hero->>'id';
+declare
+  current_user_id uuid := auth.uid();
+  campaign_row public.campaigns%rowtype;
+  hid text;
 begin
-  perform 1 from public.campaigns where id=cid for update;
-  if not public.is_campaign_member(cid) or jsonb_typeof(hero->'id') is distinct from 'string'
-     or hid !~ '^[a-zA-Z0-9_-]{1,160}$' or nullif(btrim(hero->>'name'),'') is null
-     or exists(select from public.campaigns c, jsonb_array_elements(c.characters) h where c.id=cid and h->>'id'=hid)
-     then raise exception 'invalid_new_character' using errcode='42501'; end if;
-  update public.campaigns set characters=characters||jsonb_build_array(hero),
-    updated_at=greatest(clock_timestamp(),updated_at+interval '1 microsecond') where id=cid;
+  if current_user_id is null then raise exception 'authentication_required'; end if;
+  if not public.is_campaign_member(cid) then raise exception 'campaign_membership_required'; end if;
+  if public.is_campaign_owner(cid) then raise exception 'campaign_member_required'; end if;
+  if jsonb_typeof(hero) is distinct from 'object'
+     or jsonb_typeof(hero->'id') is distinct from 'string'
+     or jsonb_typeof(hero->'name') is distinct from 'string' then
+    raise exception 'invalid_character';
+  end if;
+  hid := btrim(hero->>'id');
+  if length(hid) < 1 or length(hid) > 160 or length(btrim(hero->>'name')) < 1 then
+    raise exception 'invalid_character';
+  end if;
+
+  select campaign.* into campaign_row
+  from public.campaigns campaign
+  where campaign.id = cid
+  for update;
+  if not found then raise exception 'campaign_not_found'; end if;
+
+  if exists (
+    select 1
+    from jsonb_array_elements(
+      case when jsonb_typeof(campaign_row.characters) = 'array' then campaign_row.characters else '[]'::jsonb end
+    ) as stored(value)
+    where stored.value->>'id' = hid
+  ) then
+    if exists (
+      select 1
+      from jsonb_array_elements(campaign_row.characters) as stored(value)
+      join public.campaign_character_assignments assignment
+        on assignment.campaign_id = cid
+       and assignment.character_id = hid
+       and assignment.user_id = current_user_id
+      where stored.value->>'id' = hid and stored.value = hero
+    ) then return; end if;
+    raise exception 'character_already_exists' using errcode = '42501';
+  end if;
+
   insert into public.campaign_character_assignments(campaign_id,character_id,user_id,assigned_by)
-    values(cid,hid,auth.uid(),auth.uid());
+    values(cid,hid,current_user_id,current_user_id);
+  update public.campaigns campaign
+  set characters=(case when jsonb_typeof(campaign.characters) = 'array' then campaign.characters else '[]'::jsonb end) || jsonb_build_array(hero),
+    updated_at=greatest(clock_timestamp(),campaign.updated_at+interval '1 microsecond')
+  where campaign.id=cid;
 end $$;
 
 create or replace function public.assignment_activity()

@@ -274,7 +274,10 @@ begin
   select
     campaign.id,
     campaign.name,
-    campaign.characters,
+    case
+      when member.role = 'owner' then campaign.characters
+      else '[]'::jsonb
+    end,
     campaign.state,
     member.role
   from public.campaigns campaign

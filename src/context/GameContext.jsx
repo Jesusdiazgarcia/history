@@ -9,6 +9,7 @@ import { applyRest, toMetricCharacter } from '../utils/character';
 import { removeDemoCharacters } from '../utils/demoCharacters';
 import { saveLocalJson } from '../utils/localSave';
 import { extractInviteCode } from '../utils/inviteLinks';
+import { clearPendingCampaignCharacterSetup, savePendingCampaignCharacterSetup } from '../utils/campaignCharacterSetup';
 import { separateCampaignData, stripPrivateCampaignData } from '../utils/campaignState';
 import { appendRollHistory, normalizeRollHistory } from '../utils/rollHistory';
 import DiceRollDialog from '../components/DiceRollDialog';
@@ -56,12 +57,20 @@ const accountMigrationKeyFor = (userId) => `dd5e-account-migration-v1-${userId}`
 
 const isMissingAssignmentSnapshotRpc = (error) => error?.code === 'PGRST202' || error?.code === '42883';
 
-const readRemoteCampaignSnapshot = async (campaignId) => {
+const readRemoteCampaignSnapshot = async (campaignId, role = 'owner') => {
   const { data, error } = await supabase.rpc('get_campaign_snapshot', {
     target_campaign_id: campaignId,
   });
   if (!error) return { data: (Array.isArray(data) ? data[0] : data) || null, error: null, protected: true };
   if (!isMissingAssignmentSnapshotRpc(error)) return { data: null, error, protected: false };
+
+  if (role === 'member') {
+    return {
+      data: null,
+      error: new Error('Esta campaña necesita activar las asignaciones de personajes en Supabase. Pide al DM que ejecute la versión actual de supabase_character_assignments.sql.'),
+      protected: false,
+    };
+  }
 
   // Compatibilidad temporal hasta aplicar la migración de asignaciones en Supabase.
   const legacy = await supabase
@@ -72,7 +81,7 @@ const readRemoteCampaignSnapshot = async (campaignId) => {
   return { ...legacy, protected: false };
 };
 
-const syncRemoteCampaignSnapshot = async ({ campaignId, characters, state, expectedUpdatedAt }) => {
+const syncRemoteCampaignSnapshot = async ({ campaignId, characters, state, expectedUpdatedAt, role = 'owner' }) => {
   const { data, error } = await supabase.rpc('sync_campaign_snapshot', {
     target_campaign_id: campaignId,
     target_characters: characters,
@@ -81,6 +90,14 @@ const syncRemoteCampaignSnapshot = async ({ campaignId, characters, state, expec
   });
   if (!error) return { data: (Array.isArray(data) ? data[0] : data) || null, error: null, protected: true };
   if (!isMissingAssignmentSnapshotRpc(error)) return { data: null, error, protected: false };
+
+  if (role === 'member') {
+    return {
+      data: null,
+      error: new Error('Esta campaña necesita activar las asignaciones de personajes en Supabase. Pide al DM que ejecute la versión actual de supabase_character_assignments.sql.'),
+      protected: false,
+    };
+  }
 
   // La versión anterior sigue funcionando durante el despliegue escalonado.
   let updateQuery = supabase
@@ -1000,7 +1017,7 @@ export function GameProvider({ children }) {
         const currentPending = readPendingState(pendingKey);
         if (currentPending?.version !== pending.version) return;
 
-        const { data: remote, error: readError } = await readRemoteCampaignSnapshot(activeCampaignId);
+        const { data: remote, error: readError } = await readRemoteCampaignSnapshot(activeCampaignId, activeCampaign?.role);
         // Una acción nueva puede haber reemplazado la copia mientras esperábamos la lectura.
         if (activeCampaignIdRef.current !== activeCampaignId || readPendingState(pendingKey)?.version !== pending.version) return;
         if (readError) {
@@ -1052,6 +1069,7 @@ export function GameProvider({ children }) {
             characters: rebasedPending.characters,
             state: rebasedPending.state,
             expectedUpdatedAt: remote.updated_at,
+            role: activeCampaign?.role,
           });
           if (activeCampaignIdRef.current !== activeCampaignId) return;
           if (error) {
@@ -1403,7 +1421,7 @@ export function GameProvider({ children }) {
         setSyncStatus('offline');
         return;
       }
-      const { data, error, protected: protectedSnapshot } = await readRemoteCampaignSnapshot(activeCampaignId);
+      const { data, error, protected: protectedSnapshot } = await readRemoteCampaignSnapshot(activeCampaignId, activeCampaign?.role);
       if (cancelled || sequence !== loadSequence) return;
       if (error) {
         if (error.message?.includes('campaign_membership_required')) {
@@ -1876,18 +1894,45 @@ export function GameProvider({ children }) {
     }
     const joined = Array.isArray(data) ? data[0] : data;
     if (!joined) return fail('Campaña no disponible. Comprueba con el DM que la invitación sigue vigente.');
+    const joinedRole = joined.campaign_role === 'owner' ? 'owner' : 'member';
+    const returnedCharacters = Array.isArray(joined.campaign_characters) ? joined.campaign_characters : [];
+    const alreadyLoadedForThisCampaign = activeCampaignIdRef.current === joined.campaign_id &&
+      charactersRef.current.length > 0;
+    let hasAssignedCharacter = alreadyLoadedForThisCampaign;
+    if (joinedRole === 'member' && !hasAssignedCharacter) {
+      try {
+        const { data: assignedData, error: assignmentReadError } = await supabase.rpc('get_campaign_snapshot', {
+          target_campaign_id: joined.campaign_id,
+        });
+        if (actor !== authUserRef.current?.id) return fail('La cuenta cambió. Vuelve a abrir la invitación.');
+        const assignedSnapshot = Array.isArray(assignedData) ? assignedData[0] : assignedData;
+        hasAssignedCharacter = !assignmentReadError && Array.isArray(assignedSnapshot?.characters) && assignedSnapshot.characters.length > 0;
+      } catch {
+        hasAssignedCharacter = false;
+      }
+    }
+    const needsCharacterSetup = joinedRole === 'member' && !hasAssignedCharacter;
+    if (needsCharacterSetup) {
+      savePendingCampaignCharacterSetup({
+        campaignId: joined.campaign_id,
+        campaignName: joined.campaign_name,
+        userId: actor,
+      });
+    } else {
+      clearPendingCampaignCharacterSetup(joined.campaign_id);
+    }
     accountCampaignsRequestRef.current++;
     setAccountCampaignsStatus('ready');
     lastCampaignRestoredUserRef.current = actor;
     if (actor && !authUserRef.current.is_anonymous) void updateAccountPreferences({last_campaign_id:joined.campaign_id});
     if (activeCampaignIdRef.current === joined.campaign_id) {
       setSyncRetryCount(count=>count+1);
-      return {id:joined.campaign_id,role:joined.campaign_role};
+      return { id: joined.campaign_id, name: joined.campaign_name, role: joinedRole, needsCharacterSetup };
     }
     const next = {
       id: joined.campaign_id,
       name: joined.campaign_name,
-      role: joined.campaign_role === 'owner' ? 'owner' : 'member',
+      role: joinedRole,
       isRemote: true,
     };
     if (next.role === 'owner') next.inviteCode = code;
@@ -1912,13 +1957,11 @@ export function GameProvider({ children }) {
     setSyncNotice('');
     setLastSyncedAt(null);
     setActiveCampaignId(next.id);
-    setCharacters(
-      Array.isArray(joined.campaign_characters)
-        ? joined.campaign_characters.map(toMetricCharacter)
-        : [],
-    );
+    // La RPC de invitación puede pertenecer a un esquema anterior que devuelve todo el roster.
+    // Solo el propietario puede usar esa copia; un miembro espera el snapshot filtrado por asignación.
+    setCharacters(joinedRole === 'owner' ? returnedCharacters.map(toMetricCharacter) : []);
     toastRef.current?.(`Te uniste a la campaña: ${next.name}`, 'heal');
-    return next;
+    return { ...next, needsCharacterSetup };
   }, [authReady, updateAccountPreferences]);
 
   const renewCampaignInvite = useCallback(async (campaignId) => {
@@ -2371,6 +2414,20 @@ export function GameProvider({ children }) {
       };
     }), [activeCampaignId, campaignStates, campaigns, characters, privateCampaignStates]);
 
+  const localCharactersForInvite = useMemo(() => campaigns
+    .filter((campaign) => !campaign.isRemote)
+    .flatMap((campaign) => {
+      const roster = campaign.id === activeCampaignId && !activeCampaign?.isRemote
+        ? characters
+        : loadCharacters(campaign.id);
+      return roster.map((character) => ({
+        key: `${campaign.id}:${character.id}`,
+        campaignId: campaign.id,
+        campaignName: campaign.name,
+        character,
+      }));
+    }), [activeCampaign?.isRemote, activeCampaignId, campaigns, characters]);
+
   const blockedCombatEdit = useCallback((id, ownerOnly = false) => {
     const session = campaignState.combatSession;
     if (activeCampaign?.role !== 'member' || !session || session.mode === 'manual') return false;
@@ -2400,22 +2457,17 @@ export function GameProvider({ children }) {
       }
       const { error } = await supabase.rpc('create_my_character', { cid:activeCampaignId, hero:character });
       if (activeCampaignIdRef.current !== activeCampaignId || combatUserId !== authUserRef.current?.id) return false;
-      if (error && !isMissingAssignmentSnapshotRpc(error)) {
-        toastRef.current?.('No se pudo crear la ficha. Comprueba la conexión y que no exista ya en la campaña.', 'danger');
+      if (error) {
+        toastRef.current?.(isMissingAssignmentSnapshotRpc(error)
+          ? 'Para añadir fichas de jugadores, el DM debe activar la versión actual de supabase_character_assignments.sql en Supabase.'
+          : 'No se pudo crear la ficha. Comprueba la conexión y que no exista ya en la campaña.', 'danger');
         return false;
       }
-      if (!error) {
-        setRemoteLoadedCampaignId(null);
-        setSyncStatus('syncing');
-        setSyncRetryCount(count=>count+1);
-        return true;
-      }
-      // Solo el esquema heredado admite añadir la ficha al documento completo.
-      const snapshot = await readRemoteCampaignSnapshot(activeCampaignId);
-      if (snapshot.error || snapshot.protected || activeCampaignIdRef.current !== activeCampaignId) {
-        toastRef.current?.('Falta activar la creación de fichas en esta campaña. Conservamos el borrador.', 'danger');
-        return false;
-      }
+      clearPendingCampaignCharacterSetup(activeCampaignId);
+      setRemoteLoadedCampaignId(null);
+      setSyncStatus('syncing');
+      setSyncRetryCount(count=>count+1);
+      return true;
     }
     // La Forja solo descarta el borrador después de confirmar la escritura.
     const next = [...charactersRef.current, character];
@@ -2502,6 +2554,7 @@ export function GameProvider({ children }) {
     accountPreferencesStatus,
     updateAccountPreferences,
     localCampaignSummaries,
+    localCharactersForInvite,
     accountCampaigns: campaigns.filter((campaign) => campaign.isRemote),
     accountCampaignsStatus,
     accountCampaignsError,
