@@ -1194,27 +1194,33 @@ export default function RosterPage({ campaignsOnly = false }) {
 
                 <div className="flex flex-1 flex-col justify-between gap-md p-lg pt-sm">
                   <div className="flex flex-col gap-md">
-                    <div className="grid grid-cols-3 gap-sm text-center">
-                      <div className="bg-surface-2 border-subtle rounded p-sm">
-                        <span className="text-label-sm text-text-secondary block">PG</span>
+                    <div className="grid grid-cols-3 gap-xs text-center sm:gap-sm">
+                      <div className="flex min-h-[5.75rem] min-w-0 flex-col items-center justify-center rounded-lg border border-outline/30 bg-surface-2 px-xs py-sm">
+                        <span className="text-label-sm text-text-secondary">PG</span>
                         <span className={`font-stat text-stat-lg tabular-data ${hpTextClass(hero)}`}>
                           {effectiveCurrentHp(hero)}/{effectiveMaxHp(hero)}
                         </span>
+                        <div
+                          role="progressbar"
+                          aria-label={`Puntos de golpe de ${hero.name}`}
+                          aria-valuemin={0}
+                          aria-valuemax={effectiveMaxHp(hero)}
+                          aria-valuenow={effectiveCurrentHp(hero)}
+                          className="mt-xs h-1 w-full overflow-hidden rounded-full bg-surface-1"
+                        >
+                          <LifeFill pct={hpPct(hero)} value={effectiveCurrentHp(hero)}
+                            tone={hpPct(hero) >= 50 ? 'bg-semantic-hp' : hpPct(hero) >= 25 ? 'bg-semantic-warning' : 'bg-semantic-danger'} />
+                        </div>
                       </div>
-                      <div className="flex items-center justify-center bg-surface-2 border-subtle rounded p-sm">
+                      <div className="flex min-h-[5.75rem] items-center justify-center rounded-lg border border-accent-gold/25 bg-gradient-to-b from-surface-2 to-surface-1 px-xs py-sm">
                         <ArmorShield value={hero.ac} className="h-[3.7rem] w-[2.9rem]" />
                       </div>
-                      <div className="bg-surface-2 border-subtle rounded p-sm">
-                        <span className="text-label-sm text-text-secondary block">Inic.</span>
+                      <div className="flex min-h-[5.75rem] flex-col items-center justify-center rounded-lg border border-outline/30 bg-surface-2 px-xs py-sm">
+                        <span className="text-label-sm text-text-secondary">Iniciativa</span>
                         <span className="font-stat text-stat-lg text-text-primary tabular-data">
                           {signed(mod(hero.stats.des))}
                         </span>
                       </div>
-                    </div>
-
-                    <div className="w-full h-1.5 bg-surface-2 rounded-full overflow-hidden">
-                      <LifeFill pct={hpPct(hero)} value={effectiveCurrentHp(hero)}
-                        tone={hpPct(hero) >= 50 ? 'bg-semantic-hp' : hpPct(hero) >= 25 ? 'bg-semantic-warning' : 'bg-semantic-danger'} />
                     </div>
                   </div>
 
