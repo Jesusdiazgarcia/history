@@ -57,7 +57,7 @@
 }
 #extra-routes strong { display: block; padding: .5rem .8rem; color: var(--accent-gold); }
 #extra-routes :is(strong,span) { overflow-wrap: anywhere; min-width: 0; }
-.adventure-tools > div { position: static; }
+html:has(#global-search-dialog[open]) { overflow: hidden; }
 .adventure-account {
   display: flex;
   align-items: center;

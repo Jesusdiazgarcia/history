@@ -1,13 +1,13 @@
 import Icon from './Icon';
 
 /** Selector visual compartido. Sustituye los <select> nativos en formularios de la app. */
-export default function AppSelect({ value, options, onChange, ariaLabel, className = '', disabled = false }) {
+export default function AppSelect({ value, options, onChange, ariaLabel, className = '', disabled = false, placeholder }) {
   const normalized = options.map((option) => (
     typeof option === 'string' || typeof option === 'number'
       ? { value: String(option), label: String(option) }
       : { ...option, value: String(option.value), label: option.label }
   ));
-  const selected = normalized.find((option) => option.value === String(value)) || normalized[0];
+  const selected = normalized.find((option) => option.value === String(value)) || (placeholder ? { label: placeholder } : normalized[0]);
 
   return (
     <details name="app-select" className={`group relative min-w-0 ${className}`}

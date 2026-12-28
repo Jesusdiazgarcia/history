@@ -2,7 +2,7 @@ import { adventureRoutes } from '../utils/adventureRoutes';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useGame } from '../context/GameContext';
-import { readHeroId, useMobileLayout } from '../utils/navigation';
+import { readRecentHeroId, useMobileLayout } from '../utils/navigation';
 import { getSessionIdentity } from '../utils/userProfile';
 import Icon from './Icon';
 import UserAvatar from './UserAvatar';
@@ -37,7 +37,7 @@ function AccountLink({ current, onClick }) {
 }
 
 export default function AdventureNav({ children }) {
-  const { activeCampaign, characters, dashboardRole, campaignState, tableHeroId } = useGame();
+  const { activeCampaign, characters, dashboardRole, campaignState, tableSelection } = useGame();
   const { pathname, hash, key } = useLocation();
   const mobile = useMobileLayout();
   const touchStart = useRef(null);
@@ -51,11 +51,9 @@ export default function AdventureNav({ children }) {
   const table = campaignState.liveTable;
   const onTable = pathname === '/mesa';
   const routeHero = pathname.match(/^\/(?:hoja|grimorio)\/([^/]+)/)?.[1];
-  const tableId = tableHeroId || readHeroId(campaign, true);
-  const present = characters.filter(c => campaignState.playerInfo?.attendance?.[c.id] !== false);
-  const playing = present.find(c => c.id === tableId) || present[0];
-  const preferred = routeHero || (onTable ? playing?.id : tableHeroId || readHeroId(campaign));
-  const hero = characters.find(c => c.id === preferred) || playing || characters[0];
+  const { playing } = tableSelection;
+  const inspectedId = dm && (routeHero || readRecentHeroId(campaign));
+  const hero = (dm && characters.find(c => c.id === inspectedId)) || playing;
   const myTurn = !dm && table?.activeCharacterId && table.activeCharacterId === playing?.id;
   const save = myTurn && playing.hp?.current === 0 && !playing.dead && !playing.deathSaves?.stable;
   const { links, more } = adventureRoutes({
@@ -79,7 +77,7 @@ export default function AdventureNav({ children }) {
     const [path, label, icon] = item;
     const central = mobile && item === links[2];
     return (
-      <Link key={path} to={path} aria-current={active(path) ? 'page' : undefined}
+      <Link key={path} to={path} replace={path.includes('#') ? false : undefined} aria-current={active(path) ? 'page' : undefined}
         className={central ? 'table-link' : path === '/mesa#acciones' ? 'turn-link' : ''}
         data-turn={central && myTurn ? 'true' : undefined}
         onClick={() => setOpenKey(null)}>
@@ -139,7 +137,7 @@ export default function AdventureNav({ children }) {
     </div>
     <div role="status" className="turn-notice">
       {myTurn && !onTable && pathname !== '/combate' &&
-        <Link to="/mesa#acciones"><Icon name="bolt" size={17}/>{playing.name} · {save ? 'Salvación contra muerte' : 'Es tu turno'} · Ronda {table.round} <Icon name="arrow_forward" size={16}/></Link>}
+        <Link to={links[2][0]}><Icon name="bolt" size={17}/>{playing.name} · {save ? 'Salvación contra muerte' : 'Es tu turno'} · Ronda {table.round} <Icon name="arrow_forward" size={16}/></Link>}
     </div>
   </div>;
 }

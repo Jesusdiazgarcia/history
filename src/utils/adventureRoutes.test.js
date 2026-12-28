@@ -25,6 +25,8 @@ describe('Navegación de aventura', () => {
     expect(paths(saving.more)).toContain('/mesa');
     expect(adventureRoutes({ ...turn, save: true, remote: true }).links[2][0]).toBe('/mesa#acciones');
     expect(adventureRoutes({ ...turn, onTable: true }).links[2][0]).toBe('/mesa#acciones');
+    expect(adventureRoutes({ ...turn, onTable: true, mobile: false }).links[2][0]).toBe('/mesa#acciones');
+    expect(adventureRoutes({ ...turn, save: true, mobile: false }).links[2][0]).toBe('/hoja/p1#salvacion');
   });
   it('conserva los accesos de escritorio', () => {
     expect(paths(adventureRoutes({ hero: mage }).links)).toEqual(['/', '/#personajes', '/mesa', '/grimorio/p1']);

@@ -19,11 +19,13 @@ let previous;
 export function useRouteMemory() {
   const location = useLocation();
   const navigationType = useNavigationType();
-  const { activeCampaign } = useGame();
+  const { activeCampaign, isCampaignLoading, tableSelection } = useGame();
   const campaign = activeCampaign?.id;
+  const waiting = isCampaignLoading || (location.hash === '#acciones' && tableSelection.status === 'loading');
   useLayoutEffect(() => {
     const { key, hash } = location;
     const saved = visits.get(key);
+    if (waiting && hash && !saved) return;
     const visit = saved && saved.campaign === campaign ? saved : {
       campaign, key, y: 0,
       from: previous && previous.campaign === campaign && previous.key !== key
@@ -40,7 +42,13 @@ export function useRouteMemory() {
       const anchor = hash && (!saved || navigationType !== 'POP') && document.getElementById(hash.slice(1));
       if (anchor) {
         if (anchor.tagName === 'DETAILS') anchor.setAttribute('open', '');
+        if (anchor.hasAttribute('tabindex')) anchor.focus({ preventScroll: true });
         anchor.scrollIntoView({block:'start',behavior:'instant'});
+        const header = anchor.closest('.travel-shell > div')?.querySelector('header.sticky');
+        if (header && ['#progreso', '#equipo', '#salvacion', '#acciones'].includes(hash)) {
+          const overlap = header.getBoundingClientRect().bottom + 12 - anchor.getBoundingClientRect().top;
+          if (overlap > 0) window.scrollBy({ top: -overlap, behavior: 'instant' });
+        }
       } else window.scrollTo({top:visit.y,behavior:'instant'});
       remember();
     };
@@ -50,7 +58,7 @@ export function useRouteMemory() {
       window.removeEventListener('scroll', remember);
       history.scrollRestoration = old;
     };
-  }, [location, navigationType, campaign]);
+  }, [location, navigationType, campaign, waiting]);
 }
 
 export function useReturn(fallback = '/') {
@@ -63,14 +71,22 @@ export function useReturn(fallback = '/') {
   };
 }
 
-export function useVisitState(name, initial) {
+export function useVisitState(name, initial, resetOnVisit = false) {
   const { key } = useLocation();
   const { activeCampaign } = useGame();
-  const [value, setValue] = useState(() => {
+  const campaign = activeCampaign?.id;
+  const resolve = () => {
     const visit = visits.get(key);
-    if (visit?.campaign === activeCampaign?.id && visit && Object.hasOwn(visit, name)) return visit[name];
+    if (visit?.campaign === campaign && visit && Object.hasOwn(visit, name)) return visit[name];
     return typeof initial === 'function' ? initial() : initial;
-  });
+  };
+  const [value, setValue] = useState(resolve);
+  // Un cambio de ancla mantiene montada la página. Activar la sección antes de desplazarla.
+  const [origin, setOrigin] = useState({ key, campaign });
+  if (resetOnVisit && (origin.key !== key || origin.campaign !== campaign)) {
+    setOrigin({ key, campaign });
+    setValue(resolve);
+  }
   useLayoutEffect(() => {
     // Las páginas se montan antes de que se registre la visita en el contenedor.
     return () => {
@@ -81,10 +97,8 @@ export function useVisitState(name, initial) {
   return [value, setValue];
 }
 
-export function readHeroId(campaignId, table = false) {
+export function readRecentHeroId(campaignId) {
   try {
-    const selected = localStorage.getItem('dd5e-table-character-' + campaignId);
-    const recent = JSON.parse(localStorage.getItem('dd5e-recent-characters-v1') || '{}')?.[campaignId];
-    return table ? selected || recent : recent || selected;
+    return JSON.parse(localStorage.getItem('dd5e-recent-characters-v1') || '{}')?.[campaignId];
   } catch { return null; }
 }

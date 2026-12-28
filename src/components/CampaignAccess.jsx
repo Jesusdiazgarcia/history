@@ -72,7 +72,7 @@ export function CampaignActivity({ cid }) {
         : unread > 0 && <button className={action} onClick={()=>mark()}>Marcar todo como leído</button>}
       {items.map(event=>{
         const hero = characters.find(h=>h.id===event.character_id);
-        const route = hero ? '/hoja/'+encodeURIComponent(hero.id)+(['inventory','xp'].includes(event.kind)?'#progreso':'')
+        const route = hero ? '/hoja/'+encodeURIComponent(hero.id)+(event.kind==='inventory'?'#equipo':event.kind==='xp'?'#progreso':'')
           : event.kind==='recap' ? '/#resumen' : '/mesa';
         return <Link key={event.id} to={route} onClick={()=>{if (!event.read_at) void mark(event.id);}}
           className="flex min-h-11 items-center justify-between gap-sm border-t border-outline/25 py-sm hover:text-accent-gold">

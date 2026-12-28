@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import BeginnerModeToggle from './components/BeginnerModeToggle';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Atmosphere, { SoundControls } from './components/Atmosphere';
@@ -127,7 +127,7 @@ function AccessibilityControls() {
   const { activeCampaign } = useGame();
   const isProjector = location.pathname === '/mesa' &&
     new URLSearchParams(location.search).get('projector') === '1';
-  const positionClass = isProjector ? 'hidden' : 'relative';
+  const positionClass = isProjector ? 'hidden' : 'static';
   const [settings, setSettings] = useState(readAccessibilitySettings);
   const [isOpen, setIsOpen] = useState(false);
   const themeKey = `dd5e-theme-v1-${activeCampaign?.id || 'default'}`;
@@ -214,9 +214,7 @@ function GlobalSearch() {
     new URLSearchParams(location.search).get('projector') === '1';
   const navigate = useNavigate();
   const inputRef = useRef(null);
-  const searchTriggerRef = useRef(null);
   const dialogRef = useRef(null);
-  const wasOpenRef = useRef(false);
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const includePrivate = location.pathname === '/dm';
@@ -227,10 +225,11 @@ function GlobalSearch() {
     includePrivate,
   }), [campaignState, characters, includePrivate, privateCampaignState, query]);
 
-  const close = useCallback(() => {
+  const close = () => {
+    dialogRef.current?.close();
     setIsOpen(false);
     setQuery('');
-  }, []);
+  };
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -238,50 +237,25 @@ function GlobalSearch() {
         event.preventDefault();
         setIsOpen(true);
       }
-      if (event.key === 'Escape' && isOpen) close();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [close, isOpen]);
+  }, []);
 
-  useEffect(() => {
-    if (isOpen) {
-      inputRef.current?.focus();
-    } else if (wasOpenRef.current) {
-      searchTriggerRef.current?.focus();
-    }
-    wasOpenRef.current = isOpen;
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    dialog.showModal();
+    inputRef.current?.focus();
+    return () => dialog.close();
   }, [isOpen]);
-
-  const handleDialogKeyDown = (event) => {
-    if (event.key !== 'Tab') return;
-    const focusable = Array.from(
-      dialogRef.current?.querySelectorAll(
-        'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
-      ) || [],
-    ).filter((element) => element.getClientRects().length > 0);
-    if (!focusable.length) {
-      event.preventDefault();
-      return;
-    }
-
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
 
   if (isProjector) return null;
 
   return (
     <>
       <button
-        ref={searchTriggerRef}
+        aria-haspopup="dialog"
         type="button"
         aria-label="Buscar en la campaña"
         aria-keyshortcuts="Control+K Meta+K"
@@ -292,26 +266,21 @@ function GlobalSearch() {
       >
         <Icon name="search" size={18} />
         <span>Buscar</span>
-        <span className="ml-xs hidden rounded border border-outline/40 px-1 text-[0.65rem] font-semibold uppercase tracking-wider text-text-muted md:inline">
-          Ctrl K
+        <span aria-hidden="true" className="ml-xs hidden whitespace-nowrap rounded border border-outline/40 px-1 text-[0.65rem] font-semibold text-text-secondary md:inline">
+          Ctrl + K
         </span>
       </button>
       {isOpen && (
-        <div
-          className="fixed inset-0 z-[70] flex items-start justify-center overflow-y-auto bg-black/70 px-sm py-[10vh]"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) close();
-          }}
+        <dialog
+          ref={dialogRef}
+          id="global-search-dialog"
+          role="dialog"
+          aria-labelledby="global-search-title"
+          onCancel={close}
+          onClick={event => { if (event.target === event.currentTarget) close(); }}
+          className="mx-auto mt-[min(10dvh,6rem)] w-[min(36rem,calc(100vw-1.5rem))] max-h-[85dvh] overflow-auto overscroll-contain rounded-xl border border-outline/50 bg-surface-1 p-0 text-text-primary shadow-2xl backdrop:bg-black/70"
         >
-          <section
-            ref={dialogRef}
-            id="global-search-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="global-search-title"
-            onKeyDown={handleDialogKeyDown}
-            className="w-full max-w-[42rem] rounded-xl border border-outline/50 bg-surface-1 p-sm shadow-2xl sm:p-md"
-          >
+          <div className="p-sm sm:p-md">
             <div className="flex items-center justify-between gap-sm">
               <h2 id="global-search-title" className="epic-heading text-title-md text-accent-gold">
                 Buscar en la campaña
@@ -320,24 +289,25 @@ function GlobalSearch() {
                 type="button"
                 onClick={close}
                 aria-label="Cerrar búsqueda"
-                className="min-h-11 min-w-11 rounded bg-surface-2 text-text-secondary"
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-text-secondary hover:bg-surface-2 hover:text-text-primary"
               >
-                ×
+                <Icon name="close" size={21} />
               </button>
             </div>
-            <label className="mt-sm flex flex-col gap-xs text-label-sm text-text-secondary">
-              Nombre, objeto, misión, pista o sesión
+            <label className="relative mt-xs flex items-center text-text-secondary">
+              <Icon name="search" size={20} className="pointer-events-none absolute left-sm" />
               <input
                 ref={inputRef}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Escribe para buscar…"
-                className="min-h-11 rounded bg-surface-2 px-sm text-body-md text-text-primary"
+                aria-label="Nombre, objeto, misión, pista o sesión"
+                placeholder="Personaje, misión, objeto, pista…"
+                className="min-h-12 w-full min-w-0 rounded-md border border-outline/40 bg-surface-2 pl-10 pr-sm text-base text-text-primary placeholder:text-text-secondary"
               />
             </label>
-            <div className="mt-xs max-h-[60vh] overflow-y-auto">
+            <div className="max-h-[55dvh] overflow-y-auto overscroll-contain [overflow-wrap:anywhere]">
               {query.trim() && results.length > 0 && (
-                <ul className="flex flex-col gap-xs">
+                <ul className="mt-sm flex flex-col gap-xs">
                   {results.map((result) => (
                     <li key={result.id}>
                       <button
@@ -361,14 +331,9 @@ function GlobalSearch() {
               {query.trim() && results.length === 0 && (
                 <p className="py-md text-center text-body-sm text-text-secondary">No hay resultados para «{query}».</p>
               )}
-              {!query.trim() && (
-                <p className="py-md text-center text-body-sm text-text-secondary">
-                  Busca personajes, misiones, PNJ y registros de campaña. Atajo: Ctrl+K.
-                </p>
-              )}
             </div>
-          </section>
-        </div>
+          </div>
+        </dialog>
       )}
     </>
   );
@@ -492,23 +457,22 @@ function OfflineBanner() {
 }
 
 function AdventureRoutes() {
-  const { activeCampaign, accountPreferences, accountPreferencesStatus, updateAccountPreferences, isPermanentAccount, characters, setTableHeroIds, tableHeroId } = useGame();
+  const { activeCampaign, accountPreferences, accountPreferencesStatus, updateAccountPreferences, isPermanentAccount, tableSelection } = useGame();
   const member = activeCampaign?.role === 'member';
   useRouteMemory();
   const location = useLocation();
   const campaignId = activeCampaign?.id;
   const path = location.pathname;
-  const hero = characters.find(h=>path==='/hoja/'+h.id);
+  const params = new URLSearchParams(location.search);
+  const personalSheet = tableSelection.playing && path === '/hoja/' + tableSelection.playing.id;
+  const personalTable = path === '/mesa' && params.get('preview') !== 'dm' && params.get('projector') !== '1';
+  const view = personalSheet ? 'sheet' : personalTable ? 'table' : '';
   useEffect(()=>{
-    if (hero && hero.id!==tableHeroId) setTableHeroIds(prev=>({...prev,[campaignId]:hero.id}));
-  },[campaignId,hero,setTableHeroIds,tableHeroId]);
-  useEffect(()=>{
-    const view = hero ? 'sheet' : path==='/mesa' ? 'table' : '';
     if (!view || !isPermanentAccount || !activeCampaign?.isRemote || accountPreferencesStatus!=='ready'
       || accountPreferences?.last_views?.[campaignId]===view) return;
     const timer=setTimeout(()=>updateAccountPreferences({last_views:{...accountPreferences?.last_views,[campaignId]:view}}),400);
     return ()=>clearTimeout(timer);
-  },[accountPreferences,accountPreferencesStatus,activeCampaign?.isRemote,campaignId,hero,isPermanentAccount,path,updateAccountPreferences]);
+  },[accountPreferences,accountPreferencesStatus,activeCampaign?.isRemote,campaignId,view,isPermanentAccount,updateAccountPreferences]);
   return (
     <Routes key={location.pathname}>
       <Route path="/" element={<RosterPage />} />

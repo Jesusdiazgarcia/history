@@ -113,7 +113,7 @@ export default function InventoryPanel({
   };
 
   return (
-    <section id="equipo" className="sheet-print-inventory scroll-mt-4 bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
+    <section id="equipo" tabIndex={-1} aria-label="Equipo" className="sheet-print-inventory scroll-mt-4 bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
       <div className="flex flex-wrap items-center justify-between gap-xs">
         <div className="flex items-center gap-xs">
           <h2 className="epic-heading text-title-md text-accent-gold">Inventario</h2>

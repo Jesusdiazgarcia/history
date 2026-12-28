@@ -1,4 +1,5 @@
 import { announceRest } from '../utils/gameArt';
+import useTableSelection from './useTableSelection';
 import { recordJournalChanges } from '../utils/personalJournal';
 import { playSound, readSoundSettings, saveSoundSettings, subscribeSoundSettings } from '../utils/gameSound';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -2465,6 +2466,13 @@ export function GameProvider({ children }) {
     return true;
   }, [markSyncPending, blockedCombatEdit, characters]);
 
+  const tableSelection = useTableSelection({
+    campaign: activeCampaign, userId: authUser?.id, characters,
+    attendance: campaignState.playerInfo?.attendance,
+    selectedId: tableHeroIds[activeCampaignId], updateSelection: updateTableHeroIds,
+    listAssignments: listCampaignCharacterAssignments, subscribe: subscribeCampaignCharacterAssignments,
+  });
+
   const value = {
     characters,
     updateCharacter,
@@ -2519,8 +2527,7 @@ export function GameProvider({ children }) {
       if (activeCampaign?.role === 'owner') setPlayerPreview(role === 'player' ? activeCampaignId : '');
       else if (!activeCampaign?.isRemote) setDashboardRole(role);
     },
-    tableHeroId: tableHeroIds[activeCampaignId],
-    setTableHeroIds: updateTableHeroIds,
+    tableSelection,
     switchCampaign,
     createCampaign,
     joinCampaignByCode,

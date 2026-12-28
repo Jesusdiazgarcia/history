@@ -182,14 +182,8 @@ export default function SheetPage() {
   const recentCharacterId = char?.id;
   const personalNotesKey = `dd5e-player-notes-v1-${activeCampaign?.isRemote ? combatUserId + ':' : ''}${activeCampaign?.id || 'baldur'}-${id}`;
   const quickSkillsKey = `dd5e-quick-skills-v1-${activeCampaign?.id || 'baldur'}-${id}`;
-  const { hash, key: visitKey } = useLocation();
-  const [tab, setTab] = useVisitState('sheetTab', ['#progreso', '#equipo'].includes(hash) ? 'equipo' : 'combate');
-  useEffect(() => {
-    if (hash !== '#equipo' && hash !== '#salvacion') return;
-    setTab(hash === '#equipo' ? 'equipo' : 'combate');
-    const frame = requestAnimationFrame(() => document.getElementById(hash.slice(1))?.scrollIntoView());
-    return () => cancelAnimationFrame(frame);
-  }, [hash, visitKey, setTab]);
+  const { hash } = useLocation();
+  const [tab, setTab] = useVisitState('sheetTab', ['#progreso', '#equipo'].includes(hash) ? 'equipo' : 'combate', true);
   const [quickTurnOpen, setQuickTurnOpen] = useState(() => searchParams.get('turno') === '1');
   const [readingMode, setReadingMode] = useState(false);
   const [personalNotesState, setPersonalNotesState] = useState({ key: '', value: '' });
@@ -1433,8 +1427,9 @@ export default function SheetPage() {
       {/* Header */}
       <header className="sticky top-0 z-30 glass-panel border-b border-outline/40">
         <div className="max-w-[1440px] mx-auto px-md py-sm sm:px-lg sm:py-md flex flex-wrap items-center justify-between gap-sm sm:gap-md">
-          <button onClick={goBack} title="Volver" className="group flex items-center gap-sm min-w-0 text-left">
-            <Icon name="arrow_back" className="text-accent-gold" />
+          <div className="flex items-center gap-sm min-w-0 text-left">
+            <button type="button" onClick={goBack} aria-label="Volver" title="Volver" className="flex shrink-0 items-center gap-sm">
+              <Icon name="arrow_back" className="text-accent-gold" />
             <div className={`portrait-state-host ${portraitStates.map((state) => `has-state-${state.id}`).join(' ')} relative w-14 h-14 md:w-16 md:h-16 rounded-xl overflow-hidden border-ornate shrink-0 bg-surface-2 flex items-center justify-center text-accent-gold`}>
               <Icon name={char.icon || 'shield_person'} size={24} className="absolute" />
               {char.portrait && (
@@ -1451,14 +1446,17 @@ export default function SheetPage() {
               <PortraitStateOverlay states={portraitStates} />
               <ClassFrame hero={char} />
             </div>
+            </button>
             <div className="min-w-0">
               <div className="flex items-center gap-sm flex-wrap">
                 <h1 className="fantasy-title epic-heading font-display text-title-lg text-text-primary truncate sm:text-headline-lg">
                   {char.name}
                 </h1>
-                <span className="px-sm py-xs rounded-full bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm tabular-data">
-                  Nivel {char.level}
-                </span>
+                <button type="button" onClick={() => navigate('#progreso')}
+                  aria-label={`Nivel ${char.level}. Ver progreso`}
+                  className="inline-flex min-h-11 items-center gap-1 rounded-full px-sm text-label-sm tabular-data text-accent-gold hover:bg-surface-2">
+                  Nivel {char.level} <Icon name="expand_more" size={16} />
+                </button>
                 {characterConditions.length > 0 && (
                   <span className="px-sm py-xs rounded-full bg-semantic-warning/20 border border-semantic-warning text-semantic-warning text-label-sm font-semibold">
                     Estados ({characterConditions.length})
@@ -1470,7 +1468,7 @@ export default function SheetPage() {
                 {char.alignment ? ` · ${char.alignment}` : ''}
               </p>
             </div>
-          </button>
+          </div>
 
           <div
             role="status"
@@ -2389,7 +2387,7 @@ export default function SheetPage() {
                 </div>
 
                 {char.hp.current === 0 && (
-                  <p id="salvacion" className="text-label-sm text-semantic-danger bg-semantic-danger/10 border border-semantic-danger/40 rounded px-sm py-xs">
+                  <p id="salvacion" tabIndex={-1} className="text-label-sm text-semantic-danger bg-semantic-danger/10 border border-semantic-danger/40 rounded px-sm py-xs">
                     <strong>0 PG:</strong>{' '}
                     {char.dead || char.deathSaves?.dead
                       ? 'Personaje muerto.'
@@ -2708,7 +2706,7 @@ export default function SheetPage() {
           >
             <h2 className="sheet-print-section-title">Equipo, recursos y rasgos</h2>
             <section className="bg-surface-1 border-subtle rounded-lg p-md flex flex-col gap-sm">
-              <h2 id="progreso" className="scroll-mt-[16rem] epic-heading text-title-md text-accent-gold">Progreso</h2>
+              <h2 id="progreso" tabIndex={-1} className="scroll-mt-[16rem] epic-heading text-title-md text-accent-gold">Progreso</h2>
               {milestones ? <p className="text-accent-gold">Progresión por hitos · {char.milestones || 0} disponibles</p> : <>
               <div className="flex items-center justify-between gap-sm text-body-sm">
                 <label htmlFor="xp-input" className="text-text-secondary">

@@ -10,7 +10,7 @@ import AppSelect from '../components/AppSelect';
 import EmptyState from '../components/EmptyState';
 import BeginnerTip from '../components/BeginnerTip';
 import { dedupePublishedRecaps, resolvePlayerTableStatus } from '../utils/tableStatus';
-import { useReturn, useVisitState, readHeroId } from '../utils/navigation';
+import { useReturn, useVisitState } from '../utils/navigation';
 import { PlayerCombat } from '../components/CombatLink';
 import Camp from '../components/Camp';
 import { SharedMap } from '../components/TacticalBoard';
@@ -70,14 +70,6 @@ const heroNextStep = ({ hero, hp, isTurn, concentrating }) => {
 };
 const DEFAULT_ALERT_SETTINGS = { turnAlerts: true, haptics: false };
 
-const readSelectedCharacterId = (campaignId) => {
-  try {
-    return localStorage.getItem(`dd5e-table-character-${campaignId}`) || '';
-  } catch {
-    return '';
-  }
-};
-
 const readLocalJson = (key, fallback) => {
   try {
     return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
@@ -129,11 +121,9 @@ export default function TablePage() {
   const {
     characters,
     activeCampaign,
-    listCampaignCharacterAssignments,
-    subscribeCampaignCharacterAssignments,
+    tableSelection,
     combatUserId,
     dashboardRole,
-    tableHeroId, setTableHeroIds,
     campaignState,
     updateCampaignState,
     isCloudSync,
@@ -157,71 +147,16 @@ export default function TablePage() {
     ? alertPreferences.value
     : readLocalJson(alertStorageKey, DEFAULT_ALERT_SETTINGS);
   const lastActiveTurnId = useRef(undefined);
-  const [selectedCharacters, setSelectedCharacters] = useState(() => ({
-    [campaignId]: readSelectedCharacterId(campaignId),
-  }));
   const journalInputRef = useRef(null);
   const sharedNotesRef = useRef(null);
-  const selectedCharacterId = tableHeroId || selectedCharacters[campaignId] || readHeroId(campaignId, true);
   const [journalDraft, setJournalDraft] = useState('');
   const [journalTag, setJournalTag] = useState('Pista');
   const [sharedJournalQuery, setSharedJournalQuery] = useState('');
-  const [playerArea, setPlayerArea] = useVisitState('tableArea', 'mesa');
-  const [assignmentView, setAssignmentView] = useState({ campaignId: '', status: 'idle', assignments: [], error: '' });
-  const [assignmentRetry, setAssignmentRetry] = useState(0);
-
-  useEffect(() => {
-    if (!activeCampaign?.isRemote || activeCampaign.role !== 'member') {
-      return undefined;
-    }
-    let cancelled = false;
-    listCampaignCharacterAssignments(campaignId).then((result) => {
-      if (cancelled) return;
-      setAssignmentView({
-        campaignId,
-        status: result.ok ? 'ready' : result.unavailable ? 'unavailable' : 'error',
-        assignments: result.ok ? result.assignments : [],
-        error: result.error || '',
-      });
-    }).catch(() => {
-      if (!cancelled) setAssignmentView({
-        campaignId,
-        status: 'error',
-        assignments: [],
-        error: 'No pudimos revisar tus fichas asignadas. Reintenta para continuar.',
-      });
-    });
-    return () => { cancelled = true; };
-  }, [activeCampaign?.isRemote, activeCampaign?.role, assignmentRetry, campaignId, listCampaignCharacterAssignments]);
-
-  const assignmentIsCurrent = assignmentView.campaignId === campaignId;
-  const assignmentStatus = activeCampaign?.isRemote && activeCampaign.role === 'member'
-    ? assignmentIsCurrent ? assignmentView.status : 'loading'
-    : 'idle';
-
-  useEffect(() => {
-    if (!activeCampaign?.isRemote || activeCampaign.role !== 'member') return undefined;
-    return subscribeCampaignCharacterAssignments(campaignId, () => {
-      setAssignmentView((current) => ({ ...current, status: 'loading' }));
-      setAssignmentRetry((current) => current + 1);
-    }) || undefined;
-  }, [activeCampaign?.isRemote, activeCampaign?.role, campaignId, subscribeCampaignCharacterAssignments]);
-
-  const presentCharacters = useMemo(
-    () => {
-      const isRemotePlayer = activeCampaign?.isRemote && activeCampaign.role === 'member';
-      if (isRemotePlayer && (assignmentStatus === 'loading' || assignmentStatus === 'error')) return [];
-      const assignedIds = new Set(assignmentView.assignments.map((assignment) => assignment.character_id));
-      return characters.filter((character) => (
-        campaignState.playerInfo?.attendance?.[character.id] !== false &&
-        (!isRemotePlayer || assignmentStatus === 'unavailable' || assignedIds.has(character.id))
-      ));
-    },
-    [activeCampaign?.isRemote, activeCampaign?.role, assignmentStatus, assignmentView.assignments, campaignState.playerInfo?.attendance, characters],
-  );
-  const selectedCharacter = presentCharacters.find(
-    (character) => character.id === selectedCharacterId,
-  ) || presentCharacters[0] || null;
+  const [playerArea, setPlayerArea] = useVisitState('tableArea', 'mesa', true);
+  const {
+    presentCharacters, playing: selectedCharacter, selectCharacter,
+    status: assignmentStatus, retry, error: assignmentError, needsAssignment,
+  } = tableSelection;
   const recap = campaignState.playerInfo?.playerRecap || {};
   const board = campaignState.playerInfo?.playerBoard || {};
   const liveTable = campaignState.liveTable;
@@ -292,8 +227,8 @@ export default function TablePage() {
   const recentActivity = Array.isArray(campaignState.campaignActivity)
     ? campaignState.campaignActivity.slice(0, 5)
     : [];
-  const activeCharacterTurn =
-    activeLiveTurn?.kind === 'hero' && activeLiveTurn.characterId === selectedCharacter?.id;
+  const activeCharacterTurn = Boolean(selectedCharacter &&
+    activeLiveTurn?.kind === 'hero' && activeLiveTurn.characterId === selectedCharacter.id);
   const tableCalls = normalizeTableCalls(campaignState.tableCalls);
   const myTableCall = selectedCharacter ? tableCalls[selectedCharacter.id] || null : null;
 
@@ -359,20 +294,6 @@ export default function TablePage() {
     syncStatus,
     updateCampaignState,
   ]);
-
-  const selectCharacter = (id) => {
-    if (previewMode) return;
-    if (activeCampaign?.isRemote && activeCampaign.role === 'member' &&
-        assignmentStatus === 'ready' &&
-        !assignmentView.assignments.some((assignment) => assignment.character_id === id)) return;
-    setSelectedCharacters((current) => ({ ...current, [campaignId]: id }));
-    setTableHeroIds((current) => ({ ...current, [campaignId]: id }));
-    try {
-      localStorage.setItem(`dd5e-table-character-${campaignId}`, id);
-    } catch {
-      /* storage unavailable */
-    }
-  };
 
   const targetAllowed = activeCampaign?.role !== 'member' || !campaignState.combatSession ||
     campaignState.combatSession.mode === 'manual' ||
@@ -566,6 +487,8 @@ export default function TablePage() {
     recap.objective.trim() === board.sceneText.trim(),
   );
   const playerAreaVisibility = (area) => (playerArea === area ? 'contents' : 'hidden');
+  const showCombatActions = !previewMode && !projectorMode && selectedCharacter && liveTable?.combatants &&
+    campaignState.combatSession && campaignState.combatSession.mode !== 'manual';
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
@@ -680,16 +603,13 @@ export default function TablePage() {
         )}
         {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'error' && (
           <div className="flex flex-col gap-xs rounded-lg border border-semantic-warning/35 bg-semantic-warning/10 p-sm sm:flex-row sm:items-center sm:justify-between" role="alert">
-            <p className="text-body-sm text-text-secondary">{assignmentView.error}</p>
-            <button type="button" onClick={() => {
-              setAssignmentView((current) => ({ ...current, status: 'loading' }));
-              setAssignmentRetry((current) => current + 1);
-            }} className="min-h-11 shrink-0 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold">
+            <p className="text-body-sm text-text-secondary">{assignmentError}</p>
+            <button type="button" onClick={retry} className="min-h-11 shrink-0 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold">
               Reintentar
             </button>
           </div>
         )}
-        {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'ready' && characters.length === 0 && (
+        {needsAssignment && (
           <CharacterRequests key={campaignId} cid={campaignId} />
         )}
         {activeCampaign?.isRemote && activeCampaign.role === 'member' && assignmentStatus === 'unavailable' && (
@@ -759,7 +679,7 @@ export default function TablePage() {
             milestones={campaignState.progression === 'milestones'}
             campaignId={campaignId} results={campaignState.encounterResults} hero={selectedCharacter} />
         )}
-        {!selectedCharacter && !(activeCampaign?.role === 'member' && !characters.length && assignmentStatus === 'ready') && (
+        {!presentCharacters.length && !needsAssignment && !['loading', 'error'].includes(assignmentStatus) && (
           <EmptyState
             icon="person_search"
             loading={Boolean(isCampaignLoading && !characters.length)}
@@ -781,20 +701,22 @@ export default function TablePage() {
               : () => navigate('/')}
           />
         )}
-        {selectedCharacter && (
+        {presentCharacters.length > 0 && !previewMode && (
           <div className="flex flex-col gap-xs rounded-lg border-subtle bg-surface-1 p-md text-label-sm text-text-secondary">
             <span className="font-semibold text-text-primary">Tu personaje en esta mesa</span>
             <AppSelect
               ariaLabel="Tu personaje en esta mesa"
-              value={selectedCharacter.id}
+              value={selectedCharacter?.id || ''}
               onChange={selectCharacter}
-              disabled={previewMode}
-              options={presentCharacters.map((character) => ({ value: character.id, label: character.name }))}
+              placeholder="Elige con quién jugar"
+              options={presentCharacters.map(character => ({ value: character.id, label: character.name }))}
             />
           </div>
         )}
 
         <section
+          id={showCombatActions ? undefined : 'acciones'}
+          tabIndex={-1}
           aria-live={tableStatus.urgent ? 'assertive' : 'polite'}
           aria-labelledby="player-situation-title"
           className={`rounded-lg border p-md ${STATUS_TONE_CLASS[tableStatus.tone] || STATUS_TONE_CLASS.muted}`}
@@ -833,9 +755,10 @@ export default function TablePage() {
           )}
         </section>
 
-        <div id="acciones" className="-mb-md" />
-        {!previewMode && !projectorMode && selectedCharacter && liveTable?.combatants && campaignState.combatSession && campaignState.combatSession.mode !== 'manual' && (
-          <PlayerCombat key={campaignState.combatSession.id + selectedCharacter.id} hero={selectedCharacter} heroes={presentCharacters} target={selectedCombatTarget} changeTarget={toggleCombatTarget}/>
+        {showCombatActions && (
+          <section id="acciones" tabIndex={-1} aria-label="Acciones de combate">
+            <PlayerCombat key={campaignState.combatSession.id + selectedCharacter.id} hero={selectedCharacter} heroes={presentCharacters} target={selectedCombatTarget} changeTarget={toggleCombatTarget}/>
+          </section>
         )}
         {!previewMode && !projectorMode && selectedCharacter && <Camp hero={selectedCharacter} heroes={presentCharacters}/>}
         <SharedMap table={liveTable} />

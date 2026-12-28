@@ -12,7 +12,7 @@ import PromptDialog from '../components/PromptDialog';
 import AppHeader from '../components/AppHeader';
 import SetupChecklist from '../components/SetupChecklist';
 import MechanicHelp from '../components/MechanicHelp';
-import { readHeroId, useMobileLayout } from '../utils/navigation';
+import { useMobileLayout } from '../utils/navigation';
 import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import WelcomeTutorial from '../components/WelcomeTutorial';
 import { CampaignActivity } from '../components/CampaignAccess';
@@ -149,7 +149,7 @@ export default function RosterPage() {
     replaceCampaignState,
     privateCampaignState,
     replacePrivateCampaignState,
-    dashboardRole, setDashboardRole, tableHeroId, accountUser, accountPreferences,
+    dashboardRole, setDashboardRole, tableSelection, accountUser, accountPreferences,
   } = useGame();
   const navigate = useNavigate();
   const mobile = useMobileLayout();
@@ -584,13 +584,9 @@ export default function RosterPage() {
     [characters, favoriteCharacterIds],
   );
   const heroes = rosterCharacters;
-  const recentId = readHeroId(campaignId);
-  const recentCharacter = characters.find(c => c.id === recentId);
+  const { playing, presentCharacters, selectCharacter } = tableSelection;
   const table = campaignState.liveTable;
   const dm = dashboardRole === 'dm';
-  const present = characters.filter(c => campaignState.playerInfo?.attendance?.[c.id] !== false);
-  const playingId = tableHeroId || readHeroId(campaignId, true);
-  const playing = present.find(c => c.id === playingId) || present[0];
   const myTurn = !dm && playing && table?.activeCharacterId === playing.id;
   const needsSave = playing?.hp?.current === 0 && !playing.dead && !playing.deathSaves?.stable;
   const session = dm ? privateCampaignState.dmTopics?.session : null;
@@ -630,9 +626,14 @@ export default function RosterPage() {
   ];
 
   const nextStep = (() => {
-    if (activeCampaign?.role === 'member' && !characters.length && !isCampaignLoading) {
+    if (tableSelection.needsAssignment && !isCampaignLoading) {
       return { eyebrow:'Tu grupo', title:'Elige tu personaje', description:'Solicita una ficha libre al DM o crea tu personaje en la mesa.',
         action:'Ver opciones', path:'/mesa', icon:'groups' };
+    }
+    if (!dm && !playing && (characters.length || activeCampaign?.role === 'member')) {
+      return { eyebrow:'Tu grupo', title:'Tu personaje en la mesa',
+        description:presentCharacters.length ? 'Elige con quién jugar.' : 'Revisa las fichas disponibles para esta partida.',
+        action:'Ir a la mesa',path:'/mesa',icon:'groups' };
     }
     const pending = !dm && playing && Object.values(campaignState.combatSession?.requests || {}).some(r =>
       r && !r.closed && r.heroes?.includes(playing.id) && !r.answers?.[playing.id] &&
@@ -670,14 +671,13 @@ export default function RosterPage() {
       description:playerRecap.objective || 'Consulta la escena y las pistas del grupo.', action:'Continuar aventura', path:'/mesa', icon:'groups' };
     if (playerRecap.summary && characters.length) return { eyebrow:'Última sesión',title:playerRecap.sessionTitle || 'Dónde quedó la aventura',
       description:playerRecap.objective || 'Recuerda lo ocurrido y consulta la siguiente pista.',action:'Ver resumen',path:'/#resumen',icon:'history_edu' };
-    if (playing && (tableHeroId || characters.length === 1) && activeCampaign?.role === 'member') {
+    if (playing && activeCampaign?.role === 'member') {
       return { eyebrow:'Tu personaje',title:playing.name,description:playing.classLine || 'Retoma tu aventura.',
         action:lastView === 'sheet' ? 'Abrir ficha' : 'Volver a la mesa',path:lastView === 'sheet' ? '/hoja/'+playing.id : '/mesa',icon:'person' };
     }
-    if (recentCharacter) return { eyebrow:'Última ficha',title:recentCharacter.name,
-      description:recentCharacter.classLine || 'Retoma tu aventura.',action:'Continuar con ' + recentCharacter.name,path:'/hoja/' + recentCharacter.id,icon:'person' };
-    return characters.length ? { eyebrow:'Tu grupo',title:'Elige a tu personaje',description:'Abre una ficha para empezar a jugar.',action:'Ver personajes',path:'/#personajes',icon:'groups' }
-      : { eyebrow:'Primera partida',title:'Crea tu primer personaje',description:'Elige su especie, clase y habilidades en la Forja.',action:'Crear personaje',path:'/forja',icon:'person_add' };
+    if (playing) return { eyebrow:'Tu personaje',title:playing.name,
+      description:playing.classLine || 'Retoma tu aventura.',action:'Abrir ficha',path:'/hoja/' + playing.id,icon:'person' };
+    return { eyebrow:'Primera partida',title:'Crea tu primer personaje',description:'Elige su especie, clase y habilidades en la Forja.',action:'Crear personaje',path:'/forja',icon:'person_add' };
   })();
 
   const openHeroCodeDialog = () => {
@@ -757,7 +757,7 @@ export default function RosterPage() {
     }
   };
 
-  const mobileHero = mobile && !dm && (myTurn ? playing : characters.find(c => c.id === tableHeroId) || recentCharacter || playing || characters[0]);
+  const mobileHero = mobile && !dm && playing;
   const showBrief = !mobileHero || Boolean(table?.turns?.length || nextStep.path === '/#resumen' || scene);
   const continueFromDashboard = () => navigate(showBrief ? nextStep.path : '/mesa');
   const replayDragon = campaignCover === campaignBanner && (
@@ -1420,6 +1420,17 @@ export default function RosterPage() {
                     </div>
                   </div>
 
+                  {!dm && presentCharacters.some(character => character.id === hero.id) && hero.id !== playing?.id && (
+                    <button type="button"
+                      onClick={event => {
+                        event.stopPropagation();
+                        selectCharacter(hero.id);
+                        navigate('/mesa');
+                      }}
+                      className="min-h-11 w-full truncate rounded-md bg-surface-2 px-sm text-label-lg font-semibold text-accent-gold hover:bg-surface-hover">
+                      Elegir a {hero.name} para la mesa
+                    </button>
+                  )}
                   <div className="flex items-center gap-sm pt-sm border-t border-outline/30">
                     <button
                       onClick={(e) => {
@@ -1435,7 +1446,7 @@ export default function RosterPage() {
                       onClick={(e) => {
                         e.stopPropagation();
                         navigate(
-                          hasGrimoire(hero) ? `/grimorio/${hero.id}` : `/hoja/${hero.id}`,
+                          hasGrimoire(hero) ? `/grimorio/${hero.id}` : `/hoja/${hero.id}#equipo`,
                         );
                       }}
                       className="inline-flex min-h-11 items-center justify-center gap-xs rounded-md border border-outline/40 bg-surface-2 px-md py-sm text-label-lg text-text-secondary transition-[transform,border-color,color,background-color] duration-150 hover:border-accent-gold/50 hover:bg-surface-hover hover:text-accent-gold active:scale-[0.98]"

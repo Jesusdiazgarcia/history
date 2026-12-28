@@ -7,10 +7,10 @@ export function adventureRoutes({ mobile, dm, hero, playing, myTurn, save, remot
   const sheet = hero && ['/hoja/' + hero.id, 'Ficha', mobile ? 'badge' : 'person'];
   const spells = hasGrimoire(hero) && ['/grimorio/' + hero.id, 'Grimorio', 'auto_stories'];
   const prompt = myTurn && (mobile || !onTable);
-  const localSave = mobile && save && !remote && playing;
+  const localSave = myTurn && save && !remote && playing;
   const table = [
-    localSave ? '/hoja/' + playing.id + '#salvacion' : prompt ? '/mesa#acciones' : '/mesa',
-    prompt ? (save ? 'Salvación' : 'Tu turno') : 'Mesa',
+    localSave ? '/hoja/' + playing.id + '#salvacion' : myTurn ? '/mesa#acciones' : '/mesa',
+    prompt || localSave ? (save ? 'Salvación' : 'Tu turno') : 'Mesa',
     myTurn ? 'bolt' : 'casino',
   ];
   const links = dm
