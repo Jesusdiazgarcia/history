@@ -537,8 +537,8 @@ export default function AccountPage() {
             </section>
 
             <section className="rounded-xl border border-outline/35 bg-surface-1 p-md sm:p-lg" aria-labelledby="account-profile-heading">
-              <div className="flex flex-col gap-md sm:flex-row sm:items-center">
-                <div className="flex min-w-0 flex-1 items-center gap-sm">
+              <div className="grid grid-cols-1 gap-md sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:items-center">
+                <div className="flex min-w-0 items-center gap-sm">
                   <UserAvatar profile={accountProfile} failed={profileAvatarFailed} onError={() => setProfileAvatarFailed(true)} />
                   <div className="min-w-0">
                     <span className="text-label-sm font-semibold uppercase tracking-wider text-accent-gold">Tu perfil</span>
@@ -552,12 +552,12 @@ export default function AccountPage() {
                     </p>
                   </div>
                 </div>
-                <form onSubmit={submitProfile} className="grid w-full gap-xs sm:max-w-md sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-                  <label htmlFor="account-display-name" className="grid min-w-0 gap-xs text-label-sm text-text-secondary">
+                <form onSubmit={submitProfile} className="grid min-w-0 grid-cols-1 gap-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+                  <label htmlFor="account-display-name" className="grid min-w-0 grid-cols-1 gap-xs text-label-sm text-text-secondary">
                     Nombre visible
                     <input
                       id="account-display-name"
-                      className={inputClass}
+                      className={`${inputClass} min-w-0`}
                       type="text"
                       autoComplete="nickname"
                       value={profileName}
