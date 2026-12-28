@@ -44,7 +44,7 @@ export default function CharacterShareDialog({ character, onClose, onDownload, t
       onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="character-share-title"
         onKeyDown={(event) => { if (event.key === 'Escape') onClose(); }}
-        className="modal-enter flex max-h-[calc(100dvh-2rem)] w-full max-w-xl flex-col gap-md overflow-y-auto rounded-xl border border-accent-gold/45 bg-surface-1 p-md shadow-2xl sm:p-lg">
+        className="modal-enter flex max-h-[calc(100dvh-2rem)] w-full max-w-[36rem] flex-col gap-md overflow-y-auto rounded-xl border border-accent-gold/45 bg-surface-1 p-md shadow-2xl sm:p-lg">
         <div className="flex items-start gap-sm">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-accent-gold/35 bg-accent-gold/10 text-accent-gold"><Icon name="share" size={20} /></span>
           <div className="min-w-0 flex-1">

@@ -1740,7 +1740,7 @@ export default function DmPage() {
   if (activeCampaign?.isRemote && activeCampaign.role !== 'owner') {
     return (
       <main className="min-h-screen bg-canvas text-text-primary flex items-center justify-center p-md">
-        <section className="w-full max-w-md rounded-lg border-ornate bg-surface-1 p-lg text-center">
+        <section className="w-full max-w-[28rem] rounded-lg border-ornate bg-surface-1 p-lg text-center">
           <h1 className="fantasy-title epic-heading text-title-lg text-accent-gold">Zona privada del DM</h1>
           <p className="mt-sm text-body-sm text-text-secondary">
             En esta campaña, solo el DM puede abrir notas y herramientas privadas.

@@ -42,7 +42,7 @@ export default function PromptDialog({
         onKeyDown={(event) => {
           if (event.key === 'Escape') onCancel();
         }}
-        className="w-full max-w-md rounded-xl border border-accent-gold/45 bg-surface-1 p-lg shadow-2xl"
+        className="w-full max-w-[28rem] rounded-xl border border-accent-gold/45 bg-surface-1 p-lg shadow-2xl"
       >
         <h2 id="prompt-dialog-title" className="epic-heading text-title-md text-text-primary">
           {title}

@@ -358,7 +358,7 @@ export default function SheetPage() {
       <main className="mx-auto flex min-h-[55vh] max-w-3xl flex-col items-center justify-center gap-sm p-md text-center">
         <Icon name={syncStatus === 'error' ? 'sync_problem' : 'person_search'} size={28} className="text-accent-gold" />
         <h1 className="epic-heading text-title-lg text-text-primary">Ficha no disponible</h1>
-        <p className="max-w-xl text-body-sm text-text-secondary">{message}</p>
+        <p className="max-w-[36rem] text-body-sm text-text-secondary">{message}</p>
         <button
           type="button"
           onClick={() => navigate('/mesa')}
