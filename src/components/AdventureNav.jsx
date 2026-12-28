@@ -3,9 +3,41 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useGame } from '../context/GameContext';
 import { readHeroId } from '../utils/navigation';
+import { getSessionIdentity } from '../utils/userProfile';
 import Icon from './Icon';
+import UserAvatar from './UserAvatar';
 import logo from '../../brand/death-and-plays/arcane-header.png';
 import './AdventureNav.css';
+
+const sessionLabels = {
+  'signed-in': { short: 'Mi cuenta', detail: 'Sesión iniciada' },
+  guest: { short: 'Invitado', detail: 'Entrar o registrarte', icon: 'person_outline' },
+  local: { short: 'Local', detail: 'Solo en este dispositivo', icon: 'devices' },
+  checking: { short: 'Sesión…', detail: 'Comprobando sesión', icon: 'hourglass_bottom' },
+  unknown: { short: 'Sin verificar', detail: 'Revisar sesión', icon: 'warning' },
+};
+
+function AccountLink({ current, onClick }) {
+  const { state, profile } = getSessionIdentity(useGame());
+  const { short, detail, icon } = sessionLabels[state];
+  const label = profile?.display_name || (state === 'local' ? 'Modo local' : short);
+  return (
+    <Link className="adventure-account" data-session={state} to="/cuenta" onClick={onClick}
+      aria-current={current ? 'page' : undefined} title={`${label} · ${detail}`}>
+      <span className="account-symbol">
+        {profile ? <UserAvatar profile={profile} size={32} /> : <Icon name={icon} size={21} />}
+        {profile && <span className="account-check"><Icon name="check" size={11} /></span>}
+      </span>
+      <span aria-live="polite" aria-atomic="true">
+        <span className="account-short" aria-hidden={label === short}>{short}</span>
+        <span className="account-full">
+          <bdi>{label}</bdi>
+          <span>{detail}</span>
+        </span>
+      </span>
+    </Link>
+  );
+}
 
 export default function AdventureNav({ children }) {
   const { activeCampaign, characters, dashboardRole, campaignState, tableHeroId } = useGame();
@@ -91,6 +123,7 @@ export default function AdventureNav({ children }) {
         </nav>
         <div className="adventure-tools">{children}</div>
       </div>
+      <AccountLink current={pathname === '/cuenta'} onClick={() => setOpenKey(null)} />
     </div>
     <div role="status" className="turn-notice">
       {myTurn && !onTable && pathname !== '/combate' &&

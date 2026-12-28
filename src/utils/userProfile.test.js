@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getCampaignResumeTarget, visiblePendingSnapshot,
   getInitialProfile,
+  getSessionIdentity,
   getProfileInitials,
   loadOrCreateUserProfile,
   normalizeDisplayName,
@@ -9,6 +10,39 @@ import {
   saveUserDisplayName,
   validateDisplayName,
 } from './userProfile';
+
+describe('Identidad en la navegación', () => {
+  const session = {
+    isCloudSync: true, accountReady: true, isPermanentAccount: true,
+    accountUser: { id: 'a', email: 'privado@example.org' },
+    accountProfile: { id: 'a', display_name: 'Luna', avatar_key: 'shield' },
+  };
+
+  it('distingue el modo local, la comprobación y la sesión sin confirmar', () => {
+    expect(getSessionIdentity({ ...session, isCloudSync: false })).toEqual({ state: 'local' });
+    expect(getSessionIdentity({ ...session, accountReady: false })).toEqual({ state: 'checking' });
+    expect(getSessionIdentity({ ...session, accountReady: false, syncStatus: 'error' })).toEqual({ state: 'unknown' });
+    expect(getSessionIdentity({ ...session, accountUser: null })).toEqual({ state: 'unknown' });
+  });
+
+  it('un invitado con nombre y avatar no parece una cuenta registrada', () => {
+    expect(getSessionIdentity({ ...session, isPermanentAccount: false,
+      accountUser: { id: 'a', is_anonymous: true } })).toEqual({ state: 'guest' });
+  });
+
+  it('mantiene la identidad al perder conexión y descarta el perfil al cambiar de usuario', () => {
+    expect(getSessionIdentity({ ...session, syncStatus: 'offline' })).toEqual({
+      state: 'signed-in', profile: session.accountProfile,
+    });
+    const changed = getSessionIdentity({ ...session, accountUser: { id: 'b', user_metadata: { name: 'Sol' } } });
+    expect(changed.profile).toMatchObject({ display_name: 'Sol', avatar_key: null });
+  });
+
+  it('evita mostrar el correo en la navegación', () => {
+    const identity = getSessionIdentity({ ...session, accountProfile: { id: 'a', display_name: 'privado@example.org' } });
+    expect(identity.profile.display_name).toBe('Mi cuenta');
+  });
+});
 
 it('aísla diarios y fichas revocadas en la edición y la base sin mutar la copia recuperable',()=>{
   const before={characters:[{id:'a'},{id:'b'}],state:{personalJournals:{a:['A'],b:['B']},sharedNotes:'Nota'}};

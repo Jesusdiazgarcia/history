@@ -5,39 +5,12 @@ import { FcGoogle } from 'react-icons/fc';
 import { googleEnabled } from '../lib/supabase';
 import Icon from '../components/Icon';
 import { useGame } from '../context/GameContext';
-import { getInitialProfile, getProfileInitials, PROFILE_AVATARS } from '../utils/userProfile';
+import UserAvatar from '../components/UserAvatar';
+import { getInitialProfile, PROFILE_AVATARS } from '../utils/userProfile';
 import './AccountPage.css';
 
 const inputClass = 'min-h-12 w-full rounded-md border border-outline/40 bg-surface-2 px-md text-body-sm text-text-primary placeholder:text-text-muted focus:border-accent-gold focus:outline-none focus:ring-2 focus:ring-accent-gold/20';
 const actionClass = 'inline-flex min-h-12 items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-lg font-semibold text-on-accent-gold transition-[filter,transform] hover:brightness-110 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50';
-
-function UserAvatar({ profile, failed, onError, size = 56 }) {
-  const preset = PROFILE_AVATARS.find((avatar) => avatar.key === profile?.avatar_key);
-  const sizeClass = size === 40 ? 'h-10 w-10' : 'h-14 w-14';
-  if (preset) {
-    return (
-      <span aria-hidden="true" className={`inline-flex ${sizeClass} shrink-0 items-center justify-center rounded-full border border-accent-gold/35 bg-accent-gold/10 text-accent-gold`}>
-        <Icon name={preset.key} size={size === 40 ? 19 : 23} />
-      </span>
-    );
-  }
-  if (profile?.avatar_url && !failed) {
-    return (
-      <img
-        src={profile.avatar_url}
-        alt=""
-        referrerPolicy="no-referrer"
-        onError={onError}
-        className={`${sizeClass} shrink-0 rounded-full border border-accent-gold/35 bg-surface-2 object-cover`}
-      />
-    );
-  }
-  return (
-    <span aria-hidden="true" className={`inline-flex ${sizeClass} shrink-0 items-center justify-center rounded-full border border-accent-gold/35 bg-accent-gold/10 text-title-md font-semibold text-accent-gold`}>
-      {getProfileInitials(profile?.display_name)}
-    </span>
-  );
-}
 
 function AvatarChoices({ profile, googlePhoto, disabled, onSelect }) {
   const choices = [
@@ -161,14 +134,12 @@ export default function AccountPage() {
   const [profileMessage, setProfileMessage] = useState('');
   const [profileError, setProfileError] = useState('');
   const [profileBusy, setProfileBusy] = useState(false);
-  const [profileAvatarFailed, setProfileAvatarFailed] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
 
   useEffect(() => {
     setProfileName(accountProfile?.display_name || '');
     setProfileMessage('');
     setProfileError('');
-    setProfileAvatarFailed(false);
   }, [accountProfile?.id, accountProfile?.display_name, accountProfile?.avatar_url, accountProfile?.avatar_key]);
 
   useEffect(() => {
@@ -539,7 +510,7 @@ export default function AccountPage() {
             <section className="rounded-xl border border-outline/35 bg-surface-1 p-md sm:p-lg" aria-labelledby="account-profile-heading">
               <div className="grid grid-cols-1 gap-md sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:items-center">
                 <div className="flex min-w-0 items-center gap-sm">
-                  <UserAvatar profile={accountProfile} failed={profileAvatarFailed} onError={() => setProfileAvatarFailed(true)} />
+                  <UserAvatar profile={accountProfile} />
                   <div className="min-w-0">
                     <span className="text-label-sm font-semibold uppercase tracking-wider text-accent-gold">Tu perfil</span>
                     <h2 id="account-profile-heading" className="mt-0.5 truncate text-title-md font-semibold text-text-primary">
@@ -767,7 +738,7 @@ export default function AccountPage() {
                 {anonymous && (
                   <section className="mb-md rounded-lg border border-outline/30 bg-surface-2 p-sm" aria-labelledby="guest-profile-heading">
                     <div className="flex items-center gap-sm">
-                      <UserAvatar profile={accountProfile} failed={profileAvatarFailed} onError={() => setProfileAvatarFailed(true)} size={40} />
+                      <UserAvatar profile={accountProfile} size={40} />
                       <div className="min-w-0">
                         <h2 id="guest-profile-heading" className="text-body-sm font-semibold text-text-primary">Tu nombre para esta partida</h2>
                         <p className="text-label-sm text-text-secondary">Opcional. Puedes cambiarlo cuando quieras.</p>

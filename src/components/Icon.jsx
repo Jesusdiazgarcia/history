@@ -5,12 +5,13 @@ import {
   MdExpandMore, MdExplore, MdHandshake, MdLightbulb, MdMoreHoriz, MdMusicNote,
   MdQuestionMark, MdSchool, MdShield, MdOutlineShield, MdCasino, MdPsychology,
   MdWarning, MdAutoAwesome, MdFavorite, MdHourglassBottom, MdBedtime, MdInventory2,
-  MdTrendingUp, MdVolunteerActivism, MdClose,
+  MdTrendingUp, MdVolunteerActivism, MdClose, MdPersonOutline, MdDevices,
   MdTheaterComedy, MdVisibility, MdPlayCircle, MdLock, MdGroups, MdHistory, MdAltRoute, MdRecordVoiceOver,
 } from 'react-icons/md';
 
 // Las acciones, los selectores y la ayuda siguen siendo legibles sin la fuente remota.
 const symbols = new Map(Object.entries({
+  person_outline:MdPersonOutline, devices:MdDevices,
   notifications:MdNotificationsNone, swords:GiCrossedSwords, auto_stories:MdAutoStories, backpack:MdBackpack, bolt:MdBolt,
   check:MdCheck, currency_exchange:MdCurrencyExchange, directions_run:MdDirectionsRun,
   expand_more:MdExpandMore, explore:MdExplore, handshake:MdHandshake, lightbulb:MdLightbulb,

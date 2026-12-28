@@ -48,6 +48,23 @@ export function getInitialProfile(user) {
   };
 }
 
+export function getSessionIdentity({ isCloudSync, accountReady, accountUser, isPermanentAccount, accountProfile, syncStatus }) {
+  if (!isCloudSync) return { state: 'local' };
+  if (!accountReady) {
+    return { state: ['error', 'offline'].includes(syncStatus) ? 'unknown' : 'checking' };
+  }
+  if (!accountUser) return { state: 'unknown' };
+  if (!isPermanentAccount) return { state: 'guest' };
+
+  // Al cambiar de sesión, el perfil anterior puede seguir en memoria durante la carga.
+  const profile = accountProfile?.id === accountUser.id ? accountProfile : getInitialProfile(accountUser);
+  const name = normalizeDisplayName(profile.display_name);
+  return {
+    state: 'signed-in',
+    profile: { ...profile, display_name: !name || name.includes('@') ? 'Mi cuenta' : name },
+  };
+}
+
 export function getProfileInitials(name) {
   const words = normalizeDisplayName(name).split(' ').filter(Boolean);
   return words.length > 1
