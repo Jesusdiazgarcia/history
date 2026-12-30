@@ -15,6 +15,8 @@ import { useReturn, useVisitState } from '../utils/navigation';
 import { PlayerCombat } from '../components/CombatLink';
 import Camp from '../components/Camp';
 import { SharedMap } from '../components/TacticalBoard';
+import { visibleOnMap } from '../utils/tactics';
+import { remainingMovement } from '../utils/turnOptions';
 import CampaignStats from '../components/CampaignStats';
 import CooperativeActions from '../components/CooperativeActions';
 import DeedsHistory from '../components/DeedsHistory';
@@ -179,9 +181,12 @@ export default function TablePage() {
   const liveCombatantEntries = Array.isArray(liveTable?.combatants)
     ? liveTable.combatants.filter((entry) => entry && typeof entry.id === 'string')
     : liveTurnEntries;
-  const liveCombatants = liveCombatantEntries.map((entry, index) =>
+  const participants = liveCombatantEntries.map((entry, index) =>
     normalizeLiveCombatant(entry, index, liveTable),
   );
+  const liveCombatants = participants.filter(c => c.kind === 'hero' || visibleOnMap(liveTable.map, c.id));
+  const myEntry = selectedCharacter && liveCombatantEntries.find(c =>
+    c.kind === 'hero' && c.characterId === selectedCharacter.id);
   const activeLiveTurn = liveTurns.find((turn) => turn.active) || liveTurns[0];
   const turnKey = activeLiveTurn?.id ? turnId(liveTable) : null;
   const activeName = activeLiveTurn?.kind === 'enemy' ? 'Enemigo' : activeLiveTurn?.name || 'Héroe';
@@ -193,7 +198,7 @@ export default function TablePage() {
     ? combatTargets[selectedCharacter.id]
     : '';
   const selectedCombatTarget = liveCombatants.find(
-    (combatant) => combatant.kind === 'enemy' && !combatant.protectedTarget && combatant.id === selectedTargetId,
+    (combatant) => combatant.kind === 'enemy' && !combatant.protectedTarget && combatant.healthStatus !== 'Caído' && combatant.id === selectedTargetId,
   ) || null;
   const poll = normalizePlayerPoll(campaignState.playerPoll);
   const pollCounts = countPlayerPollVotes(poll);
@@ -315,6 +320,7 @@ export default function TablePage() {
     if (!canTarget || !liveCombatants.some(c => c.id === enemyId && c.kind === 'enemy' &&
       !c.protectedTarget && c.healthStatus !== 'Caído')) return;
     updateCampaignState((current) => {
+      if (!visibleOnMap(current.liveTable?.map, enemyId)) return {};
       const currentTargets = current.combatTargets;
       const nextTargets = currentTargets && typeof currentTargets === 'object' && !Array.isArray(currentTargets)
         ? { ...currentTargets }
@@ -782,7 +788,8 @@ export default function TablePage() {
 
         {liveTable?.map ? (
           <SharedMap key={[campaignId, campaignState.combatSession?.id, selectedCharacter?.id].join(':')}
-            table={{ ...liveTable, combatants: liveCombatants }}
+            table={{ ...liveTable, combatants: participants }}
+            movement={myEntry && !previewMode ? remainingMovement(selectedCharacter, myEntry) : null}
             heroId={selectedCharacter?.id} targetId={selectedCombatTarget?.id}
             onTarget={canTarget ? toggleCombatTarget : undefined} />
         ) : liveCombatants.length > 0 && (

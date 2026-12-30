@@ -3,7 +3,7 @@ import { SPELLS, SRD_MONSTERS } from '../data/dndData';
 import { evaluateProposal, newSession, reactionCandidates, spellCosts, spend, turnId, turnSpells, undoCombatRequests } from './combatSession';
 import { spellRequests } from './combatRequests';
 import { attackDamage, opportunityTargets, remainingMovement, turnActions } from './turnOptions';
-import { BOARD_SURFACES, movementPath, publicMap, settleTokens, withBoardSurface } from './tactics';
+import { BOARD_SURFACES, movementPath, publicMap, settleTokens, withBoardSurface, visibleOnMap, planMove } from './tactics';
 import { phaseTransition, monsterProfile } from './monsterRules';
 import { resetEncounterEntries } from './combatRules';
 import { createLiveTableSnapshot } from './sessionBoard';
@@ -18,6 +18,28 @@ const hero = { id:'h',level:7,hp:{current:20},stats:{int:16},casting:'int',speed
 const session = {...newSession(), claims:{h:'d'}};
 const proposal = {kind:'spell',hero:'h',device:'d',id:'p',turn:turnId(table),spell:10,level:4,target:{ids:['caster','foe'],pact:true}};
 const review = (p,character=hero,actor=caster) => evaluateProposal(session,table,p,[actor,enemy],{h:character},SPELLS);
+
+it('usa el coste de la ruta y su destino real al arrastrar, incluso con trampas',()=>{
+  const terrain = { difficult:[1], traps:[1] };
+  expect(planMove(0,1,terrain,[0])).toMatchObject({tile:1,cost:3,trap:1});
+  expect(planMove(0,1,terrain,[0],true)).toEqual({tile:1,cost:0});
+  expect(planMove(0,1,terrain,[0,1])).toBeNull();
+  expect(planMove(0,1,{doors:[1]},[0],true)).toBeNull();
+  expect(planMove(0,null,terrain,[0],true)).toBeNull();
+});
+
+it('impide resolver ataques y conjuros contra un enemigo que acaba de quedar en la niebla',()=>{
+  const map = publicMap([caster,enemy],{shared:true,fog:[1]});
+  const check = p => evaluateProposal(session,{...table,map},p,[caster,enemy],{h:hero},SPELLS);
+  expect(visibleOnMap(map,'caster')).toBe(true);
+  expect(visibleOnMap(map,'foe')).toBe(false);
+  expect(visibleOnMap(undefined,'foe')).toBe(true);
+  expect(visibleOnMap({...map,tokens:[{id:'foe',tile:1}]},'foe')).toBe(false);
+  expect(check(proposal).error).toMatch(/visible/);
+  expect(check({...proposal,kind:'attack',target:'foe'}).error).toMatch(/visible/);
+  expect(check({...proposal,kind:'attack',target:{id:'foe'}}).error).toMatch(/visible/);
+  expect(review(proposal).error).toBeUndefined();
+});
 
 it('ofrece solo opciones que aún se pueden utilizar',()=>{
   const actor = {...caster, actionUsed:true,conditions:['Agarrado']};

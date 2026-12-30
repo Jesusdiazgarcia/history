@@ -2,7 +2,7 @@ import { adjustedDamage } from './monsterRules';
 import { afterSpellCast, preparedIdsFor } from './subclassSpells';
 import { inspirationPool, spendResource } from './classResources';
 import { teamStep, undoTeam } from './cooperativeActions';
-import { closeAttack } from './tactics';
+import { closeAttack, visibleOnMap } from './tactics';
 import { isEncounterEnemy } from './combatNavigation';
 import { characterPactSlots, characterSpellSlots, effectiveRollMode, getAttackBonus, initiativeProfile, attackCriticalMinimum, saveTotal, skillTotal, diceSidesForFormula, parseAndRollFormula } from './character';
 import { featCover, resolveAttackRoll, isCriticalHit } from './combatRules';
@@ -222,6 +222,7 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
     return { ...result, field:null, manual:true, label:'Mover en el mapa' };
   }
   if (p.kind === 'attack') {
+    if (target && !visibleOnMap(table.map,target.id)) return {error:'El objetivo ya no está visible.'};
     if (p.target?.assist !== teamStep(session, p.hero)?.advantage) return { error: 'La ayuda cambió. Repite el ataque.' };
     const attack = hero.attacks?.[p.index];
     if (!attack || attack.name !== p.name || !target || !isEncounterEnemy(target) || target.hp <= 0 ||
@@ -252,6 +253,8 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
       return { error:'Revisa los objetivos del conjuro' };
     const targets = entries.filter(e=>ids.includes(e.id) && !e.lair && e.side !== 'scenery');
     if (targets.length !== ids.length) return { error:'Cambió un objetivo del conjuro' };
+    if (targets.some(t => t.kind === 'npc' && !visibleOnMap(table.map,t.id)))
+      return {error:'Un objetivo del conjuro ya no está visible.'};
     const save = ability ? { ability, dc: spellStats(hero, spell).dc } : null;
     return { ...result, spell, level, cost, targets, save, label: spell.name + (level > spell.level ? ' · nivel ' + level : ''), manual: true };
   }

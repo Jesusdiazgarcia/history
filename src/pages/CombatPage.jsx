@@ -5,7 +5,7 @@ import { attackStillHits, modifierOptionsFor } from '../utils/subclassReactions'
 import { attackSound, hasCoinReward, playSound } from '../utils/gameSound';
 import { explainCheck } from '../utils/guide';
 import Camp from '../components/Camp';
-import { settleTokens, closeAttack } from '../utils/tactics';
+import { settleTokens, closeAttack, visibleOnMap } from '../utils/tactics';
 import DmTools from './combat/DmTools';
 import { SharedMap } from '../components/TacticalBoard';
 import { adjustedDamage, monsterProfile, enraged, damageTypes, phaseTransition, initialForm } from '../utils/monsterRules';
@@ -569,7 +569,10 @@ export default function CombatPage() {
       return {
         liveTable: liveTableSnapshot,
         combatSession: turnEvent ? logEvent(revised, turnEvent) : revised,
-        ...(!liveTableSnapshot ? { combatTargets: {} } : {}),
+        ...(!liveTableSnapshot ? { combatTargets: {} } : liveTableSnapshot.map?.fog?.length ? {
+          combatTargets: Object.fromEntries(Object.entries(current.combatTargets || {})
+            .filter(([, id]) => visibleOnMap(liveTableSnapshot.map, id))),
+        } : {}),
       };
     });
   }, [campaignState.combatSession, campaignState.liveTable, liveTableSnapshot, sorted, encounter.entries, encounter.turnId, encounter.round, sharingForActiveCampaign, isCampaignLoading, updateCampaignState]);
@@ -1442,7 +1445,10 @@ export default function CombatPage() {
 
   useEffect(() => {
     const onKey = (e) => {
-      if (document.querySelector('dialog[open]')) return;
+      if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      // Las flechas navegan por la cuadrícula y Espacio activa el control enfocado.
+      if (document.activeElement?.closest('.map-tool, .shared-map') &&
+          ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'Enter'].includes(e.key)) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) return;
       const pressed = e.key.toLowerCase();
@@ -2984,7 +2990,7 @@ export default function CombatPage() {
                 }
                 const hero = entry.kind === 'hero' ? heroById[entry.charId] : null;
                 if (entry.kind === 'hero' && !hero) return null;
-                const playerTargetNames = entry.kind === 'npc'
+                const playerTargetNames = entry.kind === 'npc' && visibleOnMap(liveTableSnapshot?.map, entry.id)
                   ? Object.entries(playerCombatTargets)
                     .filter(([characterId, targetId]) => targetId === entry.id && heroById[characterId])
                     .map(([characterId]) => heroById[characterId].name)

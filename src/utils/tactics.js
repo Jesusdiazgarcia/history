@@ -112,6 +112,20 @@ export function movementPath(origin, dest, terrain, occupied = []) {
   return { tile, trap, cost: costs.get(tile), path: path.slice(0,path.indexOf(tile)+1) };
 }
 
+export function planMove(origin, dest, terrain, occupied, placement = false) {
+  if (!validCell(dest) || !validCell(origin) || origin === dest || barriers(terrain).includes(dest)) return null;
+  const taken = new Set(occupied);
+  if (taken.has(dest)) return null;
+  return placement ? {tile:dest,cost:0} : movementPath(origin,dest,terrain,taken);
+}
+
+// Sin niebla siguen disponibles los encuentros manuales y las fichas sin casilla.
+export function visibleOnMap(map, id) {
+  if (!map?.fog?.length) return true;
+  return Array.isArray(map.tokens) && map.tokens.some(t =>
+    t?.id === id && validCell(t.tile) && !map.fog.includes(t.tile));
+}
+
 export function publicMap(entries, terrain) {
   if (!terrain?.shared) return null;
   const fog = [...new Set((terrain.fog || []).filter(validCell))];

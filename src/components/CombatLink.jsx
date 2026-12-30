@@ -15,6 +15,7 @@ import { useLink } from './useLink';
 import { teamStep } from '../utils/cooperativeActions';
 import { turnSpells, spellCosts } from '../utils/combatSession';
 import { attackDamage, canAct, sneakDice, spellSave, turnActions } from '../utils/turnOptions';
+import { visibleOnMap } from '../utils/tactics';
 import { announceMechanic } from '../utils/contextualLearning';
 import Whispers from './Whispers';
 import MechanicHelp from './MechanicHelp';
@@ -123,7 +124,8 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const castable = spells.filter(sp => !/reacci|reaction/i.test(sp.time));
   const inventory = hero.inventory || [];
   const tradable = [...inventory, ...(hero.coins?.po > 0 ? [{ name: 'Monedas de oro', money: true }] : [])];
-  const enemies = table.combatants.filter(t => t.kind === 'enemy' && !t.protectedTarget && t.healthStatus !== 'Caído');
+  const visible = table.combatants.filter(t => t.kind === 'hero' || visibleOnMap(table.map, t.id));
+  const enemies = visible.filter(t => t.kind === 'enemy' && !t.protectedTarget && t.healthStatus !== 'Caído');
   const actionKinds = turnActions(hero,entry,{enemies:enemies.length, allies:allies.length, spells:castable, tradable});
   const choice = actionKinds.includes(preferred) ? preferred : actionKinds[0];
   const options = choice === 'attack' ? hero.attacks : choice === 'spell' ? castable :
@@ -134,7 +136,9 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const slotKey = c => [selected.id,c.level,c.pact].join('-');
   const cost = costs.find(c => slotKey(c) === slot) || costs[0];
   const save = cost && spellSave(selected);
-  const targetIds = affected.filter(id => table.combatants.some(t => t.id === id));
+  const targetIds = affected.filter(id => visible.some(t => !t.scenery && t.id === id));
+  // Revelar una ficha después no debe volver a marcarla para el conjuro.
+  if (targetIds.length !== affected.length) setAffected(targetIds);
   const extra = choice === 'attack' && attackDamage(hero,entry,selected,sneak);
   const needAlly = ['help','inspire','trade'].includes(choice);
   const field = actionField(choice, selected);
@@ -341,7 +345,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
         <p>{selected.range} · {selected.desc}</p>
         {cost.level>selected.level && selected.upcast && <p className="text-accent-gold">{selected.upcast}</p>}
         {selected.conc && hero.concentration && <p>Al aprobar se reemplazará la concentración en {hero.concentration}.</p>}
-        <div className="flex flex-wrap gap-xs">{table.combatants.filter(t=>!t.scenery).map(t => <button key={t.id} aria-pressed={affected.includes(t.id)}
+        <div className="flex flex-wrap gap-xs">{visible.filter(t=>!t.scenery).map(t => <button key={t.id} aria-pressed={affected.includes(t.id)}
           onClick={() => setAffected(ids => ids.includes(t.id) ? ids.filter(id => id !== t.id) : [...ids, t.id])}>{t.name}</button>)}</div>
         <small>{save ? 'Al aprobar se solicitará '+save.toUpperCase()+' contra CD '+spellStats(hero, selected).dc+' a los objetivos marcados. El DM aplica el efecto.' : 'El DM resuelve el efecto.'}</small>
       </details></>}
@@ -351,7 +355,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       {choice === 'item' && <label><input type="checkbox" checked={consume} onChange={e => setConsume(e.target.checked)}/> Consumir una unidad</label>}
       {needAlly && (ally ? <AppSelect ariaLabel="Aliado" value={ally.id} options={allies.map(a => ({value:a.id,label:a.name}))} onChange={setAlly}/> : <p>No hay aliados presentes.</p>)}
       {choice === 'attack' && <AppSelect ariaLabel="Objetivo del ataque" value={target?.id || ''}
-        options={[{value:'', label:'Elegir objetivo'}, ...table.combatants.filter(t => t.kind === 'enemy' && !t.protectedTarget && t.healthStatus !== 'Caído').map(t => ({ value:t.id, label:t.name }))]}
+        options={[{value:'', label:'Elegir objetivo'}, ...enemies.map(t => ({ value:t.id, label:t.name }))]}
         onChange={value => { if (value !== (target?.id || '')) { const nextId = value || target?.id; if (nextId) changeTarget(nextId); } }}/>}
       <input placeholder="Describe tu acción" aria-label="Descripción de la acción" value={note} maxLength={140} onChange={e => setNote(e.target.value)}/>
       <div className="flex flex-wrap gap-xs">
