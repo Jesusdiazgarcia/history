@@ -213,31 +213,33 @@ export default function InventoryPanel({
           return (
           <li key={`${item.name}-${index}`}>
             <details className={`group rounded-lg border bg-surface-2/50 ${item.equipped ? 'border-accent-gold/60' : 'border-outline/20'}`}>
-              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-sm rounded-lg p-xs">
+              <summary className="grid min-h-16 cursor-pointer list-none grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-sm gap-y-1 rounded-lg p-sm">
                 <span
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 bg-surface-1"
+                  className="row-span-3 flex h-11 w-11 shrink-0 items-center justify-center rounded border-2 bg-surface-1"
                   style={{ borderColor: visual.rarity.color, color: visual.rarity.color }}
                 >
                   <ItemIcon name={item.name} category={category} size={26} />
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className="col-start-2 row-start-1 min-w-0">
                   <span className={`block truncate ${item.equipped ? 'font-medium text-accent-gold' : 'text-text-primary'}`}>
                     {item.name}
                   </span>
-                  <span className="mt-1 flex flex-wrap items-center gap-1.5 text-label-sm">
-                    {item.equipped && <span className="rounded-full bg-accent-gold/15 px-xs py-0.5 font-semibold text-accent-gold">Equipado</span>}
-                    <RarityBadge rarity={visual.rarity} />
-                    <span className="rounded-full bg-surface-1 px-xs py-0.5 text-text-muted">{categoryMeta.label}</span>
-                    {item.attuned && (
-                      <span className="rounded-full bg-semantic-magic/10 px-xs py-0.5 font-semibold text-semantic-magic">Sintonizado</span>
-                    )}
-                  </span>
-                  <span className="mt-1 block truncate text-label-sm text-text-secondary">{info.effect}</span>
                 </span>
-                <span className="shrink-0 rounded-full bg-surface-1 px-xs py-1 text-label-sm font-semibold text-text-secondary tabular-data">
+                <span className="col-start-3 row-start-1 max-w-24 truncate rounded-full bg-surface-1 px-xs py-1 text-label-sm font-semibold text-text-secondary tabular-data"
+                  aria-label={`Cantidad ${item.quantity ?? 1}${item.maxUses ? `, cargas ${item.uses ?? item.maxUses} de ${item.maxUses}` : ''}`}
+                  title={`Cantidad ${item.quantity ?? 1}${item.maxUses ? ` · ${item.uses ?? item.maxUses}/${item.maxUses} cargas` : ''}`}>
                   ×{item.quantity ?? 1}{item.maxUses ? ` · ${item.uses ?? item.maxUses}/${item.maxUses}` : ''}
                 </span>
-                <Icon name="expand_more" size={16} className="text-text-muted transition-transform group-open:rotate-180" />
+                <span className="col-start-2 row-start-2 flex min-w-0 flex-wrap items-center gap-1.5 text-label-sm">
+                  {item.equipped && <span className="rounded-full bg-accent-gold/15 px-xs py-0.5 font-semibold text-accent-gold">Equipado</span>}
+                  <RarityBadge rarity={visual.rarity} />
+                  <span className="rounded-full bg-surface-1 px-xs py-0.5 text-text-muted">{categoryMeta.label}</span>
+                  {item.attuned && (
+                    <span className="rounded-full bg-semantic-magic/10 px-xs py-0.5 font-semibold text-semantic-magic">Sintonizado</span>
+                  )}
+                </span>
+                <Icon name="expand_more" size={16} className="col-start-3 row-start-2 justify-self-end text-text-muted transition-transform group-open:rotate-180" />
+                <span className="col-span-2 col-start-2 row-start-3 block truncate text-label-sm text-text-secondary">{info.effect}</span>
               </summary>
               <div className="grid grid-cols-2 gap-sm p-sm sm:grid-cols-4">
                 <p className="col-span-2 rounded-md border-l-2 border-accent-gold/60 bg-surface-1 px-sm py-xs text-body-sm text-text-secondary sm:col-span-4">

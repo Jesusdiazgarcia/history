@@ -68,10 +68,33 @@
   width:100%;aspect-ratio:12/8;
   grid-template-columns:repeat(12,minmax(0,1fr));
   grid-template-rows:repeat(8,minmax(0,1fr));
-  background:radial-gradient(ellipse at 52% 49%,#51402e,#261f1e 70%,#11131c);
+  --grain:url('../assets/board-grain.svg');
+  --ground:linear-gradient(125deg,#645e55,#40434a 56%,#575045);
+  --grain-size:260px 260px;
+  background:radial-gradient(ellipse at 50% 45%,transparent 30%,#06091499),
+    var(--grain) 0 0 / var(--grain-size),var(--ground);
+  background-blend-mode:normal,soft-light,normal;
   border:1px solid #ad8d5f;box-shadow:0 0 0 3px #17161c,0 0 0 4px #796044;
   border-radius:5px;overflow:hidden;
 }
+.battle-grid[data-surface=forest] {
+  --grain-size:155px 155px;
+  --ground:radial-gradient(ellipse at 12% 75%,#677040,transparent 38%),
+    radial-gradient(ellipse at 78% 20%,#626531,transparent 42%),
+    linear-gradient(140deg,#142f28 15%,#3b5033 38%,#64523c 48%,#34472a 61%,#18322a);
+}
+.battle-grid[data-surface=dungeon] {
+  --ground:radial-gradient(ellipse at 0 25%,#c4743080,transparent 32%),
+    radial-gradient(ellipse at 100% 80%,#da7c3466,transparent 34%),
+    repeating-linear-gradient(0deg,#141722 0 2px,transparent 2px 25%),
+    repeating-linear-gradient(90deg,#171b26 0 2px,#414752 3px,#303340 16.6667%);
+}
+.battle-grid[data-surface=wood] {
+  --grain-size:790px 52px;
+  --ground:repeating-linear-gradient(0deg,#231610 0 2px,#946548 3px,#68412d 6px,#563321 12.5%);
+}
+.board-finish {display:grid;gap:.25rem;color:var(--text-secondary);font-size:.85rem}
+.board-finish details>div {position:relative}
 .battle-grid button.battle-cell {
   position:relative;min-width:0;min-height:0;width:100%;height:100%;
   padding:0;border-radius:0;border:1px solid #e5bf842b;
@@ -96,8 +119,21 @@
 .map-token img {object-fit:cover;width:100%;height:100%}
 .map-token small {position:absolute;bottom:0;background:#0d121cbd;color:white;width:100%}
 [data-piece=hero] .map-token {border-color:#2dd4bf}
-[data-turn=true] .map-token {box-shadow:0 0 1.4cqw #ffd178}
-[data-focus=true] .map-token {outline:2px solid #ffdb8c;outline-offset:1px}
+[data-turn=true] .map-token {inset:12%}
+[data-focus=true]:not([data-turn=true]) .map-token {outline:2px solid #ffdb8c;outline-offset:1px}
+.turn-ring {
+  position:absolute;inset:1%;border-radius:50%;pointer-events:none;z-index:3;
+  border:clamp(1.5px,.29cqw,4px) solid #ffdb81;
+  box-shadow:0 0 .65cqw #ffbf47aa,inset 0 0 .25cqw #ffbb39;
+}
+.turn-ring::before {
+  content:'';position:absolute;inset:-1px;border-radius:50%;
+  border:clamp(2px,.42cqw,6px) solid transparent;border-block-color:#fff6ce;
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root[data-effects=true] .turn-ring::before {animation:board-orbit 5s linear infinite}
+}
+@keyframes board-orbit {to {transform:rotate(1turn)}}
 .map-line {position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
 .map-status {padding-top:.85rem;min-height:2rem;color:var(--accent-gold);font-variant-numeric:tabular-nums}
 .shared-map {container-type:inline-size}
@@ -173,6 +209,21 @@ dialog.large-map {
   .tool-row button {flex-grow:1}
 }
 .table-tool.tool-stack { padding: 1rem; border-color: var(--border-ornate); grid-column:1/-1; }
-.battle-cell[data-fog="player"] { background: #080c15 !important; box-shadow: inset 0 0 10px #000; }
-.battle-cell[data-fog="dm"]::after { content:''; position:absolute; inset:0; background:repeating-linear-gradient(135deg,#63718e66 0 3px,#080c1566 3px 7px); pointer-events:none; }
+.battle-grid button[data-fog=player].battle-cell {
+  background:#101b2d55;border-color:transparent;
+}
+.board-mist {
+  position:absolute;inset:0;display:grid;grid-template-columns:inherit;grid-template-rows:inherit;
+  pointer-events:none;filter:blur(1.35cqw);opacity:.98;
+}
+.board-mist span {
+  background:var(--grain) 0 0 / 1200% 800% #24314e;
+  background-blend-mode:overlay;
+}
+.board-mist[data-dm=true] {opacity:.65}
+.battle-cell[data-fog=dm]::after {
+  content:'';position:absolute;inset:0;pointer-events:none;z-index:1;
+  background:repeating-linear-gradient(135deg,#b4c7e035 0 1px,transparent 1px 10px);
+}
+.battle-grid .battle-cell[data-fog]:focus-visible {z-index:1}
 .battle-cell .terrain-mark { position:absolute; inset:0; display:grid; place-items:center; font-size:clamp(12px,2vw,22px); color:var(--accent-gold); background:#9d653233; }

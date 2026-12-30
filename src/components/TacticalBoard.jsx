@@ -6,7 +6,7 @@ import { preparedIdsFor } from '../utils/subclassSpells';
 import CombatantPortrait from '../pages/combat/CombatantPortrait';
 import Icon from './Icon';
 import './TableTools.css';
-import { barriers, movementPath, validCell } from '../utils/tactics';
+import { barriers, BOARD_SURFACES, movementPath, validCell, validSurface } from '../utils/tactics';
 import { remainingMovement } from '../utils/turnOptions';
 
 const metres = n => n.toLocaleString('es-ES') + ' m';
@@ -35,7 +35,8 @@ function LargeMap({ children, close }) {
 }
 
 export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf, update, selectArea, aim, setCover,
-  sharing, heroId, targetId, onTarget }) {
+  sharing, heroId, targetId, onTarget, changeSurface }) {
+  const surface = validSurface(terrain?.surface) ? terrain.surface : 'stone';
   const [expanded, setExpanded] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [cursor, setCursor] = useState(null);
@@ -158,7 +159,7 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
   const content = <div className="map-wrap">
       <div>
         <div className={expanded ? 'map-scroll' : undefined}>
-        <div className="battle-grid" ref={grid} role="group" aria-label="Tablero de 1,5 metros por casilla. Usa las flechas para desplazarte."
+        <div className="battle-grid" data-surface={surface} ref={grid} role="group" aria-label="Tablero de 1,5 metros por casilla. Usa las flechas para desplazarte."
           style={expanded ? {width: zoom * 100 + '%', minWidth: zoom * 33 + 'rem'} : undefined}>
           {cells.map(cell => {
             const token = byCell.get(cell);
@@ -177,7 +178,7 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
               aria-pressed={selectable(token) ? token.id === targetId : undefined}
               aria-label={[squareName(cell),token && nameOf(token),token && token === own && 'Tú',
                 selectable(token) && (token.id === targetId ? 'Quitar objetivo' : 'Elegir objetivo'),
-                walls.includes(cell) && 'Obstáculo',layer?.[1],fog && 'Niebla'].filter(Boolean).join(' · ')}
+                token && token.id === activeId && 'Turno actual',walls.includes(cell) && 'Obstáculo',layer?.[1],fog && 'Niebla'].filter(Boolean).join(' · ')}
               title={token ? nameOf(token) : squareName(cell)}
               onPointerDown={e => onDown(e,token)}
               onPointerMove={e => {if (drag.current) setOver(pointAt(e));}}
@@ -186,18 +187,27 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
               onClick={e => {if (!token || e.detail === 0 || !update || tool !== 'move') click(cell);}}>
               {walls.includes(cell) && <span className="stone" />}
               {layer && <span className="terrain-mark" title={layer[1]}>{layer[0]}</span>}
+              {update && token && token.id === activeId && <span className="turn-ring" aria-hidden="true" />}
               {token && update && <span className="map-token">
                 <CombatantPortrait entry={token} name={nameOf(token)} hero={heroes[token.charId]} size="fill"/>
                 {!!token.cover && <small>+{token.cover}</small>}
               </span>}
             </button>;
           })}
+          {!!terrain?.fog?.length && <div className="board-mist" aria-hidden="true" data-dm={!!update}>
+            {cells.filter(cell => terrain.fog.includes(cell)).map(cell => {
+              const [col,row] = point(cell);
+              return <span key={cell} style={{gridColumn: col + 1, gridRow: row + 1,
+                backgroundPosition: col * 100 / (COLS-1) + '% ' + row * 100 / (ROWS-1) + '%'}} />;
+            })}
+          </div>}
           {!update && tokens.map(token => {
             const [col,row] = point(token.tile);
             return <span key={token.id} aria-hidden="true" className="shared-piece"
               data-piece={token.kind} data-own={token === own} data-target={token === target}
               data-turn={token.id === activeId} data-focus={!targeting && token === actor}
               style={{left: col * 100 / COLS + '%', top: row * 100 / ROWS + '%'}}>
+              {token.id === activeId && <span className="turn-ring" />}
               <span className="map-token">
                 <strong>{token.kind === 'hero' ? nameOf(token).slice(0,2) : nameOf(token).split(' ').at(-1)}</strong>
                 {!!token.cover && <small>+{token.cover}</small>}
@@ -218,6 +228,11 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
       </div>
       <div className="tool-stack">
         {update && <>
+          {changeSurface && <div className="board-finish">
+            <span>Acabado del tablero</span>
+            <AppSelect ariaLabel="Acabado del tablero" value={surface} options={BOARD_SURFACES}
+              onChange={value => { if (value !== surface) changeSurface(value); }} />
+          </div>}
           <label className="tool-check"><input type="checkbox" checked={!!terrain?.shared}
             onChange={e=>update({...terrain,shared:e.target.checked,walls},positions)}/>Mostrar al compartir combate</label>
           {terrain?.shared && !sharing && <p>Activa «Compartir combate» en las herramientas de mesa para publicarlo.</p>}

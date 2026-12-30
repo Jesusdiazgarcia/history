@@ -1122,7 +1122,7 @@ export default function RosterPage({ campaignsOnly = false }) {
               <article
                 key={hero.id}
                 onClick={() => navigate(`/hoja/${hero.id}`)}
-                className="group relative flex cursor-pointer flex-col rounded-lg border-subtle bg-surface-1 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-accent-gold/50 hover:shadow-[0_16px_40px_rgba(0,0,0,0.4)] active:translate-y-0"
+                className={`group relative flex cursor-pointer flex-col rounded-lg border-subtle bg-surface-1 transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-accent-gold/50 hover:shadow-[0_16px_40px_rgba(0,0,0,0.4)] active:translate-y-0 ${!dm && hero.id === playing?.id ? 'border-accent-gold/70 shadow-[0_0_0_1px_rgba(226,177,95,0.18)]' : ''}`}
               >
                 <div className="relative h-48 shrink-0 rounded-t-lg md:h-56">
                   <div className="absolute inset-0 overflow-hidden rounded-t-lg">
@@ -1173,6 +1173,12 @@ export default function RosterPage({ campaignsOnly = false }) {
                     <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-sm p-md">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-xs">
+                          {!dm && hero.id === playing?.id && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-accent-gold/50 bg-canvas/90 px-sm py-0.5 text-label-sm font-bold text-accent-gold backdrop-blur">
+                              <Icon name="check_circle" size={13} />
+                              Personaje activo
+                            </span>
+                          )}
                           <span className="inline-block rounded-full border border-accent-gold/30 bg-accent-gold/15 px-sm py-0.5 text-label-sm font-bold text-accent-gold backdrop-blur tabular-data">
                             Nivel {hero.level}
                           </span>

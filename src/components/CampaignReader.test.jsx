@@ -14,5 +14,7 @@ it('presenta el pasaje como una página de lectura accesible', () => {
 
   expect(html).toContain('data-page-turn');
   expect(html).toContain('aria-live="polite"');
+  expect(html).toContain('role="progressbar"');
+  expect(html).toContain('Avance de esta escena');
   expect(html).toContain('El viento se apagó al cruzar el umbral.');
 });

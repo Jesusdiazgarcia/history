@@ -285,6 +285,28 @@
   gap: .4rem;
   color: var(--accent-gold);
 }
+.campaign-reader__progress {
+  display: grid;
+  gap: .35rem;
+  margin: .7rem 0;
+  padding: .55rem .7rem;
+  border: 1px solid color-mix(in srgb, var(--border-ornate) 55%, transparent);
+  border-radius: .45rem;
+  background: color-mix(in srgb, var(--bg-surface-2) 55%, transparent);
+}
+.campaign-reader__progress-track {
+  height: .35rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--bg-surface-1);
+}
+.campaign-reader__progress-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent-gold) 65%, transparent), var(--accent-gold));
+  transition: width 220ms ease;
+}
 .campaign-reader__index summary,
 .campaign-reader__source,
 .campaign-reader__contents button {
@@ -438,6 +460,7 @@
   .campaign-reader__passage::after { left: .72rem; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .campaign-reader__progress-track > span { transition: none; }
   .campaign-reader__passage[data-page-turn] { animation: none; }
 }
 .director-mode, .director-mode__sidebar, .director-mode__sidebar article { min-width: 0; overflow-wrap: anywhere; }

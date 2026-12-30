@@ -1,5 +1,37 @@
 import Icon from './Icon';
 
+export function CampaignSyncBadge({ campaign, isCloudSync, syncStatus, syncLabel, syncTitle, className = '' }) {
+  if (!campaign) return null;
+
+  const local = !isCloudSync || !campaign.isRemote;
+  const icon = local ? 'cloud_off'
+    : syncStatus === 'error' ? 'sync_problem'
+      : syncStatus === 'offline' ? 'cloud_off'
+        : syncStatus === 'synced' ? 'cloud_done' : 'sync';
+  const label = local ? 'Solo local'
+    : syncStatus === 'error' ? 'Error de sincronización'
+      : syncStatus === 'offline' ? 'Sin conexión'
+        : syncLabel || 'Conectando…';
+  const accessibleTitle = local
+    ? isCloudSync
+      ? 'Esta campaña solo está guardada en este dispositivo.'
+      : 'La sincronización de campañas no está configurada en este despliegue.'
+    : syncTitle || label;
+  const tone = local || syncStatus === 'offline' || syncStatus === 'pending' || syncStatus === 'syncing'
+    ? 'border-semantic-warning/35 bg-semantic-warning/10 text-semantic-warning'
+    : syncStatus === 'error'
+      ? 'border-semantic-danger/35 bg-semantic-danger/10 text-semantic-danger'
+      : syncStatus === 'synced'
+        ? 'border-semantic-hp/35 bg-semantic-hp/10 text-semantic-hp'
+        : 'border-outline/35 bg-surface-2 text-text-secondary';
+
+  return <span role="status" title={accessibleTitle} data-state={local ? 'local' : syncStatus || 'connecting'}
+    className={`inline-flex min-h-8 max-w-full items-center gap-xs rounded-full border px-sm py-1 text-label-sm font-semibold ${tone} ${className}`}>
+    <Icon name={icon} size={15} className="shrink-0" />
+    <span className="min-w-0 truncate">{label}</span>
+  </span>;
+}
+
 export default function CampaignSharingStatus({
   campaign,
   isCloudSync,
@@ -16,8 +48,8 @@ export default function CampaignSharingStatus({
   let tone;
 
   if (!isCloudSync) {
-    title = 'Compartir no está configurado en este despliegue';
-    description = 'Configura VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY (o VITE_SUPABASE_ANON_KEY) en producción y vuelve a desplegar. Usa una clave pública, nunca service_role.';
+    title = 'La sincronización no está disponible';
+    description = 'Esta campaña se guarda en este dispositivo. Pide al administrador de la app que habilite la sincronización para compartirla.';
     icon = 'cloud_off';
     tone = 'border-semantic-warning/40 bg-semantic-warning/10 text-semantic-warning';
   } else if (!campaign.isRemote) {

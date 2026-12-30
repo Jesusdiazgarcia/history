@@ -3,7 +3,7 @@ import { SPELLS, SRD_MONSTERS } from '../data/dndData';
 import { evaluateProposal, newSession, reactionCandidates, spellCosts, spend, turnId, turnSpells, undoCombatRequests } from './combatSession';
 import { spellRequests } from './combatRequests';
 import { attackDamage, opportunityTargets, remainingMovement, turnActions } from './turnOptions';
-import { movementPath, publicMap, settleTokens } from './tactics';
+import { BOARD_SURFACES, movementPath, publicMap, settleTokens, withBoardSurface } from './tactics';
 import { phaseTransition, monsterProfile } from './monsterRules';
 import { resetEncounterEntries } from './combatRules';
 import { createLiveTableSnapshot } from './sessionBoard';
@@ -109,6 +109,39 @@ it('el mapa público oculta fichas, puertas, terreno y trampas, sin mover los or
   const entries=[caster,enemy];
   expect(publicMap(entries,terrain)).toEqual({walls:[5],doors:[],fog:[1,2,3],difficult:[4],tokens:[{id:'caster',tile:0,cover:0}]});
   expect(settleTokens({entries,terrain}).entries).toEqual(entries);
+});
+
+it('mantiene los acabados permitidos sin activar ni alterar las tácticas',()=>{
+  const terrain={shared:false,enabled:false,walls:[8],doors:[9],fog:[12],traps:[13],difficult:[14]};
+  expect(BOARD_SURFACES.map(surface=>surface.value)).toEqual(['stone','forest','dungeon','wood']);
+  for (const surface of BOARD_SURFACES.map(option=>option.value)) {
+    const next=withBoardSurface(terrain,surface);
+    expect(next).toMatchObject({...terrain,surface});
+    expect(next.enabled).toBe(false);
+    expect(next.walls).toEqual(terrain.walls);
+    expect(next.fog).toEqual(terrain.fog);
+  }
+  expect(withBoardSurface(terrain,'<script>')).toBe(terrain);
+  expect(withBoardSurface(undefined,'forest')).toEqual({walls:[],surface:'forest'});
+});
+
+it('publica el acabado solo si está permitido y no reubica piezas usando obstáculos ocultos',()=>{
+  const hiddenWall={shared:true,walls:[1],fog:[1],surface:'forest'};
+  const visibleToken={...caster,tile:4};
+  const invalidToken={id:'invalid',kind:'npc',tile:999};
+  const shared=publicMap([visibleToken,invalidToken],hiddenWall);
+  expect(shared).toEqual({walls:[],fog:[1],surface:'forest',tokens:[{id:'caster',tile:4,cover:0}]});
+  expect(publicMap([visibleToken],{...hiddenWall,surface:'neon'})).not.toHaveProperty('surface');
+  expect(JSON.stringify(shared)).not.toContain('traps');
+});
+
+it('envía el acabado permitido en el snapshot compartido',()=>{
+  const snapshot=createLiveTableSnapshot({entries:[caster],activeId:'caster',nameOf:()=> 'Aventurera',
+    terrain:{shared:true,surface:'wood',walls:[],fog:[]}});
+  expect(snapshot.map.surface).toBe('wood');
+  const legacy=createLiveTableSnapshot({entries:[caster],activeId:'caster',nameOf:()=> 'Aventurera',
+    terrain:{shared:true,surface:'neon',walls:[],fog:[]}});
+  expect(legacy.map).not.toHaveProperty('surface');
 });
 
 it('la fase se activa una sola vez, respeta derrotas y se revierte al reiniciar',()=>{

@@ -5,6 +5,7 @@ import PlayGuide from '../components/PlayGuide';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import { CampaignSyncBadge } from '../components/CampaignSharingStatus';
 import RarityBadge from '../components/RarityBadge';
 import AppSelect from '../components/AppSelect';
 import EmptyState from '../components/EmptyState';
@@ -527,20 +528,12 @@ export default function TablePage() {
             <h1 className="fantasy-title epic-heading truncate text-title-lg text-accent-gold">
               {activeCampaign?.name || 'Campaña'}
             </h1>
-            {!projectorMode && <p className="text-label-sm text-text-muted sm:hidden" title={syncTitle}>{syncLabel}</p>}
+            {!projectorMode && <CampaignSyncBadge campaign={activeCampaign} isCloudSync={isCloudSync}
+              syncStatus={syncStatus} syncLabel={syncLabel} syncTitle={syncTitle} className="mt-xs sm:hidden" />}
           </div>
           <div className="flex shrink-0 items-center gap-xs">
-            {!projectorMode && <span className={`hidden rounded-full px-sm py-xs text-label-sm sm:inline ${
-              isCloudSync && syncStatus === 'synced'
-                ? 'bg-semantic-hp/15 text-semantic-hp'
-                : syncStatus === 'error'
-                  ? 'bg-semantic-danger/15 text-semantic-danger'
-                  : syncStatus === 'offline' || syncStatus === 'pending' || syncStatus === 'syncing'
-                    ? 'bg-semantic-warning/15 text-semantic-warning'
-                    : 'bg-surface-2 text-text-secondary'
-            }`} title={syncTitle}>
-              {syncLabel}
-            </span>}
+            {!projectorMode && <CampaignSyncBadge campaign={activeCampaign} isCloudSync={isCloudSync}
+              syncStatus={syncStatus} syncLabel={syncLabel} syncTitle={syncTitle} className="hidden sm:inline-flex" />}
             {projectorMode ? (
               <button
                 type="button"

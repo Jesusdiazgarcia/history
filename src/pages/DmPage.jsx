@@ -25,7 +25,7 @@ import DmToolsPanel from '../components/DmToolsPanel';
 import EmptyState from '../components/EmptyState';
 import CampaignModuleLoadDialog from '../components/CampaignModuleLoadDialog';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
-import CampaignSharingStatus from '../components/CampaignSharingStatus';
+import CampaignSharingStatus, { CampaignSyncBadge } from '../components/CampaignSharingStatus';
 import RarityBadge from '../components/RarityBadge';
 import NarrativeConsequences from '../components/NarrativeConsequences';
 import SessionWrapUpPreview from '../components/SessionWrapUpPreview';
@@ -947,6 +947,9 @@ export default function DmPage() {
     const readiness = readinessByCharacter[character.id] || {};
     return readiness.sheetReady && readiness.resourcesReady && !readiness.needsHelp;
   }).length;
+  const readinessPercent = sessionParticipants.length
+    ? Math.round((readyCharacterCount / sessionParticipants.length) * 100)
+    : 0;
   const helpRequestedCharacters = sessionParticipants.filter(
     (character) => readinessByCharacter[character.id]?.needsHelp,
   );
@@ -1774,24 +1777,8 @@ export default function DmPage() {
                 <span className="min-w-0 flex-1 truncate">
                   {activeCampaign?.name || 'Sesión del DM'}
                 </span>
-                {isCloudSync && activeCampaign?.isRemote ? (
-                  <span
-                    title={syncTitle}
-                    className={`shrink-0 px-1.5 py-0.5 rounded-full text-label-sm font-semibold ${
-                      syncStatus === 'error'
-                        ? 'bg-semantic-danger/15 text-semantic-danger'
-                        : syncStatus === 'synced'
-                          ? 'bg-semantic-hp/15 text-semantic-hp'
-                          : 'bg-semantic-warning/15 text-semantic-warning'
-                    }`}
-                  >
-                    ● {syncLabel}
-                  </span>
-                ) : (
-                  <span className="shrink-0 px-1.5 py-0.5 rounded-full bg-surface-2 text-text-secondary text-label-sm font-semibold">
-                    ● Solo local
-                  </span>
-                )}
+                <CampaignSyncBadge campaign={activeCampaign} isCloudSync={isCloudSync}
+                  syncStatus={syncStatus} syncLabel={syncLabel} syncTitle={syncTitle} />
               </p>
             </div>
           </button>
@@ -2179,16 +2166,29 @@ export default function DmPage() {
             ) : (
               <p className="text-body-sm text-text-secondary">Sin PG críticos, agotamiento ni recursos agotados.</p>
             )}
-            <div className="rounded bg-surface-2 p-sm">
-              <p className="text-label-lg font-semibold text-text-primary">
-                {sessionParticipants.length
-                  ? `Preparación · ${readyCharacterCount}/${sessionParticipants.length} listos`
-                  : 'Preparación · sin personajes presentes'}
-              </p>
+            <div className={`rounded-lg border p-sm ${readinessPercent === 100 && sessionParticipants.length
+              ? 'border-semantic-hp/30 bg-semantic-hp/5' : 'border-outline/25 bg-surface-2'}`}>
+              <div className="flex items-center justify-between gap-sm">
+                <p className="text-label-lg font-semibold text-text-primary">
+                  {sessionParticipants.length ? 'Preparación del grupo' : 'Grupo presente'}
+                </p>
+                <span className={`shrink-0 rounded-full px-sm py-0.5 text-label-sm font-semibold ${readinessPercent === 100 && sessionParticipants.length
+                  ? 'bg-semantic-hp/15 text-semantic-hp' : 'bg-surface-1 text-text-secondary'}`}>
+                  {sessionParticipants.length ? `${readyCharacterCount}/${sessionParticipants.length} listos` : 'Sin fichas'}
+                </span>
+              </div>
+              {!!sessionParticipants.length && <div className="mt-xs h-1.5 overflow-hidden rounded-full bg-surface-1"
+                role="progressbar" aria-label="Preparación del grupo" aria-valuemin={0}
+                aria-valuemax={sessionParticipants.length} aria-valuenow={readyCharacterCount}>
+                <div className="h-full rounded-full bg-semantic-hp transition-[width] duration-300"
+                  style={{ width: `${readinessPercent}%` }} />
+              </div>}
               <p className="mt-xs text-label-sm text-text-secondary">
                 {helpRequestedCharacters.length
                   ? `Piden ayuda: ${helpRequestedCharacters.map((character) => character.name).join(', ')}`
-                  : 'Los jugadores pueden confirmar su ficha y recursos desde la mesa.'}
+                  : sessionParticipants.length
+                    ? 'Cada jugador confirma ficha y recursos desde la mesa.'
+                    : 'Añade personajes presentes para revisar su preparación.'}
               </p>
             </div>
             <div className="flex flex-wrap gap-xs">
@@ -2203,9 +2203,16 @@ export default function DmPage() {
                 ? `Próximo encuentro: ${topics.session.nextEncounter}`
                 : 'No has anotado un próximo encuentro.'}
             </p>
-            <p className="text-label-sm text-text-muted">
-              {(topics.session?.objectives || []).length} objetivos abiertos · {(topics.session?.clues || []).length} pistas pendientes
-            </p>
+            <div className="flex flex-wrap gap-xs" aria-label="Pendientes de continuidad">
+              <span className="inline-flex items-center gap-xs rounded-full border border-outline/25 bg-surface-2 px-sm py-xs text-label-sm text-text-secondary">
+                <Icon name="campaign" size={14} className="text-accent-gold" />
+                {(topics.session?.objectives || []).length} objetivos abiertos
+              </span>
+              <span className="inline-flex items-center gap-xs rounded-full border border-outline/25 bg-surface-2 px-sm py-xs text-label-sm text-text-secondary">
+                <Icon name="lightbulb" size={14} className="text-accent-gold" />
+                {(topics.session?.clues || []).length} pistas pendientes
+              </span>
+            </div>
             {(sessionResumeBrief.lastTitle || sessionResumeBrief.lastObjective || sessionResumeBrief.lastDecisions) && (
               <div className="rounded border border-accent-gold/30 bg-surface-2 p-sm text-label-sm">
                 <p className="font-semibold text-accent-gold">

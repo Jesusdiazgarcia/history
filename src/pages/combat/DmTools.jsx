@@ -3,7 +3,7 @@ import Icon from '../../components/Icon';
 import { useGame } from '../../context/GameContext';
 import { TacticalBoard } from '../../components/TacticalBoard';
 import { canRecharge, monsterHint, monsterProfile } from '../../utils/monsterRules';
-import { measure, obstructed, barriers, validCell } from '../../utils/tactics';
+import { measure, obstructed, barriers, validCell, validSurface, withBoardSurface } from '../../utils/tactics';
 import { extraDamage, remainingMovement, opportunityTargets, turnActions } from '../../utils/turnOptions';
 import { turnSpells, labels } from '../../utils/combatSession';
 import { SPELLS } from '../../data/dndData';
@@ -101,9 +101,17 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
       toast('Objetivo seleccionado en Monstruos','gold');
     } else toast('Elige un personaje y una criatura.','gold');
   }
+  function changeSurface(surface) {
+    if (!validSurface(surface)) return;
+    recordUndo('cambiar el acabado del tablero');
+    setEncounter(prev => ({
+      ...prev,
+      terrain: withBoardSurface(prev.terrain, surface),
+    }));
+  }
   return <div className="dm-toolset">
     <CombatPrompts {...{entries,session,nameOf,setEncounter,recordUndo,changeHp,addLog}} />
-    <TacticalBoard sharing={!!session} entries={entries} activeId={active?.id} heroes={heroById} terrain={encounter.terrain}
+    <TacticalBoard sharing={!!session} entries={entries} activeId={active?.id} heroes={heroById} terrain={encounter.terrain} changeSurface={changeSurface}
       {...{nameOf,update,aim,setCover}} selectArea={ids=>{selectArea(ids);toast(ids.length+' objetivos seleccionados','gold');}} />
     <details className="table-tool">
       <summary><Icon name="lightbulb" size={19}/> Asistente del DM <small>{saves.length ? (saves.length === 1 ? '1 salvación pendiente' : saves.length+' salvaciones pendientes') : active ? nameOf(active) : 'Sin turno'}</small></summary>

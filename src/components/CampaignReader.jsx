@@ -143,6 +143,16 @@ export default function CampaignReader({ source, book, index, director, onSave }
           <MechanicHelp ids={['campaign-reading']} />
         </div>
       </header>
+      <div className="campaign-reader__progress">
+        <div className="flex items-center justify-between gap-sm text-label-sm text-text-secondary">
+          <span>Avance de esta escena</span>
+          <strong className="tabular-data text-text-primary">{page + 1} / {pages.length} pasajes</strong>
+        </div>
+        <div className="campaign-reader__progress-track" role="progressbar" aria-label="Avance de esta escena"
+          aria-valuemin={0} aria-valuemax={pages.length} aria-valuenow={page + 1}>
+          <span style={{ width: `${((page + 1) / pages.length) * 100}%` }} />
+        </div>
+      </div>
       <details ref={contents} className="campaign-reader__index"
         onToggle={event => setOpen(event.currentTarget.open)}
         onKeyDown={event => {

@@ -2,6 +2,17 @@ import { isLairAction } from './combatRules';
 
 export const COLS = 12;
 export const ROWS = 8;
+export const BOARD_SURFACES = [
+  { value: 'stone', label: 'Piedra' },
+  { value: 'forest', label: 'Bosque' },
+  { value: 'dungeon', label: 'Mazmorra' },
+  { value: 'wood', label: 'Madera' },
+];
+export const validSurface = value => BOARD_SURFACES.some(option => option.value === value);
+export function withBoardSurface(terrain, surface) {
+  if (!validSurface(surface)) return terrain;
+  return { walls: [], ...(terrain || {}), surface };
+}
 export const cells = Array.from({ length: COLS * ROWS }, (_, i) => i);
 export const validCell = cell => Number.isInteger(cell) && cell >= 0 && cell < cells.length;
 export const point = cell => [cell % COLS, Math.floor(cell / COLS)];
@@ -103,15 +114,17 @@ export function movementPath(origin, dest, terrain, occupied = []) {
 
 export function publicMap(entries, terrain) {
   if (!terrain?.shared) return null;
-  const fog = (terrain.fog || []).filter(validCell);
+  const fog = [...new Set((terrain.fog || []).filter(validCell))];
   const visible = n => validCell(n) && !fog.includes(n);
   const layers = {};
+  if (validSurface(terrain.surface)) layers.surface = terrain.surface;
   for (const key of ['walls','doors','openDoors','difficult']) {
     if (key === 'walls' || terrain[key]?.length) layers[key] = (terrain[key] || []).filter(visible);
   }
   if (fog.length) layers.fog = fog;
-  const positions = positionTokens(entries,barriers(terrain));
-  return { ...layers, tokens: entries.filter(e => visible(positions.get(e.id))).map(e => ({
-    id:e.id, tile:positions.get(e.id), cover:[2,5].includes(e.cover) ? e.cover : 0,
+  // Use only authoritative positions here. Repositioning missing/invalid tokens with
+  // the DM's full barrier set could indirectly reveal an obstacle hidden by fog.
+  return { ...layers, tokens: entries.filter(e => visible(e.tile)).map(e => ({
+    id:e.id, tile:e.tile, cover:[2,5].includes(e.cover) ? e.cover : 0,
   })) };
 }
