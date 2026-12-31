@@ -228,8 +228,9 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
     if (!attack || attack.name !== p.name || !target || !isEncounterEnemy(target) || target.hp <= 0 ||
       !Number.isInteger(p.natural) || p.natural < 1 || p.natural > 20) return { error: 'Revisa el ataque y su objetivo' };
     const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, featCover(hero, attack, target.cover), attackCriticalMinimum(hero, attack));
-    const critical = hit.critical || isCriticalHit(p.natural, target.conditions || [], closeAttack(actor,target,target.distance === near));
-    const pool = attackDamage(hero,actor,attack,p.target?.sneak === true);
+    const critical = hit.critical || isCriticalHit(p.natural, target.conditions || [],
+      closeAttack(actor,target,target.distance === near,table.map));
+    const pool = attackDamage(hero,actor,attack,p.target?.sneak === true,table.map);
     if (p.target?.sneak && !pool.sneak) return {error:'Furtivo no disponible'};
     const sides = diceSidesForFormula(pool.formula, critical);
     const rolls = p.rolls;

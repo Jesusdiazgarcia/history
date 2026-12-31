@@ -115,6 +115,7 @@ export function normalizeCharacter(raw, index = 0) {
     portraitFocus: normalizePortraitFocus(raw.portraitFocus),
     icon: typeof raw.icon === 'string' ? raw.icon : 'shield_person',
     notes: typeof raw.notes === 'string' ? raw.notes : '',
+    backstory: typeof raw.backstory === 'string' ? raw.backstory : '',
     goals: Array.isArray(raw.goals)
       ? raw.goals
           .filter((goal) => goal && typeof goal.text === 'string')

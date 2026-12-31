@@ -85,10 +85,12 @@ Para comprobar Supabase Realtime en una campaña de prueba, usa perfiles de nave
 - Seguir una creación guiada paso por paso: raza, clase, trasfondo, atributos, habilidades y equipo.
 - Ver un consejo corto en cada paso.
 - Cambiar de paso sin perder lo escrito.
+- Escribir una historia opcional en el paso 5, junto al retrato. Se conserva en el borrador.
 
 ### Hoja de personaje
 
 - Ver y editar puntos de golpe, clase de armadura, atributos, salvaciones y habilidades.
+- Leer, editar o borrar la historia desde **Atributos → Historia del personaje**. Se guarda con la ficha y se incluye al compartirla.
 - Administrar ataques, conjuros, inventario y monedas.
 - Llevar condiciones, concentración y agotamiento en el panel de turno rápido.
 - Anotar objetivos del personaje y un bloc privado que solo queda en el dispositivo.
@@ -106,7 +108,9 @@ Para comprobar Supabase Realtime en una campaña de prueba, usa perfiles de nave
 
 ### Combate
 
-**Mesa táctica** se abre desde Combate. El DM puede mover miniaturas con un arrastre o tocando la ficha y luego la casilla de destino. Cada paso, incluidas las diagonales, equivale a 1,5 m. El alcance y la línea de visión son orientativos. Usa **Área** para seleccionar un círculo o un cuadrado y enviar las fichas a las acciones de grupo. Activa **Mostrar al compartir combate** para publicar el tablero en Mesa. Los jugadores pueden medir y consultar áreas sin mover las fichas. **Restablecer mapa** vuelve a las distancias manuales.
+Con una imagen en **Fondo y cuadrícula**, el DM puede elegir **Señalar** y tocar una casilla para marcar el destino. Para trazar una ruta, toca el origen y los puntos en orden. Puedes quitar el último punto o borrar la señal. El trazado no mueve fichas, gasta metros ni activa trampas. Para colocar una ficha manualmente usa **Mover → Colocar sin gastar movimiento ni activar trampas**. La señal se ve en Mesa si compartes el combate y el tablero sin niebla. Se limpia al cambiar el turno, editar el mapa o mover una ficha.
+
+**Mesa táctica** se abre desde Combate. El DM puede mover miniaturas con un arrastre o tocar la ficha y su destino. Cada paso, incluidas las diagonales, equivale a 1,5 m. Desde **Terreno y visibilidad** se eligen tableros de 12 × 8 a 40 × 30 casillas, se pintan superficies y elementos decorativos, se calibra un fondo por URL y se editan paredes, puertas, trampas y niebla. Se pueden guardar, exportar e importar diseños JSON. Un diseño guardado puede asociarse a la escena actual del Director. Las superficies pintadas y los objetos decorativos son visuales. El terreno difícil sí aplica su coste de movimiento. La imagen de fondo queda privada mientras la niebla está activa para no revelar zonas ocultas. El alcance y la línea de visión son orientativos. Usa **Área** para seleccionar un círculo o un cuadrado y enviar las fichas a acciones de grupo. Activa **Mostrar al compartir combate** para publicar el tablero en Mesa. Los jugadores pueden medir y consultar áreas sin mover las fichas. **Restablecer mapa** vuelve a las distancias manuales.
 
 **Asistente del DM** muestra las acciones del turno, los efectos a punto de expirar y las salvaciones de concentración pendientes. Para que tire el jugador, solicita una salvación de concentración con la misma CD desde la mesa compartida. Al resolverla se procesa el primer golpe pendiente de esa dificultad.
 

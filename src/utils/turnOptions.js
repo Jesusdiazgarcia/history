@@ -1,5 +1,5 @@
 import { damagePool, effectiveSpeedMeters, effectiveRollMode, parseClassLevels, profBonus } from './character';
-import { measure, point } from './tactics';
+import { measure, point, boardSize } from './tactics';
 import { inspirationPool } from './classResources';
 import { hasFeat } from './featRules';
 
@@ -53,7 +53,7 @@ export function sneakDice(hero, entry, attack) {
   return Math.ceil(level / 2) + 'd6';
 }
 
-export function attackDamage(hero, entry, attack, sneak = false) {
+export function attackDamage(hero, entry, attack, sneak = false, terrain) {
   const extras = [];
   const enchanted = extraDamage(entry?.weaponBonuses?.[attack?.name]);
   if (enchanted) extras.push({label:'Arma encantada', formula:enchanted});
@@ -78,15 +78,16 @@ export function attackDamage(hero, entry, attack, sneak = false) {
     extras.push({ label: 'Gran maestro de armas', formula: String(profBonus(hero.level)) });
   }
   const route = entry?.lastMoveRoute || [];
+  const {cols}=boardSize(terrain);
   const steps = route.slice(1).map((tile, index) => {
-    const [x, y] = point(route[index]);
-    const [nextX, nextY] = point(tile);
+    const [x, y] = point(route[index],cols);
+    const [nextX, nextY] = point(tile,cols);
     return [nextX - x, nextY - y];
   });
   const lastTile = route.at(-1);
   const targetTile = entry?.targetTile;
-  const [lastX, lastY] = point(lastTile);
-  const [targetX, targetY] = point(targetTile);
+  const [lastX, lastY] = point(lastTile,cols);
+  const [targetX, targetY] = point(targetTile,cols);
   const [stepX, stepY] = steps.at(-1) || [];
   const targetXDelta = targetX - lastX;
   const targetYDelta = targetY - lastY;
@@ -108,10 +109,10 @@ export function spellSave(spell) {
   return abilities[ability?.toLowerCase()];
 }
 
-export function opportunityTargets(entries, move) {
+export function opportunityTargets(entries, move, terrain) {
   const path = [move.positions.get(move.id), ...move.route.path];
   return entries.filter(e=>e.kind==='hero' && move.positions.has(e.id) && path.some((tile,i)=>{
     const origin = move.positions.get(e.id);
-    return i>0 && measure(origin,path[i-1])===1.5 && measure(origin,tile)>1.5;
+    return i>0 && measure(origin,path[i-1],terrain)===1.5 && measure(origin,tile,terrain)>1.5;
   }));
 }

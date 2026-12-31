@@ -3,6 +3,7 @@ import { SPELLS } from '../data/dndData';
 import { PUBLIC_DM_TOPIC_KEYS } from '../utils/dmTopicState';
 
 const fields = {
+  backstory: 'Historia del personaje',
   preparedSpells: 'Conjuros preparados', favoriteSpells: 'Conjuros favoritos',
   'hp.current': 'PG actuales', 'hp.max': 'PG máximos', 'hp.temp': 'PG temporales',
   'coins.po': 'Oro', 'coins.pp': 'Plata', 'coins.pc': 'Cobre', 'coins.ppt': 'Platino',

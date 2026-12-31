@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useReturn } from '../utils/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import Icon from '../components/Icon';
+import CharacterBackstory from '../components/CharacterBackstory';
 import AppSelect from '../components/AppSelect';
 import SubclassOptions from '../components/sheet/SubclassOptions';
 import { draconicHp } from '../utils/progression';
@@ -260,6 +261,7 @@ function Forge({ draftKey, onReset }) {
 
   const [step, setStep] = useState(() => draft.step ?? 1);
   const [name, setName] = useState(() => draft.name ?? 'Nuevo Héroe');
+  const [backstory, setBackstory] = useState(() => typeof draft.backstory === 'string' ? draft.backstory : '');
   const [lineage, setLineage] = useState(() => LINEAGES.find(c => c.name === draft.lineage) ?? LINEAGES[0]);
   const [speciesSelection, setSpeciesSelection] = useState(() => {
     const initialLineage = LINEAGES.find(c => c.name === draft.lineage) ?? LINEAGES[0];
@@ -281,14 +283,14 @@ function Forge({ draftKey, onReset }) {
   const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
 
   useEffect(() => {
-    const data = { step, name, lineage: lineage.name, speciesSelection, background: background.name, originSelection, alignment,
+    const data = { step, name, backstory, lineage: lineage.name, speciesSelection, background: background.name, originSelection, alignment,
       cls: cls.name, subclass, level, pickedSkills, bases, portrait, portraitFocus, style };
     try { localStorage.setItem(draftKey, JSON.stringify(data)); }
     catch {
       if (!failed.current) toast('No hay espacio para guardar el borrador de la Forja.', 'danger');
       failed.current = true;
     }
-  }, [draftKey, step, name, lineage, speciesSelection, background, originSelection, alignment, cls, subclass, level, pickedSkills, bases, portrait, portraitFocus, style, toast]);
+  }, [draftKey, step, name, backstory, lineage, speciesSelection, background, originSelection, alignment, cls, subclass, level, pickedSkills, bases, portrait, portraitFocus, style, toast]);
   const clearDraft = () => {
     try { localStorage.removeItem(draftKey); } catch { toast('No se pudo borrar el borrador.', 'danger'); }
   };
@@ -484,6 +486,7 @@ function Forge({ draftKey, onReset }) {
       name: name.trim() || 'Nuevo Héroe',
       race: lineage.name,
       background: background.name,
+      backstory: backstory.trim(),
       classLine,
       levelHistory: selectedSubclass ? [cls.name + ' ' + level + ' · ' + selectedSubclass] : [],
       shortClass: `${lineage.name} · ${cls.name} ${level}`,
@@ -775,7 +778,7 @@ function Forge({ draftKey, onReset }) {
                   Elige tu trasfondo
                 </h2>
                 <p className="text-body-sm text-text-secondary -mt-sm">
-                  Tu historia define las habilidades y ventajas con las que empieza tu personaje.
+                  El trasfondo define las habilidades y ventajas iniciales. Podrás escribir tu historia en el último paso.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-md">
                   {BACKGROUNDS.map((b) => (
@@ -1081,7 +1084,7 @@ function Forge({ draftKey, onReset }) {
                     Últimos detalles
                   </h2>
                   <p className="text-body-sm text-text-secondary">
-                    Ponle nombre, añade un retrato si quieres y revisa tu equipo inicial.
+                    Ponle nombre y revisa tu equipo inicial. El retrato y la historia son opcionales.
                   </p>
                 </div>
                 <h2 className="epic-heading text-headline-lg text-accent-gold">
@@ -1259,6 +1262,7 @@ function Forge({ draftKey, onReset }) {
               </details>
             )}
 
+            <CharacterBackstory creating value={backstory} onChange={setBackstory} />
             <div className="grid grid-cols-3 gap-sm text-center">
               <div className="bg-surface-2 border-subtle rounded p-sm">
                 <span className="text-label-sm text-text-secondary block">PG Inicial</span>

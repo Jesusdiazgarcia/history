@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closeAttack, measure, obstructed, positionTokens, publicMap, inArea, settleTokens } from './tactics';
+import { closeAttack, measure, obstructed, positionTokens, publicMap, inArea, settleTokens, movementPath, squareName } from './tactics';
 import { adjustedDamage, enraged, monsterHint, startMonsterTurn } from './monsterRules';
 import { resolveDamage } from './combatSession';
 import { campStats, restSummary, spendCampDie } from './camp';
@@ -30,6 +30,46 @@ describe('Mesa táctica',()=>{
     expect(closeAttack(enemy,{tile:13},false)).toBe(true);
     expect(closeAttack(enemy,{tile:15},true)).toBe(false);
     expect(closeAttack(enemy,{},true)).toBe(true);
+  });
+  it('admite tableros grandes manteniendo escala y coordenadas correctas',()=>{
+    const terrain={cols:20,rows:15};
+    expect(measure(0,20,terrain)).toBe(1.5);
+    expect(squareName(26,terrain)).toBe('G2');
+    expect(movementPath(0,20,terrain).cost).toBe(1.5);
+    const map=publicMap([{...enemy,tile:299}],{...terrain,shared:true,walls:[]});
+    expect(map).toMatchObject({cols:20,rows:15,tokens:[{tile:299}]});
+  });
+  it('mantiene fondos y decoración fuera del mapa público cuando la niebla los oculta',()=>{
+    const terrain={cols:20,rows:15,shared:true,mapImageUrl:'https://example.org/map.webp',
+      fog:[1],objects:[{id:'secret',cell:1,kind:'chest'},{id:'seen',cell:2,kind:'rock'}],
+      tileTypes:{1:'water',2:'mud'}};
+    const map=publicMap([{...enemy,tile:2}],terrain);
+    expect(map).not.toHaveProperty('mapImageUrl');
+    expect(map.objects).toEqual([{id:'seen',cell:2,kind:'rock'}]);
+    expect(map.tileTypes).toEqual({2:'mud'});
+  });
+  it('comparte solo los puntos indicados sobre una imagen sin resolver movimiento',()=>{
+    const terrain={shared:true,cols:40,rows:30,mapImageUrl:'https://example.org/map.webp',walls:[2],traps:[1]};
+    const actor={...enemy,movedMeters:3};
+    const options={terrain,entries:[actor],activeId:actor.id};
+    const before=createLiveTableSnapshot(options);
+    const marked=createLiveTableSnapshot({...options,mapSignal:[0,1,2,1199]});
+    expect(marked.map).toEqual({...before.map,signal:[0,1,2,1199]});
+    expect(marked.combatants).toEqual(before.combatants);
+    expect(marked.map).not.toHaveProperty('traps');
+    expect(terrain.traps).toEqual([1]);
+    expect(actor).toMatchObject({tile:0,movedMeters:3});
+    expect(createLiveTableSnapshot(options).map).not.toHaveProperty('signal');
+  });
+  it('omite toda la señal si hay niebla, falta el fondo o hay puntos inválidos',()=>{
+    const terrain={shared:true,mapImageUrl:'https://example.org/map.webp'};
+    expect(publicMap([enemy],terrain,[0]).signal).toEqual([0]);
+    expect(publicMap([enemy],{...terrain,shared:false},[0])).toBeNull();
+    expect(publicMap([enemy],{...terrain,fog:[7]},[0,1])).not.toHaveProperty('signal');
+    expect(publicMap([enemy],{shared:true},[0])).not.toHaveProperty('signal');
+    for (const signal of [[],[0,96],['3'],[null],{},Array(97).fill(0)]) {
+      expect(publicMap([enemy],terrain,signal)).not.toHaveProperty('signal');
+    }
   });
   it('marca obstáculos entre los extremos',()=>{
     expect(obstructed(0,39,[13])).toBe(true);

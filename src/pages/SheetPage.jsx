@@ -7,6 +7,7 @@ import { spendCampDie } from '../utils/camp';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
+import CharacterBackstory from '../components/CharacterBackstory';
 import AppSelect from '../components/AppSelect';
 import ArmorShield from '../components/ArmorShield';
 import { useReturn, useVisitState } from '../utils/navigation';
@@ -2117,6 +2118,12 @@ export default function SheetPage() {
             data-print-section="atributos"
             className={`${sheetSectionVisibility('atributos')} flex-col gap-md`}
           >
+            <CharacterBackstory
+              key={char.id}
+              value={char.backstory}
+              reading={readingMode}
+              onChange={backstory => update(current => ({ ...current, backstory }))}
+            />
             <section className="bg-surface-1 border-subtle rounded-lg p-md">
               <div className="flex items-center justify-between mb-sm">
                 <h2 className="epic-heading text-title-md text-accent-gold">Atributos</h2>

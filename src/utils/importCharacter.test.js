@@ -14,6 +14,7 @@ describe('character import goals', () => {
       goals: [{ id: 'goal-1', text: 'Encontrar a mi mentora', completed: true }],
     }, 0);
 
+    expect(character.backstory).toBe('');
     expect(character.goals).toEqual([
       { id: 'goal-1', text: 'Encontrar a mi mentora', completed: true },
     ]);
@@ -54,6 +55,7 @@ describe('character import goals', () => {
       hp: { current: 22, max: 24 },
       ac: 16,
       speed: 9,
+      backstory: 'Crecí en el puerto.\nBusco el faro.',
       notes: 'Busca a su hermana en la Cripta.',
       inventory: [{ name: 'Medallón de Ámbar', rarity: 'pocoComun' }],
     });
@@ -62,6 +64,7 @@ describe('character import goals', () => {
       id: 'hero-share-1',
       name: 'Iria del Alba',
       classLine: 'Clériga · Dominio de la Vida',
+      backstory: 'Crecí en el puerto.\nBusco el faro.',
       notes: 'Busca a su hermana en la Cripta.',
       inventory: [{ name: 'Medallón de Ámbar', weight: 0, rarity: 'pocoComun' }],
     });

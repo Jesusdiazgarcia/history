@@ -14,9 +14,9 @@ import { effectiveRollMode } from '../../utils/character';
 import { isLairAction, matchesConcentration } from '../../utils/combatRules';
 import { hasFeat } from '../../utils/featRules';
 
-export default function DmTools({ entries, active, encounter, heroes, heroById, nameOf, setEncounter, offerReaction, session,
+export default function DmTools({ entries, active, encounter, heroes, heroById, nameOf, setEncounter, offerReaction, session, mapSignal, onSignal,
   recordUndo, setCover, selectArea, setQuick, quick, strike, addLog, changeHp, heroId, setHero, toggleCondition, save }) {
-  const { toast } = useGame();
+  const { toast, activeCampaign } = useGame();
   const [selection, setSelection] = useState(null);
   const pick = selection?.turn===encounter.turnId ? selection?.id : null;
   const setPick = id=>setSelection({id,turn:encounter.turnId});
@@ -27,7 +27,7 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
     (e.kind==='npc' ? e.hp : heroById[e.charId]?.hp.current)>0 &&
     matchesConcentration(e,heroById[e.charId],check)).map(check=>({e,check})));
   const target = active?.kind==='hero' ? entries.find(e=>e.id===quick.targetId) : heroId && entries.find(e=>e.charId===heroId);
-  const distance = measure(active?.tile,target?.tile);
+  const distance = measure(active?.tile,target?.tile,encounter.terrain);
   const conditions = [...(target?.conditions || []),...(heroById[target?.charId]?.conditions || [])];
   const hints = [];
   if (active) {
@@ -59,22 +59,22 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
       if (conditions.includes('Derribado')) hints.push('Derribado · ventaja a 1,5 m o menos, desventaja desde más lejos');
       if (target.cover) hints.push('Cobertura · +'+target.cover+' CA');
       if (distance != null) hints.push('Objetivo a '+distance.toLocaleString('es-ES')+' m');
-      if (obstructed(active.tile,target.tile,barriers(encounter.terrain))) hints.push('Revisa la línea de visión');
+      if (obstructed(active.tile,target.tile,barriers(encounter.terrain),encounter.terrain)) hints.push('Revisa la línea de visión');
     }
   }
   const update = (terrain,positions,move) => {
     recordUndo('editar mapa táctico');
     const mover = move && entries.find(e=>e.id===move.id);
     if (move?.cost && isEncounterEnemy(mover)) {
-      const leaving = opportunityTargets(entries,move);
+      const leaving = opportunityTargets(entries,move,encounter.terrain);
       const entering = entries.filter(heroEntry => {
         if (heroEntry.kind !== 'hero' || heroEntry.reactionUsed) return false;
         const hero = heroById[heroEntry.charId];
         const hasReachWeapon = hero?.attacks?.some(attack => /alabarda|lanza|pica|tridente|bast[oó]n|glaive|quarterstaff/i.test(attack.name));
-        if (!hasFeat(hero, 'maestro-astil') || !hasReachWeapon || !validCell(heroEntry.tile)) return false;
+        if (!hasFeat(hero, 'maestro-astil') || !hasReachWeapon || !validCell(heroEntry.tile,encounter.terrain)) return false;
         const route = [move.positions.get(move.id), ...(move.route?.path || [])];
         return route.slice(1).some((tile, index) =>
-          measure(heroEntry.tile, route[index]) > 3 && measure(heroEntry.tile, tile) <= 3);
+          measure(heroEntry.tile, route[index],encounter.terrain) > 3 && measure(heroEntry.tile, tile,encounter.terrain) <= 3);
       });
       const candidates = [...new Map([...leaving, ...entering].map(entry => [entry.id, entry])).values()];
       if (candidates.length) offerReaction(candidates,'opportunity','Hay un ataque de oportunidad disponible (movimiento o alcance de arma de asta).');
@@ -111,9 +111,9 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
   }
   return <div className="dm-toolset">
     <CombatPrompts {...{entries,session,nameOf,setEncounter,recordUndo,changeHp,addLog}} />
-    <TacticalBoard sharing={!!session} entries={entries} activeId={active?.id} heroes={heroById} terrain={encounter.terrain} changeSurface={changeSurface}
-      turnId={encounter.turnId} round={encounter.round}
-      {...{nameOf,update,aim,setCover}} selectArea={ids=>{selectArea(ids);toast(ids.length+' objetivos seleccionados','gold');}} />
+    <TacticalBoard sharing={!!session} campaignId={activeCampaign?.id} entries={entries} activeId={active?.id} heroes={heroById} terrain={encounter.terrain} changeSurface={changeSurface}
+      turnId={encounter.turnId} round={encounter.round} sceneRef={encounter.sceneRef}
+      {...{nameOf,update,aim,setCover,mapSignal,onSignal}} selectArea={ids=>{selectArea(ids);toast(ids.length+' objetivos seleccionados','gold');}} />
     <details className="table-tool">
       <summary><Icon name="lightbulb" size={19}/> Asistente del DM <small>{saves.length ? (saves.length === 1 ? '1 salvación pendiente' : saves.length+' salvaciones pendientes') : active ? nameOf(active) : 'Sin turno'}</small></summary>
       <div className="tool-stack">

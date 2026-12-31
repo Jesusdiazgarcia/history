@@ -61,6 +61,8 @@ Es la entrada para escoger con qué campaña y rol se va a trabajar. Presenta un
 
 ### 2. Forja (`/forja`)
 
+En el paso 5 se puede escribir la historia opcional del personaje (`backstory`). Se conserva en el borrador y se edita desde Hoja → Atributos → Historia del personaje. Viaja con la ficha compartida y es independiente del trasfondo de reglas (`background`) y de las notas privadas.
+
 Asistente guiado para crear personaje. Reúne especie/linaje, clase, trasfondo, atributos, habilidades, equipo y opciones iniciales. Conserva lo escrito al moverse entre pasos y muestra ayuda contextual. La Forja prepara una ficha; la administración normal continúa en la Hoja.
 
 ### 3. Ficha de personaje (`/hoja/:id`)
@@ -89,7 +91,7 @@ Mesa para preparar y llevar un encuentro. Guarda el encuentro de cada campaña l
 - Tirar iniciativa, ordenar turnos y seguir ronda, turno actual y siguientes.
 - Llevar acciones, acción adicional, movimiento, reacción, PG, daño, curación, condiciones, concentración, salvaciones contra muerte, efectos temporales y dados de daño.
 - Aplicar opciones avanzadas disponibles para clases, dotes, armas y efectos activos. Las reglas que no estén modeladas siguen necesitando decisión del DM.
-- Usar mapa táctico, miniaturas, distancias, medición, áreas, terreno y vista compartida. El mapa y la geometría son ayudas; el DM conserva la decisión de reglas.
+- Usar mapa táctico de 12 × 8, 20 × 15, 30 × 20 o 40 × 30 casillas, miniaturas, distancias, medición, áreas y vista compartida. El DM puede pintar terreno, colocar decoración, importar fondos HTTPS calibrables y guardar/importar/exportar diseños JSON por campaña. Los diseños guardados se pueden vincular a la escena activa del Director. El agua y el fuego decorativo tienen efectos opcionales. Materiales pintados y objetos decorativos son visuales. Terreno difícil conserva su coste y el DM conserva la decisión de reglas. Con niebla, las imágenes completas quedan ocultas a jugadores para proteger secretos.
 - Consultar asistente del DM, acciones del turno, reacciones, ayudas de combate, dados y registro de actividad.
 - Deshacer acciones recientes cuando sea posible y reiniciar el encuentro.
 - Finalizar mediante una revisión: resultado, participantes, PX/hitos, monedas, botín y nota. Al confirmar, registra el resultado y aplica las recompensas una vez. Hay una ruta separada para repartir PX sin cerrar el encuentro; no dupliques XP al añadir automatizaciones.

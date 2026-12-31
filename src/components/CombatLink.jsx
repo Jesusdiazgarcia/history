@@ -139,7 +139,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const targetIds = affected.filter(id => visible.some(t => !t.scenery && t.id === id));
   // Revelar una ficha después no debe volver a marcarla para el conjuro.
   if (targetIds.length !== affected.length) setAffected(targetIds);
-  const extra = choice === 'attack' && attackDamage(hero,entry,selected,sneak);
+  const extra = choice === 'attack' && attackDamage(hero,entry,selected,sneak,table.map);
   const needAlly = ['help','inspire','trade'].includes(choice);
   const field = actionField(choice, selected);
   const unavailable = !canAct(hero,entry);

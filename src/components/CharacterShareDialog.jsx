@@ -53,7 +53,7 @@ export default function CharacterShareDialog({ character, onClose, onDownload, t
           </div>
           <button type="button" onClick={onClose} aria-label="Cerrar compartir ficha" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded border-subtle bg-surface-2 text-text-secondary hover:text-text-primary"><Icon name="close" size={18} /></button>
         </div>
-        <p className="text-body-sm text-text-secondary">El código incluye la ficha completa, con equipo, conjuros, notas y retrato. Compártelo solo con quien deba recibir esos datos.</p>
+        <p className="text-body-sm text-text-secondary">El código incluye la ficha completa, con historia, equipo, conjuros, notas y retrato. Compártelo solo con quien deba recibir esos datos.</p>
         <label htmlFor="character-share-code" className="text-label-sm font-semibold text-text-primary">Código del personaje</label>
         <textarea id="character-share-code" ref={codeRef} readOnly value={code} rows={5} onFocus={(event) => event.currentTarget.select()}
           className="min-h-28 w-full resize-y break-all rounded-lg border-subtle bg-surface-2 p-sm font-mono text-label-sm text-text-primary" />

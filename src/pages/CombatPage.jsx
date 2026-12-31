@@ -513,9 +513,21 @@ export default function CombatPage() {
   };
   const fallenEntries = sorted.filter(isOutOfTurn);
 
+  // Una indicación temporal no forma parte del encuentro, el historial ni los diseños.
+  const [indication, setIndication] = useState(null);
+  const signalScope = JSON.stringify([campaignId, encounter.encounterId, encounter.turnId,
+    encounter.round, activeEntry?.id, sharingForActiveCampaign]);
+  if (indication && (indication.scope !== signalScope || indication.terrain !== encounter.terrain)) {
+    setIndication(null);
+  }
+  const mapSignal = indication?.cells;
+  const onSignal = cells => setIndication(cells.length
+    ? { scope: signalScope, terrain: encounter.terrain, cells } : null);
+
   const liveTableSnapshot = useMemo(() => createLiveTableSnapshot({
     turnId: encounter.turnId,
     terrain: encounter.terrain,
+    mapSignal,
     entries: sorted,
     turnOrder,
     activeId: activeEntry?.id || null,
@@ -528,6 +540,7 @@ export default function CombatPage() {
   }), [
     sorted,
     encounter.terrain,
+    mapSignal,
     turnOrder,
     encounter.turnId,
     activeEntry?.id,
@@ -1130,7 +1143,7 @@ export default function CombatPage() {
       const attackerCharacter = Object.values(heroById).find((character) => character.name === attackerName);
       const attackerEntry = source || encounter.entries.find((entry) => entry.kind === 'npc' && entry.name === attackerName);
       const near = closeAttack(attackerEntry, encounter.entries.find(e=>e.charId===targetHero.id),
-        (encounter.entries.find(e=>e.charId===targetHero.id)?.distance || DISTANCES[0])===DISTANCES[0]);
+        (encounter.entries.find(e=>e.charId===targetHero.id)?.distance || DISTANCES[0])===DISTANCES[0],encounter.terrain);
       const attackerState = attackerEntry || attackerCharacter || {};
       const targetEntry = encounter.entries.find(
         (entry) => entry.kind === 'hero' && entry.charId === targetHero.id,
@@ -1225,7 +1238,7 @@ export default function CombatPage() {
       const sentinels = encounter.entries.filter(entry => {
         if (entry.kind !== 'hero' || entry.charId === targetHero.id || entry.reactionUsed) return false;
         const hero = heroById[entry.charId];
-        return hasFeat(hero, 'centinela') && closeAttack(entry, attackerEntry, false);
+        return hasFeat(hero, 'centinela') && closeAttack(entry, attackerEntry, false,encounter.terrain);
       });
       if (sentinels.length) offerReaction(sentinels, 'opportunity', `${attackerName} atacó a un aliado dentro de tu alcance. Puedes usar Centinela.`);
       const requestId = hit && dmgRes?.total>0 && !targetEntry.pendingImpact && (hasShield || defensive) &&
@@ -1750,7 +1763,8 @@ export default function CombatPage() {
     let hasAdvantage = actorMode === 'adv';
     let hasDisadvantage = actorMode === 'dis';
     const targetHero = target?.kind === 'hero' ? heroById[target.charId] : null;
-    const nearby = closeAttack(encounter.entries.find(e=>e.charId===hero.id),target,(target?.distance || DISTANCES[0])===DISTANCES[0]);
+    const nearby = closeAttack(encounter.entries.find(e=>e.charId===hero.id),target,
+      (target?.distance || DISTANCES[0])===DISTANCES[0],encounter.terrain);
     const targetConditions = attack && target
       ? [
         ...(target.conditions || []),
@@ -1778,7 +1792,8 @@ export default function CombatPage() {
     const mode = hasAdvantage === hasDisadvantage ? 'normal' : hasAdvantage ? 'adv' : 'dis';
     const attacker = encounter.entries.find(e=>e.charId===hero.id);
     const weapon = {...selectedAttack,dmg:String(form.damage || '').trim() || selectedAttack?.dmg || '1d8'};
-    const attackPool = attackDamage(hero,{...attacker,currentTurnId:encounter.turnId,targetTile:target?.tile},weapon,form.sneak && mode!=='dis');
+    const attackPool = attackDamage(hero,{...attacker,currentTurnId:encounter.turnId,targetTile:target?.tile},
+      weapon,form.sneak && mode!=='dis',encounter.terrain);
     const damageFormula = attackPool.formula;
     const attackRoll = await requestDiceRoll({
       attack, mode, damage: attack ? damagePool(damageFormula) : null,
@@ -2514,7 +2529,7 @@ export default function CombatPage() {
           heroes={presentCharacters} selectArea={setSelectedTargets} setQuick={setQuickCheckForm} quick={quickCheckForm}
           heroId={npcTargetId} setHero={setNpcTargetId} addLog={addCombatLog} save={rollConcentration}
           offerReaction={offerReaction} session={sharingForActiveCampaign ? campaignState.combatSession : null}
-          {...{encounter,heroById,nameOf,setEncounter,recordUndo,setCover,strike,changeHp,toggleCondition}}/>}
+          {...{encounter,heroById,nameOf,setEncounter,recordUndo,setCover,strike,changeHp,toggleCondition,mapSignal,onSignal}}/>}
         {canFinish && victory && <Victory result={victory} onDismiss={() => setVictoryId(null)} />}
         {reviewing && <EncounterResults encounter={encounter} heroes={characters} present={presentCharacters}
           milestones={campaignState.progression === 'milestones'} loot={lootForm} onCancel={() => setFinishing(null)} onConfirm={finishEncounter}

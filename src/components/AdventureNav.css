@@ -108,7 +108,7 @@ html:has(#global-search-dialog[open], #accessibility-settings[open]) { overflow:
 }
 .turn-notice a { color: var(--semantic-hp); font-size: .84rem; font-weight: 700; min-height: 44px; padding: .4rem 1rem; overflow-wrap: anywhere; }
 .travel-shell > div > header.sticky { top: 3.75rem; }
-.travel-shell:has(.sheet-tools[open]) .dice-tray { visibility: hidden; }
+.travel-shell:has(.sheet-tools[open], .character-backstory textarea:focus) .dice-tray { visibility: hidden; }
 @media (min-width: 960px) {
   .adventure-links, .adventure-extra { margin-left: auto; }
   .adventure-account { background: var(--bg-surface-2); }
