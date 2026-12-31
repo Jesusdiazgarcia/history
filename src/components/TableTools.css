@@ -229,6 +229,19 @@
 .map-heading button:disabled {opacity:.45}
 .shared-piece {position:absolute;pointer-events:none;z-index:2;container-type:inline-size}
 .shared-piece .map-token {font-size:min(36cqw,22px);inset:4%}
+.shared-piece-name {
+  position:absolute;z-index:5;bottom:1%;left:50%;transform:translateX(-50%);
+  width:max-content;max-width:min(10rem,380cqi);overflow:hidden;text-align:center;
+  padding:.1rem .32rem;border:1px solid #e8c57c99;border-radius:.32rem;
+  background:#101722ed;color:#fff4d9;font-size:clamp(8px,22cqi,11px);font-weight:700;
+  line-height:1.15;text-shadow:0 1px 2px #000;overflow-wrap:anywhere;
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;
+  box-shadow:0 2px 5px #0009;
+}
+.shared-piece[data-edge=left] .shared-piece-name {left:1%;transform:none;text-align:left}
+.shared-piece[data-edge=right] .shared-piece-name {right:1%;left:auto;transform:none;text-align:right}
+.shared-piece[data-label-side=above] .shared-piece-name {top:1%;bottom:auto}
+.shared-piece[data-turn=true] {z-index:6}
 .shared-piece[data-turn=true] .map-token {inset:10%}
 @container (width < 26rem) {
   .shared-map > .map-heading {padding-inline:.5rem}

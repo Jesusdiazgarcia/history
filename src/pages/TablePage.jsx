@@ -88,8 +88,13 @@ const normalizeLiveCombatant = (turn, index, liveTable) => {
   const initiative = liveTable.showInitiative === false || turn.initiative === null
     ? null
     : Number.isFinite(Number(turn.initiative)) ? Number(turn.initiative) : null;
-  const enemyName = typeof turn.name === 'string' && /^(?:Enemigo|Aliado|Neutral|Invocación|Escenario|Compañero) \d+$/.test(turn.name)
-    ? turn.name
+  const suppliedEnemyName = typeof turn.name === 'string' ? turn.name.trim() : '';
+  const hasControlCharacters = [...suppliedEnemyName].some((character) => {
+    const code = character.charCodeAt(0);
+    return code < 32 || code === 127;
+  });
+  const enemyName = suppliedEnemyName && suppliedEnemyName.length <= 80 && !hasControlCharacters
+    ? suppliedEnemyName
     : `Enemigo ${index + 1}`;
 
   return {

@@ -4,8 +4,9 @@ import { SharedMap } from './TacticalBoard';
 
 const hero = { id:'h', characterId:'alba', kind:'hero', name:'Alba' };
 const enemy = { id:'e', kind:'enemy', name:'Enemigo 1' };
-function renderBoard(activeId, fog = []) {
+function renderBoard(activeId, fog = [], enemyName = 'Enemigo 1') {
   const combatants = [hero, enemy].map(c => ({ ...c, active:c.id === activeId }));
+  combatants[1].name = enemyName;
   const map = { tokens:[{ id:'h', tile:0, cover:2 }, { id:'e', tile:1 }], fog };
   return renderToStaticMarkup(<SharedMap table={{ combatants, map }} heroId="alba"
     targetId="e" onTarget={() => {}} movement={4.5} />);
@@ -36,4 +37,13 @@ it('mantiene el aviso del turno propio aunque la casilla esté cubierta', () => 
   expect(html).not.toContain('turn-ring');
   expect(html).not.toContain('Cobertura +2');
   expect(html).not.toContain('map-line');
+});
+
+it('muestra nombres completos junto a las fichas del tablero compartido', () => {
+  const html = renderBoard('h', [], 'Capitán de la guardia');
+
+  expect(html).toContain('class="shared-piece-name" title="Capitán de la guardia">Capitán de la guardia</span>');
+  expect(html).toContain('B1 · Capitán de la guardia · Quitar objetivo');
+  expect(html).toContain('data-label-side="below"');
+  expect(html).toContain('data-label-side="above"');
 });

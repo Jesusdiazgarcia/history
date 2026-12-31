@@ -83,11 +83,11 @@ describe('Mesa táctica',()=>{
     expect(new Set([...positions.values(),0,1]).size).toBe(4);
     expect(positionTokens(entries.reverse(),[0,1])).toEqual(positions);
   });
-  it('oculta el mapa por defecto y comparte únicamente información pública',()=>{
+  it('oculta el mapa por defecto y comparte el nombre de criaturas visibles',()=>{
     expect(publicMap([enemy],{})).toBeNull();
     const live=createLiveTableSnapshot({entries:[enemy],nameOf:e=>e.name,terrain:{shared:true,walls:[36,-1,96]}});
     expect(live.map).toEqual({walls:[36],tokens:[{id:'b',cover:0,tile:0}]});
-    expect(JSON.stringify(live)).not.toContain('Esqueleto');
+    expect(live.combatants[0].name).toBe('Esqueleto (2)');
   });
 });
 

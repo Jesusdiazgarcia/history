@@ -495,13 +495,16 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
           {!update && tokens.map(token => {
             const [col,row] = point(token.tile,cols);
             return <span key={token.id} aria-hidden="true" className="shared-piece"
-              data-piece={token.kind} data-own={token === own} data-target={token === target}
+              data-piece={token.kind} data-edge={col === 0 ? 'left' : col === cols - 1 ? 'right' : undefined}
+              data-label-side={(col + row) % 2 === 0 ? 'below' : 'above'}
+              data-own={token === own} data-target={token === target}
               data-turn={token.id === activeId} data-focus={!targeting && token === actor}
               style={{left: col * 100 / cols + '%', top: row * 100 / rows + '%',width:100/cols+'%',height:100/rows+'%'}}>
               {token.id === activeId && <span className="turn-ring" />}
               <span className="map-token">
                 <strong>{token.kind === 'hero' ? nameOf(token).slice(0,2) : nameOf(token).split(' ').at(-1)}</strong>
               </span>
+              <span className="shared-piece-name" title={nameOf(token)}>{nameOf(token)}</span>
               {!!token.cover && <small className="map-cover">+{token.cover}</small>}
             </span>;
           })}

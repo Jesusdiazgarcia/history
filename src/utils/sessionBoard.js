@@ -45,6 +45,19 @@ export function createLiveTableSnapshot({
       ({ ally: 'Aliado', neutral: 'Neutral', scenery: 'Escenario', summon: 'Invocación' })[entry.side] || 'Enemigo';
     enemyLabels.set(entry.id, label + ' ' + (++enemyCount));
   });
+  const sharedMap = terrain?.shared ? publicMap(entries, terrain, mapSignal) : null;
+  const visibleMapIds = new Set(sharedMap?.tokens.map((token) => token.id) || []);
+  const publicEnemyName = (entry) => {
+    const value = typeof entry.name === 'string' ? entry.name.trim() : '';
+    const hasControlCharacters = [...value].some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127;
+    });
+    if (!isEncounterEnemy(entry) || !visibleMapIds.has(entry.id) || !value || hasControlCharacters) {
+      return enemyLabels.get(entry.id);
+    }
+    return value.slice(0, 80);
+  };
   // El golpe se guarda con el id del atacante. Los enemigos se muestran con
   // su etiqueta pública para no revelar el nombre real.
   const lastHitFor = (entry) => {
@@ -78,7 +91,7 @@ export function createLiveTableSnapshot({
       ...(entry.effects?.some(e => e?.damage) ? { damageEffects: entry.effects.filter(e => e?.damage).map(e => e.damage) } : {}),
       reactionUsed: !!entry.reactionUsed, bonusActionUsed: !!entry.bonusActionUsed,
     } : {}),
-    name: entry.kind === 'hero' ? nameOf(entry) : enemyLabels.get(entry.id),
+    name: entry.kind === 'hero' ? nameOf(entry) : publicEnemyName(entry),
     initiative: showInitiative ? Number(entry.init) || 0 : null,
     active: activeIndex >= 0 && entry.id === activeId,
     effects: entry.kind === 'hero' && showHeroEffects && Array.isArray(entry.effects)
@@ -104,7 +117,7 @@ export function createLiveTableSnapshot({
   const active = turns[0] || null;
 
   return {
-    ...(terrain?.shared ? { map:publicMap(entries,terrain,mapSignal) } : {}),
+    ...(sharedMap ? { map: sharedMap } : {}),
     ...(terrain?.shared && terrain.enabled ? { moveByCell:true } : {}),
     ...(timer?.id ? { timer } : {}),
     round: Math.max(1, Number(round) || 1),

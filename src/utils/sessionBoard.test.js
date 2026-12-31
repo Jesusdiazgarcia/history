@@ -37,6 +37,38 @@ describe('createLiveTableSnapshot', () => {
     expect(JSON.stringify(snapshot)).not.toContain('Asesino oculto');
   });
 
+  it('shares the names of enemies visible on the public tactical map', () => {
+    const snapshot = createLiveTableSnapshot({
+      entries: [
+        { id: 'hero-1', kind: 'hero', charId: '1', tile: 0, init: 18 },
+        { id: 'enemy-1', kind: 'npc', name: 'Capitán de la guardia', tile: 1, init: 12 },
+      ],
+      activeId: 'enemy-1',
+      round: 1,
+      terrain: { shared: true },
+      nameOf: () => 'Aventurero',
+    });
+
+    expect(snapshot.turns[0].name).toBe('Capitán de la guardia');
+    expect(snapshot.combatants[1].name).toBe('Capitán de la guardia');
+  });
+
+  it('keeps the real name of an enemy hidden while its token is under fog', () => {
+    const snapshot = createLiveTableSnapshot({
+      entries: [
+        { id: 'hero-1', kind: 'hero', charId: '1', tile: 0, init: 18 },
+        { id: 'enemy-1', kind: 'npc', name: 'Asesino tras la puerta', tile: 1, init: 12 },
+      ],
+      activeId: 'enemy-1',
+      round: 1,
+      terrain: { shared: true, fog: [1] },
+      nameOf: () => 'Aventurero',
+    });
+
+    expect(snapshot.turns[0].name).toBe('Enemigo 1');
+    expect(JSON.stringify(snapshot)).not.toContain('Asesino tras la puerta');
+  });
+
   it('omits initiative when hidden and publishes a roster before the first turn', () => {
     const hidden = createLiveTableSnapshot({
       entries: [{ id: 'hero-1', kind: 'hero', charId: '1', init: 18 }],
