@@ -1,94 +1,40 @@
 import { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
+import { DM_OVERVIEW_STEPS, DM_STEPS, PLAYER_OVERVIEW_STEPS, PLAYER_STEPS } from './tutorialGuides';
 
-const PLAYER_STEPS = [
-  {
-    icon: 'groups',
-    title: 'Entra a tu campaña',
-    description: 'Toca el nombre de la campaña en Inicio o abre «Más» → «Campañas». Si tienes una invitación, pulsa «Unirse con código».',
-    detail: 'En «Mesa» puedes elegir con quién jugar o solicitar una ficha al DM. Consultar otra ficha conserva tu elección.',
-    area: 'Arriba de la página · nombre de la campaña',
-    action: 'Abrir selector de campaña',
-    destination: 'campaign',
-  },
-  {
-    icon: 'auto_stories',
-    title: 'Consulta tu hoja',
-    description: 'En tu ficha verás tus puntos de golpe, defensa (CA), atributos, equipo y capacidades. Cuéntale al director de juego qué quieres intentar.',
-    detail: 'No necesitas memorizar las reglas: el director de juego te dirá qué hacer.',
-    area: 'Más abajo · sección «Personajes»',
-    action: 'Ir a mis personajes',
-    destination: 'roster',
-  },
-  {
-    icon: 'casino',
-    title: 'Resuelve acciones con un d20',
-    description: 'Cuando el director de juego te pida una prueba, tira el dado de 20 caras (d20) y suma el número que aparece en tu ficha.',
-    detail: 'Si el total iguala o supera la dificultad, lo consigues. Ejemplo: 12 + 3 = 15; supera una dificultad de 13.',
-    area: 'Más · Aprender',
-    action: 'Practicar una tirada',
-    destination: '/aprender',
-  },
-  {
-    icon: 'swords',
-    title: 'Juega por turnos',
-    description: 'En combate, espera a que llegue tu turno. Para atacar, tira el d20 y suma tu bonificador de ataque. Si igualas la defensa (CA) del enemigo, haces daño.',
-    detail: 'Abre «Mesa» para participar en el combate, responder a las tiradas y consultar las pistas del grupo.',
-    area: 'Barra principal · Mesa',
-    action: 'Abrir la mesa',
-    destination: '/mesa',
-  },
-];
-
-const DM_STEPS = [
-  {
-    icon: 'map',
-    title: 'Prepara la campaña',
-    description: 'Toca el nombre de la campaña en Inicio. Escribe el nombre de la nueva aventura y pulsa «Crear».',
-    detail: 'En una campaña compartida, pulsa «Invitar jugadores» para enviar el enlace al grupo.',
-    area: 'Arriba de la página · nombre de la campaña',
-    action: 'Abrir selector de campaña',
-    destination: 'campaign',
-  },
-  {
-    icon: 'auto_stories',
-    title: 'Organiza la sesión',
-    description: 'Abre «Director» para preparar la aventura, narrar escenas y revisar el grupo.',
-    detail: 'El botón del ojo muestra la vista compartida. Pulsa «Volver» para recuperar tu escena.',
-    area: 'Barra principal · Director',
-    action: 'Abrir Director',
-    destination: '/dm',
-  },
-  {
-    icon: 'swords',
-    title: 'Dirige el combate',
-    description: 'Abre «Combate» en la barra del DM. Allí puedes ordenar los turnos y gestionar enemigos y encuentros.',
-    detail: 'Abre «Pedir tirada al grupo» para solicitar una tirada. Los resultados del encuentro se consultan en «Crónica» desde la vista de mesa.',
-    area: 'Barra principal · Combate',
-    action: 'Abrir Combate',
-    destination: '/combate',
-  },
-  {
-    icon: 'casino',
-    title: 'Resuelve las tiradas',
-    description: 'En una prueba, el jugador tira el d20 y suma su bonificador. Si llega a la dificultad que indiques, tiene éxito.',
-    detail: 'Un ataque se compara con la defensa (CA) del enemigo. Si impacta, el jugador tira el daño.',
-    area: 'Más · Aprender',
-    action: 'Practicar una tirada',
-    destination: '/aprender',
-  },
-];
+function TutorialFlow({ steps }) {
+  const description = steps.map(({ label }) => label).join(' → ');
+  return (
+    <div className="mt-md rounded-lg border border-outline/30 bg-canvas/50 p-sm">
+      <p className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">Sigue este recorrido</p>
+      <div role="img" aria-label={`Ruta visual: ${description}`} className="mt-xs flex items-center justify-between gap-xxs">
+        {steps.map((item, index) => (
+          <span key={item.label} className="contents">
+            <span aria-hidden="true" className="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-md border border-accent-gold/25 bg-surface-2 px-1 py-xs text-center">
+              <Icon name={item.icon} size={18} className="shrink-0 text-accent-gold" />
+              <span className="max-w-full break-words text-label-sm font-semibold leading-tight text-text-primary">{item.label}</span>
+            </span>
+            {index < steps.length - 1 && <Icon aria-hidden="true" name="arrow_forward" size={15} className="shrink-0 text-text-muted" />}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea, onRoleChange }) {
   const [role, setRole] = useState(null);
+  const [level, setLevel] = useState(null);
   const [step, setStep] = useState(0);
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const playerChoiceRef = useRef(null);
   const headingRef = useRef(null);
   const previousFocusRef = useRef(null);
-  const steps = role === 'dm' ? DM_STEPS : PLAYER_STEPS;
-  const current = role ? steps[step] : null;
+  const steps = !role ? [] : level === 1
+    ? (role === 'dm' ? DM_OVERVIEW_STEPS : PLAYER_OVERVIEW_STEPS)
+    : (role === 'dm' ? DM_STEPS : PLAYER_STEPS);
+  const current = role && level ? steps[step] : null;
 
   useEffect(() => {
     if (!open) return;
@@ -113,12 +59,13 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
     if (!open) return;
     if (role) headingRef.current?.focus();
     else playerChoiceRef.current?.focus();
-  }, [open, role]);
+  }, [open, role, level]);
 
   if (!open) return null;
 
   const finish = () => {
     setStep(0);
+    setLevel(null);
     setRole(null);
     onFinish();
     window.requestAnimationFrame(() => {
@@ -153,8 +100,14 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
 
   const chooseRole = (nextRole) => {
     setStep(0);
+    setLevel(null);
     setRole(nextRole);
     onRoleChange?.(nextRole);
+  };
+
+  const chooseLevel = (nextLevel) => {
+    setStep(0);
+    setLevel(nextLevel);
   };
 
   return (
@@ -164,16 +117,18 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
         role="dialog"
         aria-modal="true"
         aria-labelledby="welcome-tutorial-title"
-        aria-describedby={role ? 'welcome-tutorial-description' : 'welcome-tutorial-choice-description'}
+        aria-describedby={!role ? 'welcome-tutorial-choice-description' : !level ? 'welcome-tutorial-level-description' : 'welcome-tutorial-description'}
         onKeyDown={handleKeyDown}
-        className="max-h-[calc(100dvh-2rem)] w-full max-w-[32rem] overflow-y-auto rounded-xl border border-accent-gold/40 bg-surface-1 p-md shadow-2xl sm:p-lg"
+        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-[44rem] flex-col overflow-hidden rounded-xl border border-accent-gold/40 bg-surface-1 p-md shadow-2xl sm:p-lg"
       >
         <div className="flex items-start justify-between gap-md">
           <div className="min-w-0">
             <p className="text-label-lg font-semibold uppercase tracking-wide text-accent-gold">
-              {role
-                ? `Guía ${role === 'dm' ? 'para quien dirige' : 'para jugador'} · Paso ${step + 1} de ${steps.length}`
-                : 'Guía rápida · Elige un recorrido'}
+              {current
+                ? `Nivel ${level} · ${role === 'dm' ? 'Guía para el DM' : 'Guía para jugador'} · Paso ${step + 1} de ${steps.length}`
+                : role
+                  ? `Tutorial en dos niveles · ${role === 'dm' ? 'DM' : 'Jugador'}`
+                  : 'Tutorial en dos niveles · Elige un perfil'}
             </p>
             <h2
               ref={headingRef}
@@ -181,21 +136,21 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
               tabIndex="-1"
               className="mt-xs font-display text-title-lg text-text-primary focus:outline-none"
             >
-              {role ? current.title : '¿Cómo quieres participar?'}
+              {current ? current.title : role ? 'Elige el nivel de detalle' : '¿Qué recorrido quieres aprender?'}
             </h2>
           </div>
           <button
             ref={closeRef}
             type="button"
             onClick={finish}
-            aria-label="Cerrar guía rápida"
+            aria-label="Cerrar tutorial"
             className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-outline/40 bg-surface-2 text-text-secondary hover:text-text-primary"
           >
             <Icon name="close" size={20} />
           </button>
         </div>
 
-        {role && (
+        {current && (
           <div className="mt-md flex gap-xs" aria-hidden="true">
             {steps.map((item, index) => (
               <span
@@ -206,41 +161,84 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
           </div>
         )}
 
-        {role ? (
+        {current ? (
           <div
             aria-live="polite"
             aria-atomic="true"
-            className="mt-lg flex items-start gap-sm rounded-lg border border-outline/30 bg-surface-2 p-md"
+            className="mt-lg flex min-h-0 flex-1 items-start gap-sm overflow-y-auto overscroll-contain rounded-lg border border-outline/30 bg-surface-2 p-md"
           >
             <Icon name={current.icon} size={22} className="mt-0.5 shrink-0 text-accent-gold" />
-            <div>
+            <div className="min-w-0 flex-1">
+              <p className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">Qué vas a hacer ahora</p>
               <p id="welcome-tutorial-description" className="text-body-sm leading-relaxed text-text-primary">
                 {current.description}
               </p>
-              <p className="mt-sm text-body-sm leading-relaxed text-text-secondary">{current.detail}</p>
+              <TutorialFlow steps={current.visual} />
               <div className="mt-md rounded-lg border border-accent-gold/30 bg-accent-gold/5 p-sm">
-                <p className="text-label-lg font-semibold uppercase tracking-wide text-accent-gold">
-                  Dónde tocar
-                </p>
+                <p className="text-label-lg font-semibold uppercase tracking-wide text-accent-gold">Dónde tocar</p>
                 <p className="mt-xs text-body-sm text-text-primary">{current.area}</p>
+                <p className="mt-xs text-label-sm text-text-secondary">Al abrirla, terminará el tutorial y podrás probarlo en la pantalla.</p>
                 <button
                   type="button"
                   onClick={() => onGoToArea(current.destination)}
-                  className="mt-xs inline-flex min-h-11 w-full items-center justify-between gap-sm rounded bg-surface-2 px-sm text-left text-body-sm font-semibold text-text-primary hover:border hover:border-accent-gold/50"
+                  className="mt-xs inline-flex min-h-11 w-full items-center justify-between gap-sm rounded bg-surface-2 px-sm py-xs text-left text-body-sm font-semibold text-text-primary hover:border hover:border-accent-gold/50"
                 >
                   <span className="inline-flex min-w-0 items-center gap-xs">
                     <Icon name="touch_app" size={18} className="shrink-0 text-accent-gold" />
-                    <span className="truncate">Toca aquí: {current.action}</span>
+                    <span className="break-words">Abrir: {current.action}</span>
                   </span>
                   <Icon name="arrow_forward" size={18} className="shrink-0 text-accent-gold" />
                 </button>
               </div>
+              <p className="mt-sm text-body-sm leading-relaxed text-text-secondary">{current.detail}</p>
+              <div className="mt-md grid gap-xs sm:grid-cols-2">
+                <div className="rounded-lg border border-semantic-hp/25 bg-semantic-hp/5 p-sm">
+                  <p className="text-label-sm font-semibold uppercase tracking-wide text-semantic-hp">Comprueba esto</p>
+                  <p className="mt-xs text-body-sm leading-relaxed text-text-primary">{current.result}</p>
+                </div>
+                <div className="rounded-lg border border-accent-gold/25 bg-accent-gold/5 p-sm">
+                  <p className="text-label-sm font-semibold uppercase tracking-wide text-accent-gold">Consejo del tutorial</p>
+                  <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">{current.tip}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : role ? (
+          <div className="mt-lg min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <p id="welcome-tutorial-level-description" className="text-body-sm leading-relaxed text-text-secondary">
+              Elige cuánto acompañamiento quieres. Ambos niveles son modales; el segundo explica cada acción y cómo comprobarla.
+            </p>
+            <div className="mt-md grid gap-sm sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => chooseLevel(1)}
+                className="group flex min-h-40 flex-col items-start rounded-lg border border-outline/40 bg-surface-2 p-md text-left hover:border-accent-gold/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-gold"
+              >
+                <span className="rounded-full border border-accent-gold/35 bg-accent-gold/10 px-sm py-0.5 text-label-sm font-semibold text-accent-gold">Nivel 1 · 4 paradas</span>
+                <span className="mt-sm block text-body-sm font-semibold text-text-primary">Mapa visual</span>
+                <span className="mt-xs block text-label-lg leading-relaxed text-text-secondary">Ubica el recorrido completo y las pantallas clave en pocos minutos.</span>
+                <span aria-hidden="true" className="mt-md flex w-full items-center justify-between rounded bg-canvas/60 px-sm py-xs text-label-sm font-semibold text-accent-gold">
+                  <span>Empezar · explorar · jugar</span><Icon name="arrow_forward" size={16} />
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => chooseLevel(2)}
+                className="group flex min-h-40 flex-col items-start rounded-lg border border-accent-gold/45 bg-accent-gold/5 p-md text-left hover:border-accent-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent-gold"
+              >
+                <span className="rounded-full border border-accent-gold/35 bg-accent-gold/10 px-sm py-0.5 text-label-sm font-semibold text-accent-gold">Nivel 2 · 8 pasos</span>
+                <span className="mt-sm block text-body-sm font-semibold text-text-primary">Acompañamiento completo</span>
+                <span className="mt-xs block text-label-lg leading-relaxed text-text-secondary">Ve dónde tocar, qué hacer, qué revisar y cómo continuar.</span>
+                <span aria-hidden="true" className="mt-md flex w-full items-center justify-between rounded bg-canvas/60 px-sm py-xs text-label-sm font-semibold text-accent-gold">
+                  <span>Dónde · acción · comprobación</span><Icon name="arrow_forward" size={16} />
+                </span>
+              </button>
             </div>
           </div>
         ) : (
-          <div className="mt-lg">
+          <div className="mt-lg min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <p id="welcome-tutorial-choice-description" className="text-body-sm leading-relaxed text-text-secondary">
-              Elige el recorrido que te interesa; te mostraremos las herramientas y reglas básicas para ese papel.
+              Primero elige si vas a aprender el recorrido de jugador o de DM. Después podrás escoger entre una vista rápida y una guía paso a paso. Esto no cambia permisos ni rol de campaña.
             </p>
             <div className="mt-md grid gap-sm sm:grid-cols-2">
               <button
@@ -251,7 +249,7 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
               >
                 <Icon name="person" size={22} className="mt-0.5 shrink-0 text-accent-gold" />
                 <span className="min-w-0">
-                  <span className="block text-body-sm font-semibold text-text-primary">Vivir la aventura</span>
+                  <span className="block text-body-sm font-semibold text-text-primary">Aprender como jugador</span>
                   <span className="mt-xs block text-label-lg leading-relaxed text-text-secondary">
                     Usa un héroe, abre su ficha y juega sus turnos.
                   </span>
@@ -264,7 +262,7 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
               >
                 <Icon name="shield_person" size={22} className="mt-0.5 shrink-0 text-accent-gold" />
                 <span className="min-w-0">
-                  <span className="block text-body-sm font-semibold text-text-primary">Dirigir la partida</span>
+                  <span className="block text-body-sm font-semibold text-text-primary">Aprender como DM</span>
                   <span className="mt-xs block text-label-lg leading-relaxed text-text-secondary">
                     Crea la campaña, invita al grupo y controla los combates.
                   </span>
@@ -274,20 +272,21 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
           </div>
         )}
 
-        <div className="mt-lg flex flex-col-reverse gap-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-lg flex shrink-0 flex-col-reverse gap-xs sm:flex-row sm:items-center sm:justify-between">
           {role ? (
             <div className="flex flex-wrap gap-xs">
               <button
                 type="button"
                 onClick={() => {
                   setStep(0);
-                  setRole(null);
+                  if (level) setLevel(null);
+                  else setRole(null);
                 }}
                 className="min-h-11 rounded px-md text-body-sm font-semibold text-text-secondary hover:text-text-primary"
               >
-                Cambiar rol
+                {level ? 'Cambiar nivel' : 'Cambiar perfil'}
               </button>
-              {step > 0 && (
+              {level && step > 0 && (
                 <button
                   type="button"
                   onClick={() => setStep((previous) => previous - 1)}
@@ -306,7 +305,7 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
               Ahora no
             </button>
           )}
-          {role && (step < steps.length - 1 ? (
+          {current && (step < steps.length - 1 ? (
             <button
               type="button"
               onClick={() => setStep((previous) => previous + 1)}
@@ -315,8 +314,32 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
               Siguiente
               <Icon name="arrow_forward" size={18} />
             </button>
+          ) : level === 1 ? (
+            <div className="flex flex-col gap-xs sm:flex-row">
+              <button
+                type="button"
+                onClick={() => chooseLevel(2)}
+                className="min-h-11 rounded bg-accent-gold px-md text-body-sm font-semibold text-on-accent-gold hover:brightness-110"
+              >
+                Continuar con nivel 2
+              </button>
+              <button
+                type="button"
+                onClick={finish}
+                className="min-h-11 rounded border border-outline/40 bg-surface-2 px-md text-body-sm font-semibold text-text-primary hover:border-accent-gold/50"
+              >
+                Empezar a jugar
+              </button>
+            </div>
           ) : (
             <div className="flex flex-col gap-xs sm:flex-row">
+              <button
+                type="button"
+                onClick={finish}
+                className="min-h-11 rounded bg-accent-gold px-md text-body-sm font-semibold text-on-accent-gold hover:brightness-110"
+              >
+                Empezar a jugar
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -326,13 +349,6 @@ export default function WelcomeTutorial({ open, onFinish, onPractice, onGoToArea
                 className="min-h-11 rounded border border-outline/40 bg-surface-2 px-md text-body-sm font-semibold text-text-primary hover:border-accent-gold/50"
               >
                 Practicar tiradas
-              </button>
-              <button
-                type="button"
-                onClick={finish}
-                className="min-h-11 rounded bg-accent-gold px-md text-body-sm font-semibold text-on-accent-gold hover:brightness-110"
-              >
-                Empezar a jugar
               </button>
             </div>
           ))}
