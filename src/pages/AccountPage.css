@@ -37,3 +37,19 @@
     display: none;
   }
 }
+
+/* Deja el botón de acceso por encima del dado de la barra inferior. */
+@media (max-width: 639px) and (max-height: 660px) {
+  main[data-login] {
+    padding-top: .375rem;
+    gap: .375rem;
+  }
+
+  main[data-login] .account-form-title {
+    display: none;
+  }
+
+  main[data-login] .account-google {
+    margin-top: 0;
+  }
+}

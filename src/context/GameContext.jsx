@@ -472,15 +472,22 @@ export function GameProvider({ children }) {
   }, [activeCampaign?.isRemote]);
 
   const retrySync = useCallback(() => {
-    if (!activeCampaign?.isRemote) return;
+    // La sesión invitada también se inicializa al abrir una campaña local.
+    if (!activeCampaign?.isRemote && (authReady || !isSupabaseConfigured)) return;
     if (!navigator.onLine) {
       setIsOnline(false);
       setSyncStatus('offline');
       return;
     }
-    setSyncStatus('syncing');
+    if (!authReady && !activeCampaign?.isRemote) {
+      lastCloudError.current = '';
+      setSyncNotice('');
+      setSyncStatus('local');
+    } else {
+      setSyncStatus('syncing');
+    }
     setSyncRetryCount((count) => count + 1);
-  }, [activeCampaign?.isRemote]);
+  }, [activeCampaign?.isRemote, authReady]);
 
   const markSyncPending = useCallback(() => {
     if (!activeCampaign?.isRemote) return;

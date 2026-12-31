@@ -99,6 +99,7 @@ export default function AccountPage() {
     localCampaignSummaries,
     activeCampaign,
     syncStatus,
+    retrySync,
     switchCampaign,
     setDashboardRole,
     linkAccount,
@@ -122,6 +123,7 @@ export default function AccountPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const authFeedback = useRef(null);
   const [selectedCampaignIds, setSelectedCampaignIds] = useState([]);
   const [migrationReport, setMigrationReport] = useState(null);
   const [googleCallbackStatus, setGoogleCallbackStatus] = useState('pending');
@@ -135,6 +137,10 @@ export default function AccountPage() {
   const [profileError, setProfileError] = useState('');
   const [profileBusy, setProfileBusy] = useState(false);
   const [avatarBusy, setAvatarBusy] = useState(false);
+
+  useEffect(() => {
+    if (error || message) authFeedback.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  }, [error, message]);
 
   useEffect(() => {
     setProfileName(accountProfile?.display_name || '');
@@ -375,6 +381,12 @@ export default function AccountPage() {
       ? 'Volver al acceso'
       : 'Volver al inicio';
   const isAuthScreen = isCloudSync && accountReady && (!isPermanentAccount || isRecoveryRoute);
+  const feedback = (error || message) && (
+    <div ref={authFeedback} className="scroll-my-32">
+      {error && <p role="alert" className="rounded-lg border border-semantic-danger/40 bg-semantic-danger/10 p-sm text-body-sm text-semantic-danger">{error}</p>}
+      {message && <p role="status" aria-live="polite" className="rounded-lg border border-semantic-hp/35 bg-semantic-hp/10 p-sm text-body-sm text-text-primary">{message}</p>}
+    </div>
+  );
   const authAsideTitle = isRecoveryRoute || mode === 'recover'
     ? 'Vuelve a entrar con calma.'
     : mode === 'link' || mode === 'choose'
@@ -454,7 +466,8 @@ export default function AccountPage() {
 
   return (
     <>
-      <main className={`mx-auto flex w-full ${isAuthScreen ? 'max-w-5xl' : 'max-w-3xl'} flex-col gap-md px-md py-lg pb-28 sm:px-lg`}>
+      <main className={`mx-auto flex w-full ${isAuthScreen ? 'max-w-5xl' : 'max-w-3xl'} flex-col gap-md px-md py-lg pb-28 sm:px-lg`}
+        data-login={isAuthScreen && mode === 'login' ? 'true' : undefined}>
         <div className="flex flex-wrap items-center justify-between gap-sm border-b border-outline/20 pb-sm">
           <div className="flex min-w-0 items-center gap-sm">
             <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent-gold/30 bg-surface-1 text-accent-gold">
@@ -486,6 +499,11 @@ export default function AccountPage() {
             <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
               Esta instalación no tiene Supabase configurado. Tus campañas siguen guardadas en este navegador; configura las variables de Supabase para habilitar cuentas.
             </p>
+          </section>
+        ) : !accountReady && (syncStatus === 'error' || syncStatus === 'offline') ? (
+          <section className="rounded-xl border border-outline/35 bg-surface-1 p-md text-body-sm text-text-secondary">
+            <p role="alert">No pudimos preparar el acceso. Comprueba tu conexión y vuelve a intentarlo.</p>
+            <button type="button" onClick={retrySync} className={`${actionClass} mt-sm`}>Reintentar acceso</button>
           </section>
         ) : !accountReady ? (
           <section className="rounded-xl border border-outline/35 bg-surface-1 p-md text-body-sm text-text-secondary" role="status" aria-live="polite">
@@ -672,7 +690,7 @@ export default function AccountPage() {
         ) : (
           <section className="overflow-hidden rounded-2xl border border-outline/35 bg-surface-1 shadow-[0_24px_80px_rgba(0,0,0,0.25)]">
             <div className="grid lg:grid-cols-[0.92fr_1.08fr]">
-              <aside className="account-access-aside relative isolate flex min-h-64 flex-col justify-between gap-xl overflow-hidden border-b border-outline/20 p-md sm:p-lg lg:min-h-[34rem] lg:border-b-0 lg:border-r lg:p-xl">
+              <aside className={`account-access-aside relative isolate flex min-h-64 flex-col justify-between gap-xl overflow-hidden border-b border-outline/20 p-md sm:p-lg lg:min-h-[34rem] lg:border-b-0 lg:border-r lg:p-xl ${mode === 'login' ? 'max-lg:sr-only' : ''}`}>
                 <div className="relative z-10">
                   <span className="inline-flex items-center gap-xs rounded-full border border-accent-gold/25 bg-surface-1/70 px-sm py-xs text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">
                     <Icon name={isRecoveryRoute || mode === 'recover' ? 'lock_reset' : mode === 'login' ? 'login' : 'shield_lock'} size={16} />
@@ -714,7 +732,7 @@ export default function AccountPage() {
                   </ul>
                 </div>
               </aside>
-              <div className="min-w-0 p-md sm:p-xl lg:flex lg:flex-col lg:justify-center lg:p-2xl">
+              <div className="flex min-w-0 flex-col p-md sm:p-xl lg:justify-center lg:p-2xl">
             {isRecoveryRoute ? (
               <>
                 <h2 className="epic-heading text-title-md text-accent-gold">Crea una contraseña nueva</h2>
@@ -726,6 +744,7 @@ export default function AccountPage() {
                 <form onSubmit={submitAuth} className="mt-md grid gap-sm">
                   <PasswordField id="account-password" label="Contraseña nueva" autoComplete="new-password" minLength={8} hint="Usa al menos 8 caracteres." value={password} onChange={(event) => setPassword(event.target.value)} />
                   <PasswordField id="account-password-confirm" label="Repetir contraseña" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+                  {feedback}
                   <button className={actionClass} type="submit" disabled={busy || !accountUser || accountUser.is_anonymous}>
                     <Icon name={busy ? 'progress_activity' : 'key'} size={17} className={busy ? 'motion-safe:animate-spin' : ''} />
                     {busy ? 'Actualizando…' : 'Actualizar contraseña'}
@@ -811,28 +830,28 @@ export default function AccountPage() {
               </>
             ) : (
               <>
-                <h2 className="epic-heading text-title-md text-accent-gold">
+                <h2 className="account-form-title epic-heading text-title-md text-accent-gold">
                   {mode === 'link' ? 'Guardar esta partida en una cuenta' : mode === 'login' ? 'Accede a tus campañas' : 'Recuperar contraseña'}
                 </h2>
-                <p className="mt-xs text-body-sm leading-relaxed text-text-secondary">
+                <p className={`mt-xs text-body-sm leading-relaxed text-text-secondary ${mode === 'login' ? 'max-lg:hidden' : ''}`}>
                   {mode === 'link'
                     ? 'Conservas el acceso a las campañas compartidas. Después podrás elegir qué campañas locales transferir.'
                     : mode === 'login'
                       ? 'Entra con la cuenta que usas para jugar.'
                       : 'Escribe el correo de tu cuenta. Si está registrada, te enviaremos un enlace para restablecer la contraseña.'}
                 </p>
-                <div className="mt-md flex items-start gap-sm rounded-lg border border-outline/30 bg-surface-2 p-sm text-body-sm leading-relaxed text-text-secondary" role="note">
+                <div className={`mt-md flex items-start gap-sm rounded-lg border border-outline/30 bg-surface-2 p-sm text-body-sm leading-relaxed text-text-secondary ${mode === 'login' ? 'max-lg:order-last' : ''}`} role="note">
                   <Icon name="lock" size={18} className="mt-0.5 shrink-0 text-accent-gold" />
                   <p>
                     {mode === 'link'
                       ? 'Tu rol de DM o jugador se mantiene en cada campaña.'
                       : mode === 'login'
-                        ? 'Iniciar sesión no cambia tus permisos: el rol de DM o jugador se define dentro de cada campaña.'
+                        ? 'Cada campaña conserva tu rol de DM o jugador.'
                         : 'Por seguridad, el mensaje no confirma si ese correo está registrado.'}
                   </p>
                 </div>
                 {showGoogle && (mode === 'link' || mode === 'login') && (
-                  <div className="mt-md">
+                  <div className="account-google mt-md">
                     <button
                       type="button"
                       disabled={busy || googleBusy}
@@ -848,7 +867,7 @@ export default function AccountPage() {
                     <p className="mt-xs text-center text-label-sm text-text-muted">
                       {mode === 'link'
                         ? 'Usa una cuenta de Google que aún no hayas vinculado a Death & Plays.'
-                        : 'Si es tu primera vez con Google, se puede crear una cuenta nueva.'}
+                        : 'Google puede crear una cuenta en tu primer acceso.'}
                     </p>
                     <div className="my-md flex items-center gap-sm text-label-sm text-text-muted" aria-hidden="true">
                       <span className="h-px flex-1 bg-outline/25" />
@@ -883,6 +902,7 @@ export default function AccountPage() {
                       onChange={(event) => setConfirmPassword(event.target.value)}
                     />
                   )}
+                  {feedback}
                   <button className={`${actionClass} w-full`} type="submit" disabled={busy || googleBusy}>
                     <Icon name={busy ? 'progress_activity' : mode === 'link' ? 'save' : mode === 'login' ? 'login' : 'mail'} size={17} className={busy ? 'motion-safe:animate-spin' : ''} />
                     {busy ? 'Procesando…' : mode === 'link' ? 'Crear cuenta y conservar partida' : mode === 'login' ? 'Iniciar sesión' : 'Enviar enlace de recuperación'}
@@ -910,8 +930,7 @@ export default function AccountPage() {
           </section>
         )}
 
-        {error && <p role="alert" className="rounded-lg border border-semantic-danger/40 bg-semantic-danger/10 p-sm text-body-sm text-semantic-danger">{error}</p>}
-        {message && <p role="status" aria-live="polite" className="rounded-lg border border-semantic-hp/35 bg-semantic-hp/10 p-sm text-body-sm text-text-primary">{message}</p>}
+        {(!isAuthScreen || mode === 'choose') && feedback}
       </main>
     </>
   );

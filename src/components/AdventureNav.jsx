@@ -18,12 +18,17 @@ const sessionLabels = {
   unknown: { short: 'Sin verificar', detail: 'Revisar sesión', icon: 'warning' },
 };
 
-function AccountLink({ current, onClick, interactive = true }) {
+function AccountLink({ mobile, onClick }) {
+  const { pathname } = useLocation();
   const { state, profile } = getSessionIdentity(useGame());
-  const { short, detail, icon } = sessionLabels[state];
+  const directLogin = mobile && state === 'guest';
+  const target = directLogin ? '/cuenta/entrar' : '/cuenta';
+  const { short, icon } = sessionLabels[state];
+  const detail = directLogin ? 'Iniciar sesión' : sessionLabels[state].detail;
   const label = profile?.display_name || (state === 'local' ? 'Modo local' : short);
-  const content = (
-    <>
+  return (
+    <Link className="adventure-account" data-session={state} to={target} onClick={onClick}
+      aria-current={pathname === target ? 'page' : undefined} title={`${label} · ${detail}`}>
       <span className="account-symbol">
         {profile ? <UserAvatar profile={profile} size={32} /> : <Icon name={icon} size={21} />}
         {profile && <span className="account-check"><Icon name="check" size={11} /></span>}
@@ -32,18 +37,7 @@ function AccountLink({ current, onClick, interactive = true }) {
         <bdi>{label}</bdi>
         <span>{detail}</span>
       </span>
-    </>
-  );
-  const labelText = `${label} · ${detail}`;
-  return interactive ? (
-    <Link className="adventure-account" data-session={state} to="/cuenta" onClick={onClick}
-      aria-current={current ? 'page' : undefined} title={labelText}>
-      {content}
     </Link>
-  ) : (
-    <div className="adventure-account" data-session={state} role="status" aria-label={labelText} title={labelText}>
-      {content}
-    </div>
   );
 }
 
@@ -158,7 +152,7 @@ export default function AdventureNav({ children }) {
         </nav>
         <div className="adventure-tools">{children}</div>
       </div>
-      <AccountLink current={pathname === '/cuenta'} onClick={() => setOpenKey(null)} interactive={!mobile} />
+      <AccountLink mobile={mobile} onClick={() => setOpenKey(null)} />
     </div>
     <div role="status" className="turn-notice">
       {(myTurn || pending) && !onTable && pathname !== '/combate' &&

@@ -489,7 +489,7 @@ function AdventureRoutes() {
       <Route path="/campanas" element={<RosterPage campaignsOnly />} />
       <Route path="/cuenta" element={<AccountPage />} />
       <Route path="/cuenta/crear" element={<AccountPage key="crear" />} />
-      <Route path="/cuenta/entrar" element={<AccountPage key="entrar" />} />
+      <Route path="/cuenta/entrar" element={<AccountPage key={location.key} />} />
       <Route path="/cuenta/google" element={<AccountPage key="google" />} />
       <Route path="/cuenta/recuperar" element={<AccountPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
