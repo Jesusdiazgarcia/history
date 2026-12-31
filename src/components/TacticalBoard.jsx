@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import AppSelect from './AppSelect';
 import { cellsFor, boardSize, measure, point, positionTokens, squareName, obstructed, inArea } from '../utils/tactics';
+import { previewMove } from '../utils/playerMovement';
 import { SPELLS } from '../data/dndData';
 import { preparedIdsFor } from '../utils/subclassSpells';
 import CombatantPortrait from '../pages/combat/CombatantPortrait';
@@ -26,7 +27,7 @@ const PRESETS = [
   {id:'mine',name:'Mina abandonada',surface:'dungeon',tileTypes:{26:'earth',27:'earth',38:'earth',39:'earth',50:'earth',51:'earth'},walls:[13,22,70,79],objects:[{id:'p1',cell:30,kind:'rock'},{id:'p2',cell:67,kind:'campfire'}]},
 ];
 
-export function SharedMap({ table, heroId, targetId, onTarget, movement }) {
+export function SharedMap({ table, heroId, targetId, onTarget, movement, onMove, moveButton }) {
   if (!Array.isArray(table?.map?.tokens) || !Array.isArray(table.combatants)) return null;
   const entries = table.map.tokens.flatMap(token => {
     if (!validCell(token?.tile,table.map) || table.map.fog?.includes(token.tile)) return [];
@@ -37,6 +38,7 @@ export function SharedMap({ table, heroId, targetId, onTarget, movement }) {
   return <TacticalBoard entries={entries} activeId={active?.id} turnId={table.turnId} round={table.round}
     myTurn={!!heroId && active?.characterId === heroId} movement={movement}
     heroId={heroId} targetId={targetId} onTarget={onTarget}
+    onMove={onMove} moveButton={moveButton}
     terrain={table.map} mapSignal={table.map.fog?.length ? undefined : table.map.signal} nameOf={e => e.name} />;
 }
 
@@ -71,7 +73,7 @@ function LargeMap({ children, close }) {
 }
 
 export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf, update, selectArea, aim, setCover, mapSignal, onSignal,
-  sharing, heroId, targetId, onTarget, changeSurface, turnId, round, myTurn, movement, sceneRef, campaignId }) {
+  sharing, heroId, targetId, onTarget, onMove, moveButton, changeSurface, turnId, round, myTurn, movement, sceneRef, campaignId }) {
   const surface = validSurface(terrain?.surface) ? terrain.surface : 'stone';
   const {cols,rows}=boardSize(terrain);
   const mapCells=cellsFor(terrain);
@@ -129,6 +131,8 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
   const own = heroId && tokens.find(t => t.characterId === heroId);
   const target = targetId && tokens.find(t => t.id === targetId);
   const targeting = tool === 'target' && !!onTarget;
+  const moving = tool === 'route' && !!onMove && !!own;
+  if (tool === 'route' && !moving) setTool(onTarget ? 'target' : 'measure');
   const canSignal = !!(update && onSignal && terrain?.mapImageUrl);
   const signaling = tool === 'signal' && canSignal;
   if (tool === 'signal' && !canSignal) setTool('move');
@@ -136,7 +140,7 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
   const destination = signal.at(-1);
   const selectable = t => targeting && t?.kind === 'enemy' && !t.protectedTarget && t.healthStatus !== 'Caído';
   const targets = tokens.filter(selectable);
-  const actor = (targeting ? null : tokens.find(t => t.id === focus)) || own ||
+  const actor = (targeting || moving ? null : tokens.find(t => t.id === focus)) || own ||
     (targeting ? null : tokens.find(t => t.id === activeId) || tokens[0]);
   const origin = positions.get(actor?.id);
   const dest = targeting ? positions.get(target?.id) : over ?? end;
@@ -152,7 +156,7 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
     viewport.scrollLeft = (x+.5)*board.clientWidth/cols - viewport.clientWidth/2;
     viewport.scrollTop = (y+.5)*board.clientHeight/rows - viewport.clientHeight/2;
   }, [expanded, zoom, origin, cols, rows]);
-  const budget = e => remainingMovement(heroes[e.charId],e);
+  const budget = e => update ? remainingMovement(heroes[e.charId],e) : movement;
   const painting = ['wall','difficult','doors','traps','fog'].includes(tool) ||
     tool.startsWith('ground:') || tool.startsWith('object:');
   const area = tool === 'area' ? tokens.filter(t => inArea(positions.get(t.id),dest,radius,shape,terrain)) : [];
@@ -161,8 +165,8 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
     name:spell.name, reach:spell.range==='Toque' ? 1.5 : Number.parseFloat(spell.range),
   })).filter(spell=>spell.reach>0);
   const routeTo = (id,cell) => planMove(positions.get(id),cell,terrain,byCell.keys(),placement);
-  const preview = update && tool === 'move' && actor && over != null && over !== origin;
-  const routePreview = preview && routeTo(actor.id,over);
+  const preview = moving ? end != null : update && tool === 'move' && actor && over != null && over !== origin;
+  const routePreview = preview && (moving ? previewMove(terrain,origin,end) : routeTo(actor.id,over));
   function move(id,cell) {
     if (!update || cell == null || byCell.has(cell)) return;
     const who = tokens.find(t => t.id === id);
@@ -187,6 +191,7 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
       return;
     }
     const token = byCell.get(cell);
+    if (moving) { setEnd(cell); return; }
     if (targeting) {
       if (selectable(token)) onTarget(token.id);
       return;
@@ -433,7 +438,7 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
           {mapCells.map(cell => {
             const token = byCell.get(cell);
             const hot = tool === 'area' && inArea(cell,dest,radius,shape,terrain);
-            const within = actor && !signaling && !targeting && (tool !== 'move' || !update) && !painting && measure(cell,origin,terrain) <= reach;
+            const within = actor && !moving && !signaling && !targeting && (tool !== 'move' || !update) && !painting && measure(cell,origin,terrain) <= reach;
             const layer = terrain?.doors?.includes(cell) ? ['▣','Puerta cerrada'] : terrain?.openDoors?.includes(cell) ? ['◫','Puerta abierta'] :
               update && terrain?.traps?.includes(cell) ? ['⚠','Trampa'] : terrain?.difficult?.includes(cell) ? ['≋','Terreno difícil'] : null;
             const fog = terrain?.fog?.includes(cell);
@@ -515,12 +520,12 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
         </div>
         <div className="map-status" role="status">{actor ? nameOf(actor)+' · '+squareName(origin,terrain) : update ? 'Añade combatientes para empezar' : 'Sin origen visible'}
           {actor && update && ' · Quedan '+metres(budget(actor))}
-          {preview && (routePreview ? <> → {squareName(routePreview.tile,terrain)} · {placement ? 'Colocación' : metres(routePreview.cost)}
+          {preview && (routePreview ? <> → {squareName(routePreview.tile ?? end,terrain)} · {placement ? 'Colocación' : metres(routePreview.cost)}
             {routePreview.cost > budget(actor) ? ' · Movimiento insuficiente' : routePreview.trap != null ? ' · Trampa' : ''}</>
             : ' · Sin ruta libre')}
           {!preview && feedback && <p>{feedback}</p>}
           {targeting && target && <> → {nameOf(target)}{distance != null && ' · '+metres(distance)}</>}
-          {!targeting && tool !== 'move' && distance != null && <> → {byCell.has(dest) ? nameOf(byCell.get(dest)) : squareName(dest,terrain)} · {metres(distance)} · {blocked ? 'Trayectoria obstruida' : distance > reach ? 'Fuera de alcance' : obscured ? 'Visión por confirmar' : 'En alcance'}</>}
+          {!moving && !targeting && tool !== 'move' && distance != null && <> → {byCell.has(dest) ? nameOf(byCell.get(dest)) : squareName(dest,terrain)} · {metres(distance)} · {blocked ? 'Trayectoria obstruida' : distance > reach ? 'Fuera de alcance' : obscured ? 'Visión por confirmar' : 'En alcance'}</>}
           {signal.length > 0 && <div className="map-signal-caption">DM señala {squareName(destination,terrain)}
             {signal.length > 1 && ' desde '+squareName(signal[0],terrain)}</div>}
         </div>
@@ -533,6 +538,7 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
           {terrain?.shared && !sharing && <p>Activa «Compartir combate» en las herramientas de mesa para publicarlo.</p>}
         </>}
         <div className={canSignal ? 'tool-row map-modes' : 'tool-row'}>
+          {onMove && own && <button ref={moveButton} type="button" aria-pressed={moving} onClick={()=>chooseTool('route')}>Mover</button>}
           {onTarget && <button type="button" aria-pressed={targeting} onClick={()=>chooseTool('target')}>Objetivo</button>}
           {(update ? [['move','Mover'],['measure','Medir'],['area','Área']] : [['measure','Medir'],['area','Área']]).map(([key,label]) =>
             <button key={key} type="button" aria-pressed={tool === key || (!onTarget && tool === 'target' && key === 'measure')} onClick={() => chooseTool(key)}>{label}</button>)}
@@ -547,7 +553,22 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
             <button type="button" onClick={()=>{onSignal([]);setFeedback('');}}>Borrar señal</button>
           </div>}
         </>}
-        {signaling ? null : targeting ? <>
+        {moving ? <div className="grid gap-xs">
+          <label>Toca una casilla o escribe el destino
+            <input placeholder="Ej. D1" maxLength={5} aria-label="Destino del movimiento"
+              onChange={event=>{
+                const name=event.target.value.trim().toUpperCase();
+                setEnd(mapCells.find(cell=>squareName(cell,terrain)===name) ?? null);
+              }}/>
+          </label>
+          <span role="status">{routePreview && routePreview.cost<=movement ?
+            metres(routePreview.cost)+' de recorrido · Quedan '+metres(movement-routePreview.cost) :
+            'Disponibles · '+metres(movement)}</span>
+          <button type="button" disabled={!routePreview || routePreview.cost>movement}
+            onClick={()=>{onMove(routePreview); chooseTool('target'); if (expanded) setExpanded(false);}}>
+            Confirmar movimiento{routePreview && ' a '+squareName(end,terrain)}
+          </button>
+        </div> : signaling ? null : targeting ? <>
           <p>{!targets.length ? 'Sin objetivos visibles.' : target ? 'Toca tu objetivo para quitarlo o elige otro enemigo.' : 'Toca un enemigo para marcarlo. El DM verá tu elección.'}</p>
           {!!targets.length && <div className="map-targets" aria-label="Objetivos visibles" role="group">
             {targets.map(t => (
@@ -565,7 +586,7 @@ export function TacticalBoard({ entries, activeId, heroes = {}, terrain, nameOf,
           <p>Toca una miniatura y su destino. La ruta más corta descuenta 1,5 m por casilla y 3 m en terreno difícil.</p>
           <label className="tool-check"><input type="checkbox" checked={placement} onChange={e=>setPlacement(e.target.checked)}/>Colocar sin gastar movimiento ni activar trampas</label>
         </>}
-        {!signaling && !painting && !targeting && (tool !== 'move' || !update) && <div>Alcance de ataque o conjuro
+        {!moving && !signaling && !painting && !targeting && (tool !== 'move' || !update) && <div>Alcance de ataque o conjuro
           <AppSelect ariaLabel="Alcance de ataque o conjuro" value={reach} onChange={n => setReach(Number(n))}
             options={[1.5,3,4.5,6,9,12,18,27,36,45].map(n => ({value:n,label:metres(n)+(n === 1.5 ? ' · cuerpo a cuerpo' : '')}))}/>
         </div>}

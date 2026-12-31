@@ -5,6 +5,7 @@ import { useReturn } from '../utils/navigation';
 import { v4 as uuidv4 } from 'uuid';
 import Icon from '../components/Icon';
 import CharacterBackstory from '../components/CharacterBackstory';
+import CharacterSex from '../components/CharacterSex';
 import AppSelect from '../components/AppSelect';
 import SubclassOptions from '../components/sheet/SubclassOptions';
 import { draconicHp } from '../utils/progression';
@@ -262,6 +263,7 @@ function Forge({ draftKey, onReset }) {
   const [step, setStep] = useState(() => draft.step ?? 1);
   const [name, setName] = useState(() => draft.name ?? 'Nuevo Héroe');
   const [backstory, setBackstory] = useState(() => typeof draft.backstory === 'string' ? draft.backstory : '');
+  const [sex, setSex] = useState(() => typeof draft.sex === 'string' ? draft.sex : '');
   const [lineage, setLineage] = useState(() => LINEAGES.find(c => c.name === draft.lineage) ?? LINEAGES[0]);
   const [speciesSelection, setSpeciesSelection] = useState(() => {
     const initialLineage = LINEAGES.find(c => c.name === draft.lineage) ?? LINEAGES[0];
@@ -283,14 +285,14 @@ function Forge({ draftKey, onReset }) {
   const [confirmDiscardDraft, setConfirmDiscardDraft] = useState(false);
 
   useEffect(() => {
-    const data = { step, name, backstory, lineage: lineage.name, speciesSelection, background: background.name, originSelection, alignment,
+    const data = { step, name, backstory, sex, lineage: lineage.name, speciesSelection, background: background.name, originSelection, alignment,
       cls: cls.name, subclass, level, pickedSkills, bases, portrait, portraitFocus, style };
     try { localStorage.setItem(draftKey, JSON.stringify(data)); }
     catch {
       if (!failed.current) toast('No hay espacio para guardar el borrador de la Forja.', 'danger');
       failed.current = true;
     }
-  }, [draftKey, step, name, backstory, lineage, speciesSelection, background, originSelection, alignment, cls, subclass, level, pickedSkills, bases, portrait, portraitFocus, style, toast]);
+  }, [draftKey, step, name, backstory, sex, lineage, speciesSelection, background, originSelection, alignment, cls, subclass, level, pickedSkills, bases, portrait, portraitFocus, style, toast]);
   const clearDraft = () => {
     try { localStorage.removeItem(draftKey); } catch { toast('No se pudo borrar el borrador.', 'danger'); }
   };
@@ -487,6 +489,7 @@ function Forge({ draftKey, onReset }) {
       race: lineage.name,
       background: background.name,
       backstory: backstory.trim(),
+      sex: sex.trim(),
       classLine,
       levelHistory: selectedSubclass ? [cls.name + ' ' + level + ' · ' + selectedSubclass] : [],
       shortClass: `${lineage.name} · ${cls.name} ${level}`,
@@ -1262,6 +1265,7 @@ function Forge({ draftKey, onReset }) {
               </details>
             )}
 
+            <CharacterSex value={sex} onChange={setSex} />
             <CharacterBackstory creating value={backstory} onChange={setBackstory} />
             <div className="grid grid-cols-3 gap-sm text-center">
               <div className="bg-surface-2 border-subtle rounded p-sm">

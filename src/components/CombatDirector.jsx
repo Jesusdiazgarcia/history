@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { playSound, proposalSound } from '../utils/gameSound';
 import { announceCritical } from '../utils/gameArt';
 import { canCommitOperation, completeOperation, reserveOperation } from '../utils/combatIntegrity';
+import { appendAttack, attackRecord, attackReview, describeDamage } from '../utils/attackRecord';
+import { applyPlayerMove } from '../utils/playerMovement';
 import { areSyncValuesEqual } from '../utils/syncStatus';
 import { useGame } from '../context/GameContext';
 import { ATTRS, SKILLS, SPELLS } from '../data/dndData';
@@ -11,7 +13,7 @@ import { advanceTeam, normalizeCooperativeActions, reviewTeam, teamProblem, disc
 import { modeWarning, proposalCosts } from '../utils/combatGuidance';
 import MechanicHelp from './MechanicHelp';
 import { matchesConcentration, pendingConcentration, resolveConcentration } from '../utils/combatRules';
-import { checks, modes, labels, answer, rollCheck, turnId, evaluateProposal, spend, logEvent, resolveDamage, isReaction, closeRequest, releaseHero } from '../utils/combatSession';
+import { checks, modes, labels, answer, rollCheck, turnId, evaluateProposal, spend, logEvent, resolveDamage, completeCriticalDamage, isReaction, closeRequest, releaseHero } from '../utils/combatSession';
 import { Chronicle } from './CombatLink';
 import { spellRequests } from '../utils/combatRequests';
 import { useLink } from './useLink';
@@ -23,7 +25,7 @@ const named = list => list.map(item => ({ value: item.key, label: item.name }));
 const uid = () => crypto.randomUUID();
 const approvalKey = (session, op) => 'dd5e-approval-' + session.id + '-' + op.token;
 
-export default function CombatDirector({ heroes, entries, setEncounter, recordUndo, changeHp, stepTurn, initiative, near, receiptIds, dcById }) {
+export default function CombatDirector({ heroes, entries, setEncounter, recordUndo, changeHp, stepTurn, initiative, near, receiptIds, dcById, terrain, attackRecords = [] }) {
   const { session:s, send, table, requestDiceRoll, toast } = useLink();
   const { updateCharacter, updateCampaignState, syncStatus, isCampaignLoading, activeCampaign, campaignState, onlineUsers } = useGame();
   const [kind, setKind] = useState('initiative');
@@ -59,14 +61,17 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
   const proposals = Object.values(s.proposals).filter(p => p.turn === turn && !p.status && !receiptIds.includes(p.id));
   const withDc = !['reaction','initiative','death'].includes(kind);
   const selected = heroList.filter(h => !recipient || h.id === recipient);
-  const review = p => evaluateProposal(s, table, p, entries, heroes, SPELLS, near);
+  const review = p => evaluateProposal(s, table, p, entries, heroes, SPELLS, near, terrain);
   const event = (text, icon, id = uid()) => ({ id, text, icon, round: table.round });
   function reserve(item, type, accept) {
     if (reservations[item.id] || handled.current.has(item.id)) return;
     const operation = { id: item.id, token: uid(), type, device, turn };
     // Solo esta pestaña conserva la decisión y los ajustes privados del DM.
+    const adjust = accept ? changes[item.id] || {} : {};
     sessionStorage.setItem(approvalKey(s, operation), JSON.stringify({
-      operation, item, accept, adjust: accept ? changes[item.id] || {} : {},
+      operation, item, accept, adjust,
+      move: accept && item.kind === 'move' ? review(item).move : undefined,
+      attack: accept && type === 'proposal' && item.kind === 'attack' ? attackReview(review(item), adjust) : undefined,
       cost: accept && type === 'proposal' ? review(item).cost : undefined,
     }));
     send(current => reserveOperation(current, operation));
@@ -156,6 +161,16 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       return toast('Cambió la ranura disponible. Revisa el coste antes de aprobar.', 'gold');
     }
     if (accept && (result.error || (p.kind === 'trade' && !p.accepted))) return release(operation);
+    if (accept && p.kind === 'move' && !areSyncValuesEqual(operation.move,result.move)) {
+      release(operation);
+      setChanges(current => ({...current,[p.id]:{reviewRequired:true}}));
+      return toast('Revisa el movimiento. El recorrido ha cambiado.', 'gold');
+    }
+    if (accept && p.kind === 'attack' && !areSyncValuesEqual(operation.attack, attackReview(result, adjust))) {
+      release(operation);
+      setChanges(current => ({ ...current, [p.id]: { reviewRequired: true } }));
+      return toast('El ataque cambió. Revisa el resultado antes de aplicarlo.', 'gold');
+    }
     const { actor, hero, target, field, ally, label } = result;
     const { hit, damage, error } = resolveDamage(result, adjust);
     if (accept && p.kind === 'attack' && error) {
@@ -169,6 +184,10 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
     else if (p.kind === 'end') stepTurn(1, p.id);
     else if (p.kind !== 'pass') {
       recordUndo(text, p.id);
+      if (result.move) {
+        setEncounter(prev=>applyPlayerMove(prev,actor.id,result.move));
+        if (result.move.trap) toast('Movimiento detenido por una trampa. Resuelve el efecto.', 'danger');
+      }
       if (field) setEncounter(prev => ({ ...prev, entries: prev.entries.map(e => e.id === actor.id ? {
         ...e, [field]: true,
         ...(result.pool?.sneak && hit ? {sneakUsed:true} : {}),
@@ -213,6 +232,15 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       line.critical = true;
       announceCritical();
     }
+    if (accept && p.kind === 'attack') {
+      const record = attackRecord({
+        id: p.id, round: table.round, actor: name, weapon: label, target,
+        natural: p.natural, total: result.total, hit, damage, critical: result.critical,
+        detail: describeDamage(result, adjust),
+        recovery: { session: s.id, token: operation.token, line, defeated: hit && damage >= target.hp },
+      });
+      setEncounter(prev => appendAttack(prev, record));
+    }
     const {request,npcChecks} = accept ? spellRequests(result,p) : {};
     if (npcChecks?.length) setEncounter(prev=>({...prev,entries:prev.entries.map(e=>{
       const check = npcChecks.find(c=>c.target===e.id);
@@ -232,11 +260,16 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
     toast(text, accept ? 'heal' : 'gold');
   }
   const automatic = proposals.find(p => {
-    if (reservations[p.id]) return false;
+    if (reservations[p.id] || changes[p.id]?.reviewRequired) return false;
     const evaluation = review(p);
     return !evaluation.error && !evaluation.manual && (p.kind !== 'trade' || p.accepted) &&
       !(p.kind === 'end' && waiting.some(r => r.kind === 'reaction'));
   });
+  const automaticAttack = proposals.find(p => p.kind==='attack' && !reservations[p.id] &&
+    !changes[p.id]?.reviewRequired && (() => {
+      const result=review(p);
+      return !result.error && !result.manual;
+    })());
   useEffect(() => {
     if (busy || !synced || s.mode === 'manual') return;
     const operation = Object.values(reservations).find(op => op.device === device);
@@ -247,6 +280,11 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
         send(current => completeOperation(current, operation, state => {
           const existing = state[key][id];
           if (!existing || existing.status || existing.closed) return state;
+          const saved = attackRecords.find(item => item.id === id)?.recovery;
+          if (existing.kind === 'attack' && saved?.session === s.id && saved.token === operation.token) {
+            const next = advanceTeam(state, existing, saved.defeated);
+            return logEvent({ ...next, proposals: { ...next.proposals, [id]: { ...existing, status:'aprobada' } } }, saved.line);
+          }
           const patch = key === 'requests' ? { closed: true } : { status: 'procesada' };
           return { ...state, [key]: { ...state[key], [id]: { ...existing, ...patch } } };
         }));
@@ -259,10 +297,11 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
         release(operation);
         return toast('La solicitud cambió o perdió su confirmación. Revísala de nuevo.', 'gold');
       }
-      const decision = { ...operation, accept: approval.accept, adjust: approval.adjust, cost: approval.cost };
+      const decision = { ...operation, accept: approval.accept, adjust: approval.adjust, cost: approval.cost, attack: approval.attack, move:approval.move };
       if (operation.type === 'proposal') decide(item, decision);
       else finish(item, decision);
-    } else if (s.mode === 'auto' && automatic) reserve(automatic, 'proposal', true);
+    } else if (automaticAttack) reserve(automaticAttack,'proposal',true);
+    else if (s.mode === 'auto' && automatic) reserve(automatic, 'proposal', true);
   });
   const manual = s.mode === 'manual';
   const team = s.teamPlan?.status === 'aprobada' ? s.teamPlan : null;
@@ -285,7 +324,7 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
   useEffect(() => {
     if (manual) return;
     for (const p of proposals) {
-      if (notified.current.has(p.id) || (s.mode === 'auto' && automatic?.id === p.id)) continue;
+      if (notified.current.has(p.id) || automaticAttack?.id===p.id || (s.mode === 'auto' && automatic?.id === p.id)) continue;
       notified.current.add(p.id);
       toast((heroes[p.hero]?.name || 'Jugador') + ' · ' + labels[p.kind], 'gold', {
         label: 'Revisar', onClick: () => document.getElementById('proposal-' + p.id)?.scrollIntoView({ block: 'center' }),
@@ -346,7 +385,9 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       {proposals.map(p => {
         const r = review(p);
         const edit = changes[p.id] || {};
-        const modify = patch => setChanges({ ...changes, [p.id]: { ...edit, ...patch } });
+        const modify = patch => setChanges(current => ({ ...current, [p.id]: { ...current[p.id], ...patch } }));
+        const resolved = p.kind === 'attack' && !r.error && resolveDamage(r,edit);
+        const extra = r.missingCriticalDice && completeCriticalDamage(r, edit.extraRolls);
         return <article className="call" key={p.id} id={'proposal-' + p.id}>
           <strong>{heroes[p.hero]?.name} · {r.label || labels[p.kind]} {p.note}</strong>
           {r.error && <p>{r.error}</p>}
@@ -358,22 +399,33 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
           {r.save && <p>Al aprobar · Salvación de {r.save.ability.toUpperCase()} contra CD {r.save.dc}</p>}
           {!!r.pool?.extras.length && <p>Daño · {r.pool.notation} · {r.pool.extras.map(e=>e.label).join(', ')}
             {r.pool.sneak && ' · Verifica la ventaja o el aliado cercano antes de aprobar.'}</p>}
-          {r.manual && p.kind === 'move' && <p>Tras aprobar, mueve la miniatura en la mesa táctica. Se descontará el recorrido real.</p>}
+          {r.move && <p>{r.move.trap ? 'Trampa en el recorrido. La miniatura se detendrá en esa casilla.' : 'Al aprobar se mueve la miniatura y se descuentan los metros.'}</p>}
+          {r.manual && !r.move && p.kind === 'move' && <p>Tras aprobar, mueve la miniatura en la mesa táctica. Se descontará el recorrido real.</p>}
           {r.manual && !['attack','move'].includes(p.kind) && <p>La aprobación registra el uso. Aplica los efectos especiales en la mesa.</p>}
           {p.kind === 'attack' && !r.error && <div className="flex flex-wrap items-center gap-sm">
-            <span>d20 {p.natural} · Total {r.total} contra CA {Number(r.target.ac) + Number(r.target.cover || 0)}</span>
+            <span>d20 {p.natural} · Total {r.total} contra CA {r.effectiveArmorClass}</span>
             {p.natural === 1 && <b className="rounded bg-semantic-danger/15 px-xs py-0.5 text-label-sm text-semantic-danger">Pifia (1 natural)</b>}
             <button onClick={() => modify({hit: !(edit.hit ?? r.hit)})}>{(edit.hit ?? r.hit) ? 'Impacto' : 'Fallo'} · Cambiar</button>
             {(edit.hit ?? r.hit) && <>
               {r.critical && <b className="rounded bg-accent-gold/15 px-xs py-0.5 text-label-sm text-accent-gold">Crítico (dados ×2)</b>}
-              <label>Daño <input type="number" min="0" max="9999" value={edit.damage ?? (r.needsDamage ? '' : r.damage)} onChange={e => modify({ damage:e.target.value })}/></label>
-              {r.damageType && !resolveDamage(r,edit).error && <small>{r.damageType} · {resolveDamage(r,edit).damage} PG tras defensas</small>}
-              {r.needsDamage && <p>Tirada incompleta. Introduce el daño total{r.critical ? ' con los dados de crítico' : ''}.</p>}
-              {resolveDamage(r, edit).error && <p>{resolveDamage(r, edit).error}</p>}
+              <span className="w-full break-words">{r.pool.formula} · {extra?.detail || r.damageDetail || r.baseDetail || 'Sin dados válidos'}</span>
+              {extra && <small>Daño crítico calculado · {extra.total}</small>}
+              {r.missingCriticalDice && !extra && <button type="button" disabled={busy || !!reservations[p.id]} onClick={async () => {
+                setBusy(true);
+                try {
+                  const roll = await requestDiceRoll({ title:'Dados adicionales del crítico', dice:r.missingCriticalDice });
+                  if (!roll) return;
+                  const complete = completeCriticalDamage(r,roll.rolls);
+                  if (complete) modify({extraRolls:roll.rolls, damage:Math.max(0,complete.total)});
+                } finally { setBusy(false); }
+              }}>Tirar solo los dados adicionales del crítico</button>}
+              <label>Daño antes de defensas <input type="number" min="0" max="9999" value={edit.damage ?? (r.needsDamage ? '' : r.damage)} onChange={e => modify({ damage:e.target.value })}/></label>
+              {resolved.error ? <p>{resolved.error}</p> :
+                <small>{r.damageType && r.damageType + ' · '}{resolved.damage} de daño · {r.target.hp} → {Math.max(0,r.target.hp - resolved.damage)} PG</small>}
             </>}
           </div>}
           <div className="flex gap-xs">
-            <button className="primary" disabled={!!reservations[p.id] || !!r.error || (p.kind === 'attack' && !!resolveDamage(r, edit).error) || (p.kind === 'trade' && !p.accepted)} onClick={() => reserve(p,'proposal',true)}>{reservations[p.id] ? 'Procesando…' : 'Aprobar'}</button>
+            <button className="primary" disabled={busy || !synced || !!reservations[p.id] || !!r.error || !!resolved?.error || (p.kind === 'trade' && !p.accepted)} onClick={() => reserve(p,'proposal',true)}>{reservations[p.id] ? 'Procesando…' : resolved?.hit && !resolved.error ? `Aplicar ${resolved.damage} de daño` : 'Aprobar'}</button>
             <button disabled={!!reservations[p.id]} onClick={() => reserve(p,'proposal',false)}>Anular</button>
           </div>
         </article>;

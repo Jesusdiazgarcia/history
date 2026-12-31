@@ -35,6 +35,8 @@ export function phaseTransition(entry, hp, monsters, uid = () => crypto.randomUU
   const changes = { phaseStarted:true, originalForm:{ name, ac, atkName, atkBonus, atkDmg } };
   const messages = [name+' · '+(p.phaseName || 'Fase 2')];
   if (form) {
+    Object.assign(changes.originalForm,{selectedAttackId:entry.selectedAttackId || 'base',attackInfo:entry.attackInfo || {}});
+    Object.assign(changes,{selectedAttackId:'base',attackInfo:{}});
     Object.assign(changes,{ name:form.name+' · '+name, ac:form.ac, atkName:form.atkName, atkBonus:form.atkBonus, atkDmg:form.atkDmg });
     messages.push('Se transforma en '+form.name);
   }
@@ -83,7 +85,10 @@ export function canRecharge(entry) {
 
 export function startMonsterTurn(entry) {
   if (entry.kind !== 'npc') return entry;
-  return {...entry, strikesUsed:0, legendaryUsed:0, rechargeRolled:false, skillUsed:false, lastLegendaryTurn:null};
+  const refreshed = entry.abilityState && Object.fromEntries(Object.entries(entry.abilityState)
+    .map(([key,state])=>[key,{...state,rolled:false}]));
+  return {...entry, ...(refreshed ? {abilityState:refreshed} : {}),
+    strikesUsed:0, legendaryUsed:0, rechargeRolled:false, skillUsed:false, lastLegendaryTurn:null};
 }
 export function monsterHint(entry) {
   if (!entry || entry.kind !== 'npc' || entry.hp <= 0 || entry.lair) return '';

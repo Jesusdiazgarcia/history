@@ -87,3 +87,13 @@ export async function getCampaignGuide(id) {
 }
 
 export const deletePdfFile = (id) => runRequest('readwrite', (store) => store.delete(id));
+
+export const deleteCampaignPdfs = (campaignId) => runRequest('readwrite', store => {
+  const cursor = store.index('campaignId').openCursor(campaignId);
+  cursor.onsuccess = () => {
+    if (!cursor.result) return;
+    cursor.result.delete();
+    cursor.result.continue();
+  };
+  return cursor;
+});

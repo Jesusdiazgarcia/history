@@ -2,6 +2,8 @@ import { useCallback, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useGame } from '../context/GameContext';
 import Icon from '../components/Icon';
+import ConfirmDialog from '../components/ConfirmDialog';
+import { campaignAction } from '../utils/campaignRemoval';
 import CampaignSharingStatus from '../components/CampaignSharingStatus';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
 import EmptyState from '../components/EmptyState';
@@ -10,15 +12,44 @@ const action = 'inline-flex min-h-11 items-center justify-center gap-xs rounded-
 
 export default function CampaignsPage({ onJoin, onBackup, onRestore, busy, syncLabel, syncTitle }) {
   const { campaigns, activeCampaign, switchCampaign, createCampaign, renewCampaignInvite,
-    setDashboardRole, isCampaignLoading, isCloudSync, syncStatus, toast } = useGame();
+    removeCampaign, setDashboardRole, isCampaignLoading, isCloudSync, syncStatus, toast } = useGame();
   const [name, setName] = useState('');
   const nameInputRef = useRef(null);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [inviteId, setInviteId] = useState('');
   const closeInvite = useCallback(() => setInviteId(''), []);
-  const locked = busy || creating || isCampaignLoading;
+  const [confirming, setConfirming] = useState(null);
+  const [removing, setRemoving] = useState(false);
+  const [removalError, setRemovalError] = useState('');
+  const removeButton = useRef(null);
+  const locked = busy || creating || isCampaignLoading || removing;
   const owner = activeCampaign?.role === 'owner';
+  const operation = campaignAction(activeCampaign);
+  const leaving = operation === 'leave';
+  const removalLabel = leaving ? 'Salir de la campaña' : 'Eliminar campaña';
+  const cancelRemoval = useCallback(() => {
+    setConfirming(null);
+    removeButton.current?.focus({ preventScroll: true });
+  }, []);
+  const confirmRemoval = async () => {
+    if (locked || !confirming) return;
+    setRemoving(true);
+    setConfirming(null);
+    setRemovalError('');
+    try {
+      const result = await removeCampaign(confirming.id, confirming.action);
+      if (!result.ok) {
+        setRemovalError(result.error);
+        return;
+      }
+      setInviteId('');
+      toast(leaving ? 'Saliste de la campaña' : 'Campaña eliminada', 'heal');
+      if (result.cleanupFailed) setRemovalError('La operación se completó, pero quedaron datos en este navegador. Revisa sus permisos de almacenamiento.');
+    } finally {
+      setRemoving(false);
+    }
+  };
   const create = async event => {
     event.preventDefault();
     if (locked || !name.trim()) return;
@@ -54,7 +85,7 @@ export default function CampaignsPage({ onJoin, onBackup, onRestore, busy, syncL
           return (
             <li key={campaign.id} className="min-w-0">
               <button type="button" aria-pressed={current} disabled={locked}
-                onClick={() => { setInviteId(''); switchCampaign(campaign.id); }}
+                onClick={() => { setInviteId(''); setRemovalError(''); switchCampaign(campaign.id); }}
                 className={`flex min-h-14 w-full items-center gap-sm rounded-lg border px-md py-sm text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-gold ${current ? 'border-accent-gold bg-accent-gold/5 text-accent-gold' : 'border-outline/30 bg-surface-1 hover:bg-surface-2'}`}>
                 <Icon name="map" size={20} />
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
@@ -72,6 +103,7 @@ export default function CampaignsPage({ onJoin, onBackup, onRestore, busy, syncL
         description={isCloudSync ? 'Crea una campaña o únete a la del DM con el código de invitación.' : 'Crea una campaña para guardar personajes y preparar tus sesiones.'}
         actionLabel="Crear campaña" onAction={() => nameInputRef.current?.focus()} />}
       <div className="grid min-w-0 gap-sm rounded-lg border-subtle bg-surface-1 p-md">
+        <h2 className="text-body-sm font-semibold text-text-primary [overflow-wrap:anywhere]">{activeCampaign?.name}</h2>
         {activeCampaign?.isRemote && <CampaignSharingStatus campaign={activeCampaign} isCloudSync={isCloudSync}
           syncStatus={syncStatus} syncLabel={syncLabel} syncTitle={syncTitle} compact />}
         <div className="flex flex-wrap items-center gap-sm">
@@ -95,11 +127,30 @@ export default function CampaignsPage({ onJoin, onBackup, onRestore, busy, syncL
             </div>
           </details>
         )}
+        {operation && <button type="button" ref={removeButton} disabled={locked}
+          onClick={() => setConfirming({ id: activeCampaign.id, action: operation })}
+          className="inline-flex min-h-11 items-center gap-xs justify-self-start rounded-md px-xs text-label-lg font-semibold text-semantic-danger hover:underline disabled:opacity-50">
+          <Icon name={leaving ? 'logout' : 'delete_forever'} size={17} />
+          {removing ? 'Procesando…' : removalLabel}
+        </button>}
+        {removalError && <p role="alert" className="text-body-sm text-semantic-danger [overflow-wrap:anywhere]">{removalError}</p>}
       </div>
+      <ConfirmDialog open={confirming?.id === activeCampaign?.id && confirming?.action === operation && !!confirming}
+        title={removalLabel}
+        message={<span className="[overflow-wrap:anywhere]">
+          {leaving
+            ? `Perderás el acceso a «${activeCampaign?.name}». Las fichas seguirán en la campaña. Necesitarás una invitación para volver.`
+            : operation === 'delete'
+              ? `Eliminarás «${activeCampaign?.name}» para todo el grupo, incluidas las fichas, la historia y las invitaciones. No se puede deshacer. Puedes cancelar y descargar un respaldo primero.`
+              : `Eliminarás «${activeCampaign?.name}», sus fichas y sus archivos de este dispositivo. Las copias compartidas se mantienen. No se puede deshacer.`}
+          {!leaving && campaigns.length === 1 && ' Se abrirá una partida local vacía.'}
+        </span>}
+        confirmLabel={leaving ? 'Salir' : operation === 'delete' ? 'Eliminar para todos' : 'Eliminar del dispositivo'}
+        confirmDisabled={locked} onConfirm={confirmRemoval} onCancel={cancelRemoval} />
       <form onSubmit={create} className="grid min-w-0 gap-xs">
         <label htmlFor="campaign-name" className="text-body-sm text-text-secondary">Nueva campaña {isCloudSync ? 'compartida' : 'local'}</label>
         <div className="flex min-w-0 gap-xs">
-          <input ref={nameInputRef} id="campaign-name" value={name} disabled={creating} onChange={e => { setName(e.target.value); setError(''); }}
+          <input ref={nameInputRef} id="campaign-name" value={name} disabled={creating || removing} onChange={e => { setName(e.target.value); setError(''); }}
             className="min-h-11 min-w-0 flex-1 rounded border border-outline/30 bg-surface-2 px-sm" />
           <button type="submit" disabled={locked || !name.trim()}
             className="min-h-11 rounded bg-accent-gold px-md font-semibold text-on-accent-gold disabled:opacity-50">{creating ? 'Creando…' : 'Crear'}</button>

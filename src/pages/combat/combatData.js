@@ -97,6 +97,8 @@ export const loadEncounter = (campaignId) => {
       activeId: typeof raw.activeId === 'string' ? raw.activeId : null,
       turnId: typeof raw.turnId === 'string' ? raw.turnId : '',
       receipts: Array.isArray(raw.receipts) ? raw.receipts : [],
+      attackRecords: Array.isArray(raw.attackRecords) ? raw.attackRecords.filter(item =>
+        item && ['id','title','impact','outcome'].every(key => typeof item[key] === 'string')) : [],
       privateDC: raw.privateDC || {},
       round: Number(raw.round) > 0 ? Number(raw.round) : 1,
       log: Array.isArray(raw.log) ? raw.log : [],

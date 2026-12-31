@@ -478,7 +478,7 @@ async function validate() {
     assert.equal((await read(third)).state.combatSession,null);
   });
   await db.exec("alter table auth.users add column raw_user_meta_data jsonb default '{}', add column email text");
-  const migrations = ['supabase_user_profiles.sql', 'supabase_character_assignments.sql','supabase_user_activity.sql'];
+  const migrations = ['supabase_user_profiles.sql', 'supabase_character_assignments.sql','supabase_user_activity.sql','supabase_campaign_removal.sql'];
   for (const file of migrations) await db.exec(await readFile(new URL('../'+file, import.meta.url),'utf8'));
   const snapshot = async actor => (await as(actor, "select characters,state,updated_at::text as version from get_campaign_snapshot('test')"))[0];
   const sync = (actor,row) => as(actor, "select * from sync_campaign_snapshot('test',$1,$2,$3)",
@@ -593,6 +593,36 @@ async function validate() {
     await assert.rejects(as(first,'select * from join_campaign_by_invite($1)',[invite]),/expir/);
     assert.equal((await snapshot(dm)).characters.find(c=>c.id==='ada').exp,350);
     assert.equal((await as(first,'select * from user_activity')).length,0);
+  });
+  await test('Salir libera el turno propio sin borrar fichas ni dar acceso a otras cuentas',async () => {
+    const leave = actor => as(actor, "select leave_campaign('test')");
+    await assert.rejects(leave(dm),{code:'42501'});
+    await assert.rejects(leave(first),{code:'42501'});
+    await assert.rejects(as(second,"select delete_my_campaign('test')"),{code:'42501'});
+    await as(dm,"select * from assign_campaign_character('test','ada',$1)",[second]);
+    const row = await snapshot(dm);
+    Object.assign(row.state,{liveTable:board,combatSession:{...session,claims:{ada:second}},tableCalls:{ada:'help'}});
+    await sync(dm,row);
+    await leave(second);
+    await assert.rejects(leave(second),{code:'42501'});
+    await assert.rejects(snapshot(second),/membership_required/);
+    const remaining = await snapshot(dm);
+    assert.deepEqual(remaining.characters,row.characters);
+    assert.equal(remaining.state.combatSession.claims.ada,'');
+    assert.equal(remaining.state.tableCalls.ada,undefined);
+    assert.equal((await db.query("select * from campaign_character_assignments where campaign_id='test' and user_id=$1",[second])).rows.length,0);
+  });
+  await test('Solo el propietario puede eliminar la campaña y sus dependencias',async () => {
+    const remove = actor => as(actor,"select delete_my_campaign('test')");
+    await assert.rejects(remove(outsider),{code:'42501'});
+    await as(dm,"select * from assign_campaign_character('test','ada',$1)",[dm]);
+    const before = (await db.query("select id from campaigns where id<>'test' order by id")).rows;
+    await remove(dm);
+    await assert.rejects(remove(dm),{code:'42501'});
+    assert.deepEqual((await db.query("select id from campaigns order by id")).rows,before);
+    for (const table of ['campaign_members','campaign_invites','campaign_private_state','campaign_character_assignments','user_activity']) {
+      assert.equal((await db.query("select * from "+table+" where campaign_id='test'")).rows.length,0);
+    }
   });
   console.log(passed, 'correctas,',failed,'fallidas');
   if (failed) process.exitCode = 1;

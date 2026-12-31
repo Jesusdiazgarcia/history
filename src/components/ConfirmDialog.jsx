@@ -12,16 +12,23 @@ export default function ConfirmDialog({
   variant = 'danger',
 }) {
   const cancelRef = useRef(null);
+  const confirmRef = useRef(null);
+  const warning = variant === 'warning';
 
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
       if (e.key === 'Escape') onCancel();
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const next = document.activeElement === cancelRef.current && !confirmDisabled ? confirmRef : cancelRef;
+        next.current?.focus();
+      }
     };
     window.addEventListener('keydown', onKey);
-    cancelRef.current?.focus();
+    if (!cancelRef.current?.parentElement.contains(document.activeElement)) cancelRef.current?.focus();
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onCancel]);
+  }, [open, onCancel, confirmDisabled]);
 
   if (!open) return null;
 
@@ -39,12 +46,12 @@ export default function ConfirmDialog({
       >
         <div className="flex items-start gap-md">
           <div className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
-            variant === 'danger' ? 'bg-semantic-danger/15 text-semantic-danger' : 'bg-semantic-info/15 text-semantic-info'
+            variant === 'danger' ? 'bg-semantic-danger/15 text-semantic-danger' : warning ? 'bg-accent-gold/15 text-accent-gold' : 'bg-semantic-info/15 text-semantic-info'
           }`}>
             {variant === 'danger' ? (
               <Icon name="delete_forever" size={22} />
             ) : (
-              <Icon name="upload_file" size={22} />
+              <Icon name={warning ? 'warning' : 'upload_file'} size={22} />
             )}
           </div>
           <div className="min-w-0">
@@ -57,18 +64,21 @@ export default function ConfirmDialog({
         <div className="flex flex-col-reverse gap-sm justify-end sm:flex-row">
           <button
             ref={cancelRef}
+            type="button"
             onClick={onCancel}
             className="min-h-11 rounded bg-surface-2 px-md text-label-lg text-text-secondary hover:text-text-primary"
           >
             Cancelar
           </button>
           <button
+            ref={confirmRef}
+            type="button"
             onClick={onConfirm}
             disabled={confirmDisabled}
             className={`min-h-11 rounded px-md font-semibold text-label-lg hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 ${
               variant === 'danger'
                 ? 'bg-semantic-danger text-on-semantic-danger hover:brightness-110'
-                : 'bg-semantic-info text-on-semantic-info hover:brightness-110'
+                : warning ? 'bg-accent-gold text-on-accent-gold' : 'bg-semantic-info text-on-semantic-info hover:brightness-110'
             }`}
           >
             {confirmLabel}

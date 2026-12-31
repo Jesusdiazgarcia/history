@@ -1,4 +1,5 @@
 import { adjustedDamage } from './monsterRules';
+import { reviewMove } from './playerMovement';
 import { afterSpellCast, preparedIdsFor } from './subclassSpells';
 import { inspirationPool, spendResource } from './classResources';
 import { teamStep, undoTeam } from './cooperativeActions';
@@ -25,6 +26,14 @@ export const newSession = (mode = 'assisted') => ({
 });
 export const turnId = table => [table?.turnId || '', table?.round, table?.turns?.[0]?.id].join('/');
 export const isReaction = kind => kind === 'reaction' || kind === 'pass';
+export function quickAttackCost(session, table, actor, hero) {
+  if (!session || session.mode === 'manual' || table?.activeCharacterId !== hero?.id) return {};
+  if (!actor || !canAct(hero,actor)) return { error:'Este personaje no puede actuar.' };
+  if (actor.actionUsed) return { error:'Ya usó su acción. Deshaz la acción anterior o pasa el turno.' };
+  if (Object.values(session.proposals).some(p => p.hero === hero.id && p.turn === turnId(table) &&
+      !p.status && !isReaction(p.kind))) return { error:'Resuelve primero la propuesta pendiente del jugador.' };
+  return { field:'actionUsed' };
+}
 export const reactionOpen = (session, table) => session && session.mode !== 'manual' &&
   Object.values(session.requests).some(r => r.kind === 'reaction' && !r.closed && r.turn === turnId(table));
 
@@ -55,6 +64,10 @@ export function closeRequest(session, req) {
 
 export function undoCombatRequests(session, operationId) {
   let current = undoReaction(session,operationId);
+  const proposal = current.proposals[operationId];
+  if (proposal?.kind === 'attack' && proposal.status === 'aprobada') {
+    current = { ...current, proposals: { ...current.proposals, [operationId]: { ...proposal, status: 'deshecha' } } };
+  }
   for (const key of ['save-'+operationId,'reaction-'+operationId]) {
     const req = current.requests[key];
     if (!req || req.closed) continue;
@@ -90,7 +103,17 @@ export function resolveDamage(result, adjust = {}) {
   const damage = Number(raw);
   if (String(raw).trim() === '' || !Number.isInteger(damage) || damage < 0 || damage > 9999)
     return { hit, error: 'Indica el daño del impacto (0 a 9999).' };
-  return { hit, damage:adjustedDamage(result.target,damage,result.damageType) };
+  return { hit, damage:adjustedDamage(result.target,damage,result.damageType,result.hero) };
+}
+
+// En un crítico por condición el teléfono ya tiró la fórmula normal.
+// Intercalar por término conserva el orden de fórmulas como 2d6+1d8+3.
+export function completeCriticalDamage(result, extraRolls) {
+  const sides = result.missingCriticalDice;
+  if (!sides || !Array.isArray(extraRolls) || extraRolls.length !== sides.length) return null;
+  const faces = [];
+  for (let i = 0; i < sides.length; i++) faces.push(result.baseRolls[i], extraRolls[i]);
+  return parseAndRollFormula(result.pool.formula, true, faces);
 }
 export const actionField = (kind, spell) => {
   if (kind === 'move') return 'movementUsed';
@@ -197,7 +220,7 @@ export function reactionCandidates(session,turn,candidates,heroes) {
       r.turn===turn && !r.closed && r.kind==='reaction' && r.heroes.includes(e.charId))).map(e=>e.charId);
 }
 
-export function evaluateProposal(session, table, p, entries, heroes, spells, near) {
+export function evaluateProposal(session, table, p, entries, heroes, spells, near, terrain) {
   const hero = heroes[p.hero];
   const actor = entries.find(e => e.charId === p.hero);
   const target = entries.find(e => e.id === (p.target?.id ?? p.target));
@@ -217,6 +240,10 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
   if (p.kind === 'move' && !remainingMovement(hero,actor)) return { error: 'Sin movimiento disponible' };
   if (['help','trade','inspire'].includes(p.kind) && (!ally || ally === hero || !entries.some(e => e.charId === ally.id))) return { error: 'Falta un aliado' };
   const result = { hero, actor, field, ally, target, label: labels[p.kind] };
+  if (p.kind === 'move' && p.target?.destination != null) {
+    if (!table.moveByCell) return {error:'El tablero ya no permite elegir destino.'};
+    return {...result,...reviewMove(actor,p.target,terrain,entries,remainingMovement(hero,actor))};
+  }
   if (p.kind === 'move' && actor.tile != null) {
     // En el mapa se descuenta cada tramo real, incluso si se divide el movimiento.
     return { ...result, field:null, manual:true, label:'Mover en el mapa' };
@@ -227,17 +254,19 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
     const attack = hero.attacks?.[p.index];
     if (!attack || attack.name !== p.name || !target || !isEncounterEnemy(target) || target.hp <= 0 ||
       !Number.isInteger(p.natural) || p.natural < 1 || p.natural > 20) return { error: 'Revisa el ataque y su objetivo' };
-    const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, featCover(hero, attack, target.cover), attackCriticalMinimum(hero, attack));
-    const critical = hit.critical || isCriticalHit(p.natural, target.conditions || [],
-      closeAttack(actor,target,target.distance === near,table.map));
+    const cover = featCover(hero, attack, target.cover);
+    const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, cover, attackCriticalMinimum(hero, attack));
+    const critical = hit.hit && (hit.critical || isCriticalHit(p.natural, target.conditions || [],
+      closeAttack(actor,target,(target.distance || near) === near,table.map)));
     const pool = attackDamage(hero,actor,attack,p.target?.sneak === true,table.map);
     if (p.target?.sneak && !pool.sneak) return {error:'Furtivo no disponible'};
-    const sides = diceSidesForFormula(pool.formula, critical);
     const rolls = p.rolls;
-    const valid = sides && Array.isArray(rolls) && sides.length === rolls.length &&
-      sides.every((s,i) => Number.isInteger(rolls[i]) && rolls[i] >= 1 && rolls[i] <= s);
-    const damage = valid && parseAndRollFormula(pool.formula, critical, rolls);
+    const damage = Array.isArray(rolls) && parseAndRollFormula(pool.formula, critical, rolls);
+    const base = critical && !hit.critical && !damage && Array.isArray(rolls) && rolls.length > 0 &&
+      rolls.length <= 30 && parseAndRollFormula(pool.formula, false, rolls);
     return { ...result, ...hit, pool, damageType:attack.type, critical, label: attack.name, damage: damage ? Math.max(0, damage.total) : 0,
+      damageDetail: damage?.detail, effectiveArmorClass: Number(target.ac) + (Number(cover) || 0),
+      ...(base ? {missingCriticalDice:diceSidesForFormula(pool.formula), baseRolls:rolls, baseDetail:base.detail} : {}),
       needsDamage: !damage || damage.total > 9999, manual: hit.hit && (pool.sneak || !damage || damage.total > 9999) };
   }
   if (p.kind === 'spell' || (p.kind === 'reaction' && p.spell)) {

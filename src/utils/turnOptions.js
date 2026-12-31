@@ -1,5 +1,5 @@
 import { damagePool, effectiveSpeedMeters, effectiveRollMode, parseClassLevels, profBonus } from './character';
-import { measure, point, boardSize } from './tactics';
+import { measure, point, boardSize, visibleOnMap } from './tactics';
 import { inspirationPool } from './classResources';
 import { hasFeat } from './featRules';
 
@@ -11,6 +11,14 @@ export function canAct(hero, entry) {
   const state = actorState(hero,entry);
   return !hero?.dead && !hero?.deathSaves?.dead && (hero?.hp?.current ?? entry?.hp ?? 1) > 0 &&
     !effectiveRollMode(state,'attack').cannotAct;
+}
+
+export function visibleTargets(table) {
+  const visible = (table?.combatants || []).filter(t => t.kind === 'hero' || visibleOnMap(table.map, t.id));
+  return {
+    visible,
+    enemies: visible.filter(t => t.kind === 'enemy' && !t.protectedTarget && t.healthStatus !== 'Caído'),
+  };
 }
 
 export function remainingMovement(hero, entry) {

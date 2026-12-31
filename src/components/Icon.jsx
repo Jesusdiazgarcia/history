@@ -13,7 +13,7 @@ import {
   MdTheaterComedy, MdVisibility, MdPlayCircle, MdLock, MdGroups, MdHistory, MdAltRoute, MdRecordVoiceOver,
   MdBookmark, MdCampaign, MdChevronRight, MdEditNote, MdLandscape, MdNotificationsActive,
   MdPresentToAll, MdRefresh, MdSavings, MdGraphicEq, MdEmojiEvents, MdShare, MdContentCopy,
-  MdCloudDone, MdCloudOff, MdSyncProblem, MdSync, MdLogin, MdOutlineLockPerson, MdLockReset, MdMail, MdSave,
+  MdCloudDone, MdCloudOff, MdSyncProblem, MdSync, MdLogin, MdLogout, MdOutlineLockPerson, MdLockReset, MdMail, MdSave,
 } from 'react-icons/md';
 
 // Las acciones, los selectores y la ayuda siguen siendo legibles sin la fuente remota.
@@ -23,7 +23,7 @@ const symbols = new Map(Object.entries({
   volume_up:MdVolumeUp, volume_off:MdVolumeOff, play_arrow:MdPlayArrow, download:MdDownload, upload:MdUpload,
   group_add:MdGroupAdd, autorenew:MdAutorenew, restart_alt:MdRestartAlt, dark_mode:MdDarkMode,
   history_edu:MdHistoryEdu, visibility_off:MdVisibilityOff, add:MdAdd, delete_forever:MdDeleteForever, menu_book:MdMenuBook,
-  person_outline:MdPersonOutline, devices:MdDevices, login:MdLogin, shield_lock:MdOutlineLockPerson,
+  person_outline:MdPersonOutline, devices:MdDevices, login:MdLogin, logout:MdLogout, shield_lock:MdOutlineLockPerson,
   lock_reset:MdLockReset, mail:MdMail, save:MdSave,
   home:MdOutlineHome, badge:MdOutlineBadge, map:MdOutlineMap, shield_person:MdOutlineAdminPanelSettings,
   menu:MdMenu, arrow_forward:MdArrowForward, person_add:MdOutlinePersonAdd,

@@ -11,6 +11,21 @@ const spells = [{id:'x',level:1,time:'1 acción',conc:true,name:'Luz'}];
 const s = { ...newSession(), claims:{a:'phone'} };
 const attack = { id:'p',hero:'a',device:'phone',turn:turnId(table),kind:'attack',target:'enemy',index:0,name:'Golpe',natural:12,rolls:[4] };
 const review = (p, session=s, actors=entries) => evaluateProposal(session,table,p,actors,heroes,spells,'cerca');
+it('aplica las mismas defensas en Mesa y en una tirada rápida con Envenenador', () => {
+  const target = { ...entries[2], profile: { resist: ['Veneno'] } };
+  const result = { ...review(attack), target, damageType: 'Veneno' };
+  expect(resolveDamage(result).damage).toBe(3);
+  const hero = { ...heroes.a, traits: [{ featId: 'envenenador' }] };
+  expect(resolveDamage({ ...result, hero }).damage).toBe(6);
+  expect(resolveDamage({ ...result, hero }, {damage:'8'}).damage).toBe(8);
+});
+it('reconoce los dados que faltan por condición sin aceptar caras inválidas o un crítico natural incompleto', () => {
+  const actors = [entries[0], {...entries[2], distance:'cerca', conditions:['Paralizado']}];
+  expect(review(attack,s,actors).missingCriticalDice).toEqual([6]);
+  expect(review({...attack,rolls:[7]},s,actors).missingCriticalDice).toBeFalsy();
+  expect(review({...attack,natural:20},s,actors).missingCriticalDice).toBeFalsy();
+  expect(review({...attack,natural:2},s,actors).critical).toBe(false);
+});
 it('muestra el coste de acción que corresponde al tiempo de cada conjuro', () => {
   expect(actionCostLabel('spell', { time: '1 acción' })).toBe('Acción principal');
   expect(actionCostLabel('spell', { time: '1 acción adicional' })).toBe('Acción adicional');

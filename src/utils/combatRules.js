@@ -99,6 +99,7 @@ export function resetEncounterEntries(entries) {
     ...(entry.kind === 'npc'
       ? {
           hp: entry.maxHp,
+          ...(entry.abilityState ? {abilityState:{}} : {}),
           ...(entry.profile || entry.strikesUsed || entry.skillUsed || entry.spentSkill || entry.legendaryUsed ?
             {strikesUsed:0,legendaryUsed:0,rechargeRolled:false,skillUsed:false,spentSkill:false,lastLegendaryTurn:null} : {}),
           ...(entry.xpClaimed ? { xpClaimed: false } : {}),

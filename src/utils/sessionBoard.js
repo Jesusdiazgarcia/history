@@ -17,6 +17,7 @@ const getEnemyHealthStatus = (entry, showHealth) => {
 };
 
 export function createLiveTableSnapshot({
+  timer,
   turnId,
   terrain,
   mapSignal,
@@ -104,6 +105,8 @@ export function createLiveTableSnapshot({
 
   return {
     ...(terrain?.shared ? { map:publicMap(entries,terrain,mapSignal) } : {}),
+    ...(terrain?.shared && terrain.enabled ? { moveByCell:true } : {}),
+    ...(timer?.id ? { timer } : {}),
     round: Math.max(1, Number(round) || 1),
     activeCharacterId: active?.characterId || null,
     turnId: turnId || '',

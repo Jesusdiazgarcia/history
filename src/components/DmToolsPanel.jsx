@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTableClock } from './useTableClock';
+import { startClock, pauseClock } from '../utils/tableClock';
 import { createPortal } from 'react-dom';
 import Icon from './Icon';
 import MonsterPortrait from './MonsterPortrait';
@@ -139,7 +141,9 @@ const loadData = (key) => {
   }
 };
 
+
 export default function DmToolsPanel({
+  sceneTimer, publishTimer,
   activeCampaign,
   npcs = [],
   characters = [],
@@ -187,9 +191,14 @@ export default function DmToolsPanel({
     type: 'Alianza',
     detail: '',
   });
-  const [sceneSeconds, setSceneSeconds] = useState(300);
-  const [sceneTotalSeconds, setSceneTotalSeconds] = useState(300);
-  const [sceneRunning, setSceneRunning] = useState(false);
+  const [shareTimer,setShareTimer] = useState(true);
+  const [privateTimer,setPrivateTimer] = useState(null);
+  const scopedTimer = shareTimer ? sceneTimer : privateTimer;
+  const clock = scopedTimer?.scene === (publicSceneId || '') ? scopedTimer : null;
+  const sceneSeconds = useTableClock(clock,300);
+  const sceneTotalSeconds = clock?.duration || 300;
+  const sceneRunning = !!clock?.endsAt && sceneSeconds > 0;
+  const writeClock = value => (shareTimer ? publishTimer : setPrivateTimer)({...value,scene:publicSceneId || ''});
   const [customTimerMinutes, setCustomTimerMinutes] = useState('2');
   const [timerPurpose, setTimerPurpose] = useState('Escena');
   const [templateForm, setTemplateForm] = useState({ type: 'PNJ', name: '', detail: '' });
@@ -249,19 +258,8 @@ export default function DmToolsPanel({
   }, [data, isCloudSync, privateCampaignState?.dmTools, syncStatus, updatePrivateCampaignState]);
 
   useEffect(() => {
-    if (!sceneRunning) return undefined;
-    const timer = window.setInterval(() => {
-      setSceneSeconds((seconds) => {
-        if (seconds <= 1) {
-          setSceneRunning(false);
-          toast('Temporizador de escena terminado', 'danger');
-          return 0;
-        }
-        return seconds - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [sceneRunning, toast]);
+    if (clock?.endsAt && !sceneSeconds) toast('Temporizador de escena terminado', 'danger');
+  }, [clock?.endsAt, sceneSeconds, toast]);
 
   useEffect(() => {
     if ('BroadcastChannel' in window) broadcastRef.current = new BroadcastChannel(`dm-player-${campaignId}`);
@@ -566,9 +564,7 @@ export default function DmToolsPanel({
   };
 
   const setSceneTimer = (seconds) => {
-    setSceneSeconds(seconds);
-    setSceneTotalSeconds(seconds);
-    setSceneRunning(false);
+    writeClock({duration:seconds,remaining:seconds});
   };
 
   const setCustomSceneTimer = (event) => {
@@ -1112,7 +1108,7 @@ export default function DmToolsPanel({
             <div className="mt-sm grid grid-cols-2 gap-xs">
               <button
                 type="button"
-                onClick={() => setSceneRunning((running) => !running)}
+                onClick={() => writeClock(sceneRunning ? pauseClock(clock) : startClock(sceneTotalSeconds,sceneSeconds))}
                 disabled={sceneSeconds <= 0}
                 className="min-h-11 rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold disabled:opacity-50"
               >
@@ -1126,6 +1122,15 @@ export default function DmToolsPanel({
                 Reiniciar
               </button>
             </div>
+            <label className="mt-xs flex min-h-11 items-center gap-sm text-body-sm">
+              <input type="checkbox" checked={shareTimer} onChange={e=>{
+                const share = e.target.checked;
+                if (!share) setPrivateTimer(clock);
+                publishTimer(share ? clock : null);
+                setShareTimer(share);
+              }}/> Avisar al grupo al terminar
+            </label>
+            <p className="text-label-sm text-text-secondary">El grupo ve la cuenta atrás en Mesa y Ficha. El motivo queda privado.</p>
           </div>
         </div>
       )}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getGoogleCallbackUrl,
   verifyGoogleSession,
-  shouldBlockExternalAccountSwitch,
+  guestSwitchWarning,
 } from './googleAuthFlow';
 
 describe('flujo de acceso con Google', () => {
@@ -26,29 +26,20 @@ describe('flujo de acceso con Google', () => {
     expect(getGoogleCallbackUrl('https://deathandplays.example/')).toBe('https://deathandplays.example/cuenta/google');
   });
 
-  it('bloquea el cambio de identidad invitada si hay campañas remotas o cambios pendientes', () => {
-    expect(shouldBlockExternalAccountSwitch({
-      isAnonymous: true,
-      hasRemoteCampaign: true,
-      hasPendingRemoteChanges: false,
-    })).toBe(true);
-    expect(shouldBlockExternalAccountSwitch({
-      isAnonymous: true,
-      hasRemoteCampaign: false,
-      hasPendingRemoteChanges: true,
-    })).toBe(true);
+  it('avisa antes de cambiar de invitado y admite continuar solo con ese aviso confirmado', () => {
+    const guest = { id: 'invitado', is_anonymous: true };
+    const campaigns = [{ id: 'local' }, { id: 'mesa', isRemote: true, role: 'owner' }];
+    const warning = guestSwitchWarning(guest, campaigns, () => false);
+    expect(warning).toMatchObject({ count: 1, pending: false, owner: true });
+    expect(guestSwitchWarning(guest, campaigns, () => false, warning.key)).toBeNull();
+    const pending = guestSwitchWarning(guest, campaigns, () => true, warning.key);
+    expect(pending.pending).toBe(true);
+    expect(guestSwitchWarning(guest, campaigns, () => true, pending.key)).toBeNull();
+    expect(guestSwitchWarning({ ...guest, id: 'otro' }, campaigns, () => false, warning.key)).toBeTruthy();
   });
 
   it('permite el acceso cuando no se perdería una sesión invitada compartida', () => {
-    expect(shouldBlockExternalAccountSwitch({
-      isAnonymous: true,
-      hasRemoteCampaign: false,
-      hasPendingRemoteChanges: false,
-    })).toBe(false);
-    expect(shouldBlockExternalAccountSwitch({
-      isAnonymous: false,
-      hasRemoteCampaign: true,
-      hasPendingRemoteChanges: true,
-    })).toBe(false);
+    expect(guestSwitchWarning({ is_anonymous: true }, [{ id: 'local' }], () => false)).toBeNull();
+    expect(guestSwitchWarning(user, [{ isRemote: true }], () => true)).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { FcGoogle } from 'react-icons/fc';
 import { googleEnabled } from '../lib/supabase';
 import Icon from '../components/Icon';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { useGame } from '../context/GameContext';
 import UserAvatar from '../components/UserAvatar';
 import { getInitialProfile, PROFILE_AVATARS } from '../utils/userProfile';
@@ -132,6 +133,7 @@ export default function AccountPage() {
   const googleCallbackRequest = useRef(null);
   const [showGoogle, setShowGoogle] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  const [switchWarning, setSwitchWarning] = useState(null);
   const [profileName, setProfileName] = useState('');
   const [profileMessage, setProfileMessage] = useState('');
   const [profileError, setProfileError] = useState('');
@@ -229,9 +231,9 @@ export default function AccountPage() {
     resetFeedback();
   };
 
-  const submitAuth = async (event) => {
-    event.preventDefault();
-    if (googleBusy) return;
+  const submitAuth = async (event, confirmedKey) => {
+    event?.preventDefault();
+    if (busy || googleBusy) return;
     resetFeedback();
     if ((mode === 'link' || mode === 'reset') && password.length < 8) {
       setError('Usa una contraseña de al menos 8 caracteres.');
@@ -255,7 +257,11 @@ export default function AccountPage() {
           setConfirmPassword('');
         }
       } else if (mode === 'login') {
-        result = await signInAccount({ email, password });
+        result = await signInAccount({ email, password, confirmedKey });
+        if (result.warning) {
+          setSwitchWarning({ ...result.warning, provider: 'email' });
+          return;
+        }
         if (result.ok) {
           setMessage('Sesión iniciada. Buscando las campañas asociadas a tu cuenta.');
           setPassword('');
@@ -279,12 +285,14 @@ export default function AccountPage() {
     }
   };
 
-  const submitGoogle = async () => {
+  const submitGoogle = async (confirmedKey) => {
+    if (busy || googleBusy) return;
     resetFeedback();
     setGoogleBusy(true);
     try {
-      const result = await signInWithGoogle(mode === 'link' ? 'link' : 'login');
-      if (!result.ok) setError(result.error || 'No se pudo abrir el acceso con Google.');
+      const result = await signInWithGoogle(mode === 'link' ? 'link' : 'login', confirmedKey);
+      if (result.warning) setSwitchWarning({ ...result.warning, provider: 'google' });
+      else if (!result.ok) setError(result.error || 'No se pudo abrir el acceso con Google.');
       else setMessage('Abriendo el acceso seguro de Google…');
     } catch {
       setError('No se pudo abrir el acceso con Google. Revisa tu conexión e inténtalo otra vez.');
@@ -641,6 +649,10 @@ export default function AccountPage() {
                   </button>
                 </div>
               )}
+              {!!accountCampaigns.length && <button type="button" onClick={() => navigate('/campanas')}
+                className="mt-sm inline-flex min-h-11 items-center gap-xs text-body-sm font-semibold text-accent-gold hover:underline">
+                Gestionar campañas <Icon name="arrow_forward" size={16} />
+              </button>}
             </section>
 
             {localCampaignSummaries.length > 0 && (
@@ -855,7 +867,7 @@ export default function AccountPage() {
                     <button
                       type="button"
                       disabled={busy || googleBusy}
-                      onClick={submitGoogle}
+                      onClick={() => submitGoogle()}
                       aria-busy={googleBusy}
                       className="inline-flex min-h-12 w-full items-center justify-center gap-sm rounded-md border border-white/20 bg-[#f8f9fa] px-md text-label-lg font-semibold text-[#202124] shadow-sm transition-[background-color,transform] hover:bg-white active:scale-[0.99] disabled:cursor-wait disabled:opacity-65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold/70"
                     >
@@ -932,6 +944,26 @@ export default function AccountPage() {
 
         {(!isAuthScreen || mode === 'choose') && feedback}
       </main>
+      {switchWarning && anonymous && <ConfirmDialog
+        open
+        title="¿Entrar con otra cuenta?"
+        message={<>
+          {switchWarning.count === 1 ? 'Tienes una campaña compartida' : `Tienes ${switchWarning.count} campañas compartidas`} como invitado.
+          {' '}Si continúas, podrías perder el acceso. Las campañas no se borran ni se transfieren. Las locales siguen en este dispositivo.
+          {switchWarning.pending && <strong className="mt-sm block text-accent-gold">Hay cambios sin sincronizar que podrías perder.</strong>}
+          <span className="mt-sm block">{switchWarning.owner
+            ? 'Para conservar el control como DM, cancela y vincula la sesión desde Crear cuenta o descarga un respaldo en Campañas.'
+            : 'Puedes cancelar y vincular esta sesión desde Crear cuenta o pedir al DM otra invitación después.'}</span>
+        </>}
+        confirmLabel="Entrar de todas formas"
+        variant="warning"
+        onCancel={() => setSwitchWarning(null)}
+        onConfirm={() => {
+          setSwitchWarning(null);
+          if (switchWarning.provider === 'google') submitGoogle(switchWarning.key);
+          else submitAuth(null, switchWarning.key);
+        }}
+      />}
     </>
   );
 }

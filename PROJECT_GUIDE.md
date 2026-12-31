@@ -56,6 +56,7 @@ Es la entrada para escoger con qué campaña y rol se va a trabajar. Presenta un
 - Elegir entre la perspectiva de DM y jugador. En una campaña compartida, la membresía limita el rol; el selector no concede permisos de base de datos.
 - Desplegar Personajes para marcar favoritos, elegir con quién jugar y abrir una ficha, su Equipo o su Grimorio. Cada ficha se puede descargar como JSON o compartir mediante código.
 - Abrir **Campañas** para cambiar, crear o unirse a una campaña, invitar y gestionar respaldos. Al aceptar una invitación como miembro nuevo, se puede crear un personaje o copiar uno existente de una campaña local; la copia no altera el original.
+- Confirmar la eliminación de la campaña activa local o, si eres propietario, eliminar la compartida para todos. Un miembro solo puede salir. Las dos operaciones remotas requieren `supabase_campaign_removal.sql` después de `supabase_user_activity.sql`.
 - Consultar diario, botín, recompensas e historial de campaña, además de exportar/restaurar respaldos.
 - Abrir búsqueda global con `Ctrl+K`.
 
@@ -130,6 +131,7 @@ La cuenta es opcional; el juego local y las sesiones anónimas siguen siendo vá
 
 - Vincular el usuario anónimo de este dispositivo a correo/contraseña para conservar su identidad y membresías.
 - Iniciar sesión con una cuenta existente o recuperar contraseña.
+- Si la identidad invitada tiene campañas compartidas, confirmar el cambio de cuenta por correo o Google. Cambiar de identidad puede dejar al invitado sin acceso a sus campañas y cambios pendientes. Las campañas locales se conservan.
 - Mantener un nombre visible privado de la cuenta y una foto HTTPS de Google cuando esté disponible; también se puede elegir uno de seis emblemas o iniciales. La elección manual se conserva y no se reemplaza por la foto de Google al recargar. El correo no se publica como nombre visible. Los invitados pueden guardar nombre y emblema opcionales.
 - Listar campañas asociadas a la identidad y mostrar su rol DM/jugador.
 - Guardar como preferencia la última campaña compartida y el último personaje elegido por campaña; al iniciar sesión se retoma solo una campaña disponible para la cuenta.

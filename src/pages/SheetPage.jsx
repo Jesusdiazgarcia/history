@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import CharacterBackstory from '../components/CharacterBackstory';
+import CharacterSex from '../components/CharacterSex';
 import AppSelect from '../components/AppSelect';
 import ArmorShield from '../components/ArmorShield';
 import { useReturn, useVisitState } from '../utils/navigation';
@@ -22,7 +23,7 @@ import LevelUpModal from '../components/sheet/LevelUpModal';
 import SubclassRecovery from '../components/sheet/SubclassRecovery';
 import ClassResources from '../components/sheet/ClassResources';
 import SubclassActions from '../components/sheet/SubclassActions';
-import { attackDamage } from '../utils/turnOptions';
+import { attackDamage, canAct, visibleTargets } from '../utils/turnOptions';
 import LevelCelebration from '../components/sheet/LevelCelebration';
 import ExperienceBar from '../components/sheet/ExperienceBar';
 import { canAdvance, levelForm, previewLevel } from '../utils/levelUp';
@@ -163,7 +164,7 @@ export default function SheetPage() {
   const [searchParams] = useSearchParams();
   const {
     characters,
-    activeCampaign, combatUserId,
+    activeCampaign, combatUserId, tableSelection,
     campaignState,
     updateCharacter,
     removeCharacter,
@@ -1320,6 +1321,19 @@ export default function SheetPage() {
     dmg: attackDamage(char, null, attack).formula,
     displayBonus: getAttackBonus(char, attack),
   }));
+  const { liveTable, combatSession } = campaignState;
+  const combatant = liveTable?.combatants?.find(entry => entry.characterId === char.id);
+  const inCombat = !!(combatant && combatSession);
+  const canOpenAttack = inCombat && liveTable.activeCharacterId === char.id && !combatant.actionUsed &&
+    combatSession.mode !== 'manual' && canAct(char, combatant) && visibleTargets(liveTable).enemies.length > 0 &&
+    tableSelection.presentCharacters.some(hero => hero.id === char.id);
+  const openAttack = index => {
+    tableSelection.selectCharacter(char.id);
+    navigate('/mesa#acciones', { state: { attack: {
+      session: combatSession.id, turn: liveTable.turnId, round: liveTable.round,
+      hero: char.id, index, name: attacks[index].name,
+    } } });
+  };
   const quickUseItems = (char.inventory || [])
     .map((item, index) => ({ item, index }))
     .filter(({ item }) => item.consumable || Number(item.maxUses) > 0);
@@ -1795,13 +1809,17 @@ export default function SheetPage() {
                     <div key={`${attack.name}-${index}`} className="quick-attack flex items-center justify-between gap-xs rounded bg-surface-2 p-xs">
                       <CardArt attack={attack} />
                       <span className="min-w-0 flex-1 break-words text-body-sm text-text-primary">{attack.name}</span>
-                      <div className="flex shrink-0 gap-xs">
+                      <div className="flex flex-wrap gap-xs">
+                        {canOpenAttack && <button type="button" onClick={() => openAttack(index)}
+                          className="min-h-11 rounded bg-accent-gold px-sm text-label-sm font-semibold text-canvas">
+                          Atacar en Mesa
+                        </button>}
                         <button
                           type="button"
                           onClick={() => rollCheck(attack.name, attack.displayBonus, 'attack', attack.dmg, null, null, attack)}
                           className="min-h-11 rounded bg-surface-1 px-sm text-label-sm font-semibold text-accent-gold"
                         >
-                          Atacar +{attack.displayBonus}
+                          {inCombat ? 'Tirada libre' : 'Atacar'} {signed(attack.displayBonus)}
                         </button>
                         <button
                           type="button"
@@ -2118,6 +2136,8 @@ export default function SheetPage() {
             data-print-section="atributos"
             className={`${sheetSectionVisibility('atributos')} flex-col gap-md`}
           >
+            <CharacterSex key={'sex-'+char.id} value={char.sex} reading={readingMode}
+              onChange={sex=>update(current=>({...current,sex}))}/>
             <CharacterBackstory
               key={char.id}
               value={char.backstory}
@@ -2561,12 +2581,16 @@ export default function SheetPage() {
                             </div>
                           </div>
                           <div className="mt-sm grid grid-cols-2 gap-xs">
+                            {canOpenAttack && <button type="button" onClick={() => openAttack(index)}
+                              className="col-span-2 min-h-11 rounded bg-accent-gold px-sm text-label-sm font-semibold text-canvas">
+                              Atacar en Mesa
+                            </button>}
                             <button
                               type="button"
                               onClick={() => rollCheck(atk.name, atk.displayBonus, 'attack', atk.dmg, null, null, atk)}
                               className="inline-flex min-h-11 items-center justify-center gap-xs rounded border border-accent-gold/45 bg-surface-1 px-xs text-label-sm font-semibold text-accent-gold"
                             >
-                              Impacto {signed(atk.displayBonus)}
+                              {inCombat ? 'Tirada libre' : 'Impacto'} {signed(atk.displayBonus)}
                               <Icon name="casino" size={14} />
                             </button>
                             <button

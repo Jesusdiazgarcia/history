@@ -3,6 +3,7 @@ import BeginnerModeToggle from './components/BeginnerModeToggle';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import Atmosphere, { SoundControls } from './components/Atmosphere';
 import { GameProvider, useGame } from './context/GameContext';
+import TableClocks from './components/TableClocks';
 import Icon from './components/Icon';
 import AdventureNav from './components/AdventureNav';
 import InstallAppButton from './components/InstallAppButton';
@@ -509,6 +510,7 @@ export default function App() {
       <div className={`min-h-screen bg-canvas text-text-primary antialiased ${isProjector ? '' : 'travel-shell'}`} data-screen={location.pathname.split('/')[1] || 'inicio'}>
         <ToastViewport />
         <OfflineBanner />
+        {(location.pathname === '/mesa' || location.pathname.startsWith('/hoja/')) && <TableClocks />}
         {!isProjector && (
           <AdventureNav>
             <GlobalSearch />

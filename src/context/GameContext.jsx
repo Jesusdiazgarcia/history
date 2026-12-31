@@ -8,6 +8,7 @@ import lyraPortrait from '../assets/art/lyra.jpg';
 import { applyRest, toMetricCharacter } from '../utils/character';
 import { removeDemoCharacters } from '../utils/demoCharacters';
 import { saveLocalJson } from '../utils/localSave';
+import { campaignAction, clearCampaignStorage, emptyLocalCampaign, omitCampaign, withoutCampaign } from '../utils/campaignRemoval';
 import { extractInviteCode } from '../utils/inviteLinks';
 import { clearPendingCampaignCharacterSetup, savePendingCampaignCharacterSetup } from '../utils/campaignCharacterSetup';
 import { separateCampaignData, stripPrivateCampaignData } from '../utils/campaignState';
@@ -35,7 +36,7 @@ import {
   getGoogleCallbackUrl,
   GOOGLE_AUTH_FLOW_KEY,
   verifyGoogleSession,
-  shouldBlockExternalAccountSwitch,
+  guestSwitchWarning,
 } from '../utils/googleAuthFlow';
 
 const STORAGE_KEY = 'dd5e-characters-v1';
@@ -300,9 +301,10 @@ export function GameProvider({ children }) {
   const [campaigns, setCampaigns] = useState(loadCampaigns);
   const [activeCampaignId, setActiveCampaignId] = useState(() => {
     try {
-      return localStorage.getItem(ACTIVE_CAMPAIGN_KEY) || 'baldur';
+      const stored = localStorage.getItem(ACTIVE_CAMPAIGN_KEY);
+      return campaigns.some(c => c.id === stored) ? stored : campaigns[0].id;
     } catch {
-      return 'baldur';
+      return campaigns[0].id;
     }
   });
   const [characters, setCharacters] = useState(() => {
@@ -687,11 +689,23 @@ export function GameProvider({ children }) {
       if (cancelled) return;
       const user = session?.user || null;
       if (authUserRef.current && authUserRef.current.id !== user?.id) {
+        accountCampaignsRequestRef.current++;
         setTableHeroIds({});
         setPlayerPreview('');
         setReviews({});
         setRemoteLoadedCampaignId(null);
-        if (catalogRef.current.some(c => c.id === activeCampaignIdRef.current && c.isRemote)) setCharacters([]);
+        const local = catalogRef.current.filter(c => !c.isRemote);
+        if (!local.length) local.push(emptyLocalCampaign());
+        setCampaigns(local);
+        if (!local.some(c => c.id === activeCampaignIdRef.current)) {
+          const id = local[0].id;
+          setActiveCampaignId(id);
+          setCampaignStates(current => ({ ...current, [id]: loadCampaignState(id) }));
+          setPrivateCampaignStates(current => ({ ...current, [id]: loadPrivateCampaignState(id) }));
+          setCharacters(loadCharacters(id));
+          setSyncStatus('local');
+          setSyncNotice('');
+        }
       }
       setAuthUser(user);
       setCombatUserId(user?.id || '');
@@ -810,7 +824,7 @@ export function GameProvider({ children }) {
       const activeId = activeCampaignIdRef.current;
       const removed = current.some(c => c.isRemote && c.id === activeId) && !remoteCampaigns.some(c => c.id === activeId);
       if (removed) {
-        const fallback = local[0] || { id:'baldur', name:'La Caída de Baldur' };
+        const fallback = local[0] || emptyLocalCampaign();
         if (!local.length) local.push(fallback);
         setActiveCampaignId(fallback.id);
         setCharacters(loadCharacters(fallback.id));
@@ -1658,9 +1672,9 @@ export function GameProvider({ children }) {
     }
   }, [campaigns, activeCampaignId]);
 
-  const switchCampaign = useCallback((id) => {
-    const targetCampaign = campaigns.find((campaign) => campaign.id === id);
-    if (!targetCampaign || id === activeCampaignId) return;
+  const activateCampaign = useCallback((targetCampaign) => {
+    if (!targetCampaign || targetCampaign.id === activeCampaignId) return;
+    const id = targetCampaign.id;
     setPlayerPreview('');
     setSyncStatus(targetCampaign?.isRemote ? 'syncing' : 'local');
     setSyncNotice('');
@@ -1703,7 +1717,11 @@ export function GameProvider({ children }) {
           });
       }
     }
-  }, [activeCampaignId, campaigns, authUser]);
+  }, [activeCampaignId, authUser]);
+
+  const switchCampaign = useCallback(id => {
+    activateCampaign(campaigns.find(c => c.id === id));
+  }, [activateCampaign, campaigns]);
 
   const updateAccountProfile = useCallback(async (displayName) => {
     if (!supabase || !authUser) return { ok: false, error: 'El perfil no está conectado.' };
@@ -2038,29 +2056,84 @@ export function GameProvider({ children }) {
     }
   }, [authReady, authUser]);
 
-  const signInAccount = useCallback(async ({ email, password }) => {
+  const pendingForCampaign = useCallback(id => Boolean(
+    readPendingState(pendingCampaignStateKeyFor(id)) || readPendingState(pendingPrivateStateKeyFor(id))
+  ), [pendingCampaignStateKeyFor, pendingPrivateStateKeyFor]);
+
+  const removalInProgress = useRef(false);
+  const removeCampaign = async (id, action) => {
+    const target = catalogRef.current.find(c => c.id === id);
+    if (!target || !action || action !== campaignAction(target) || id !== activeCampaignIdRef.current) {
+      return { error: 'La campaña cambió. Vuelve a seleccionarla.' };
+    }
+    if (removalInProgress.current) return { error: 'Ya hay una operación en curso.' };
+    removalInProgress.current = true;
+    try {
+      if (target.isRemote) {
+        if (!authUser || !authReady || !supabase || !navigator.onLine || authUserRef.current?.id !== authUser.id) {
+          return { error: 'Comprueba tu conexión y tu sesión antes de continuar.' };
+        }
+        if (pendingForCampaign(id) || syncReview || syncStatus === 'pending') {
+          return { error: 'Hay cambios sin guardar. Sincroniza la campaña antes de continuar.' };
+        }
+        const { error } = await supabase.rpc(action === 'leave' ? 'leave_campaign' : 'delete_my_campaign', { cid: id });
+        if (error) {
+          if (isMissingAssignmentSnapshotRpc(error)) return { error: 'Falta activar la gestión de bajas en Supabase. Pide al administrador que aplique supabase_campaign_removal.sql.' };
+          if (error.code === '42501') return { error: 'Tu cuenta no tiene permiso para esta operación. Actualiza la lista de campañas.' };
+          return { error: 'No se pudo confirmar la operación. Comprueba la conexión y actualiza la lista.' };
+        }
+        if (authUserRef.current?.id !== authUser.id) return { error: 'La sesión cambió. Actualiza la lista de campañas.' };
+        accountCampaignsRequestRef.current++;
+        setAccountCampaignsStatus('ready');
+      }
+      const remaining = withoutCampaign(catalogRef.current, id);
+      const next = remaining.find(c => !c.isRemote) || remaining[0];
+      let cleanupFailed = false;
+      try {
+        localStorage.setItem(CAMPAIGNS_KEY, JSON.stringify(remaining));
+      } catch {
+        if (!target.isRemote) return { error: 'No se pudo guardar la lista de campañas. Revisa el almacenamiento del navegador.' };
+        cleanupFailed = true;
+      }
+      setCampaigns(remaining);
+      if (id === activeCampaignIdRef.current) activateCampaign(next);
+      for (const setter of [setCampaignStates, setPrivateCampaignStates, setRollHistoryByCampaign, setPartyChecks, setTableHeroIds]) {
+        setter(current => omitCampaign(current, id));
+      }
+      clearPendingCampaignCharacterSetup(id);
+      try {
+        clearCampaignStorage(localStorage, target, combatUserId, characters);
+        sessionStorage.removeItem('dd5e-dm-area-v1-' + id);
+        if (authUser) {
+          const mapping = readAccountMigrationMap(authUser.id);
+          for (const [localId, copy] of Object.entries(mapping)) {
+            if (localId === id || copy?.remoteId === id) delete mapping[localId];
+          }
+          saveAccountMigrationMap(authUser.id, mapping);
+        }
+        if (action !== 'leave') {
+          const { deleteCampaignPdfs } = await import('../utils/pdfStore');
+          await deleteCampaignPdfs(id);
+        }
+      } catch {
+        cleanupFailed = true;
+      }
+      return { ok: true, cleanupFailed };
+    } catch {
+      return { error: 'No se pudo confirmar la operación. Actualiza la lista antes de reintentar.' };
+    } finally {
+      removalInProgress.current = false;
+    }
+  };
+
+  const signInAccount = useCallback(async ({ email, password, confirmedKey }) => {
     if (!isSupabaseConfigured || !supabase || !authReady) {
       return { ok: false, error: 'La conexión segura todavía no está lista. Inténtalo de nuevo.' };
     }
     const normalizedEmail = String(email || '').trim().toLowerCase();
     if (!normalizedEmail || !password) return { ok: false, error: 'Escribe tu correo y contraseña.' };
-    if (authUser?.is_anonymous) {
-      const hasRemoteCampaign = campaigns.some((campaign) => campaign.isRemote);
-      const hasPendingRemoteChanges = campaigns.some((campaign) => campaign.isRemote && (
-        readPendingState(pendingCampaignStateKeyFor(campaign.id)) ||
-        readPendingState(pendingPrivateStateKeyFor(campaign.id))
-      ));
-      if (shouldBlockExternalAccountSwitch({
-        isAnonymous: true,
-        hasRemoteCampaign,
-        hasPendingRemoteChanges,
-      })) {
-        return {
-          ok: false,
-          error: 'Este navegador ya tiene una sesión invitada vinculada a campañas compartidas. Vincula esa sesión a una cuenta o guarda y transfiere sus campañas antes de entrar con otra cuenta.',
-        };
-      }
-    }
+    const warning = guestSwitchWarning(authUser, campaigns, pendingForCampaign, confirmedKey);
+    if (warning) return { ok: false, warning };
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: normalizedEmail,
@@ -2074,9 +2147,9 @@ export function GameProvider({ children }) {
     } catch (error) {
       return { ok: false, error: accountAuthMessage(error) };
     }
-  }, [pendingCampaignStateKeyFor, pendingPrivateStateKeyFor, authReady, authUser, campaigns]);
+  }, [pendingForCampaign, authReady, authUser, campaigns]);
 
-  const signInWithGoogle = useCallback(async (mode = 'login') => {
+  const signInWithGoogle = useCallback(async (mode = 'login', confirmedKey) => {
     const flowMode = mode === 'link' ? 'link' : 'login';
     if (!isSupabaseConfigured || !supabase || !authReady || !authUser) {
       return { ok: false, error: 'La conexión segura todavía no está lista. Inténtalo de nuevo.' };
@@ -2084,22 +2157,9 @@ export function GameProvider({ children }) {
     if (flowMode === 'link' && !authUser.is_anonymous) {
       return { ok: false, error: 'La sesión ya está vinculada a una cuenta.' };
     }
-    if (flowMode === 'login' && authUser.is_anonymous) {
-      const hasRemoteCampaign = campaigns.some((campaign) => campaign.isRemote);
-      const hasPendingRemoteChanges = campaigns.some((campaign) => campaign.isRemote && (
-        readPendingState(pendingCampaignStateKeyFor(campaign.id)) ||
-        readPendingState(pendingPrivateStateKeyFor(campaign.id))
-      ));
-      if (shouldBlockExternalAccountSwitch({
-        isAnonymous: true,
-        hasRemoteCampaign,
-        hasPendingRemoteChanges,
-      })) {
-        return {
-          ok: false,
-          error: 'Este navegador tiene una sesión invitada vinculada a campañas compartidas. Vincula primero esa sesión a Google; entrar con otra cuenta podría quitarte el acceso a esta partida.',
-        };
-      }
+    if (flowMode === 'login') {
+      const warning = guestSwitchWarning(authUser, campaigns, pendingForCampaign, confirmedKey);
+      if (warning) return { ok: false, warning };
     }
 
     const flow = { mode: flowMode, userId: flowMode === 'link' ? authUser.id : null };
@@ -2120,7 +2180,7 @@ export function GameProvider({ children }) {
       try { sessionStorage.removeItem(GOOGLE_AUTH_FLOW_KEY); } catch { /* La sesión no se altera. */ }
       return { ok: false, error: accountAuthMessage(error) };
     }
-  }, [pendingCampaignStateKeyFor, pendingPrivateStateKeyFor, authReady, authUser, campaigns]);
+  }, [pendingForCampaign, authReady, authUser, campaigns]);
 
   const completeGoogleAccountFlow = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) {
@@ -2203,7 +2263,7 @@ export function GameProvider({ children }) {
     if (error) return { ok: false, error: accountAuthMessage(error) };
 
     const localCampaigns = campaigns.filter((campaign) => !campaign.isRemote);
-    const fallback = localCampaigns[0] || { id: 'baldur', name: 'La Caída de Baldur', role: 'local', isRemote: false };
+    const fallback = localCampaigns[0] || emptyLocalCampaign();
     setCampaigns(localCampaigns.length ? localCampaigns : [fallback]);
     setActiveCampaignId(fallback.id);
     setCharacters(loadCharacters(fallback.id));
@@ -2589,6 +2649,7 @@ export function GameProvider({ children }) {
     },
     tableSelection,
     switchCampaign,
+    removeCampaign,
     createCampaign,
     joinCampaignByCode,
     renewCampaignInvite,

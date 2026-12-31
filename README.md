@@ -16,8 +16,9 @@ Funciona en el teléfono y en la computadora. Puede usarse sola, guardando todo 
 8. Ejecuta `supabase_user_profiles.sql` para crear perfiles visibles y preferencias de continuidad.
 9. Ejecuta la versión actual de `supabase_character_assignments.sql` para activar la asignación, la creación segura de fichas y la lectura filtrada del roster en campañas compartidas.
 10. Ejecuta `supabase_user_activity.sql` para solicitudes, creación de fichas por jugadores, actividad y continuidad de vista.
-11. En Supabase Auth, habilita el proveedor Email y agrega la URL de tu app y `{URL}/cuenta/recuperar` a **Redirect URLs**. Conserva **Allow anonymous sign-ins** para que siga disponible el modo invitado.
-12. Arranca con `npm run dev`.
+11. Ejecuta `supabase_campaign_removal.sql` para que el propietario pueda eliminar su campaña compartida y cada participante pueda salir de las ajenas.
+12. En Supabase Auth, habilita el proveedor Email y agrega la URL de tu app y `{URL}/cuenta/recuperar` a **Redirect URLs**. Conserva **Allow anonymous sign-ins** para que siga disponible el modo invitado.
+13. Arranca con `npm run dev`.
 
 ### Habilitar acceso con Google
 
@@ -30,7 +31,9 @@ El botón aparece al abrir el registro o el inicio de sesión si Supabase confir
 5. En **Authentication → URL Configuration → Redirect URLs**, agrega el callback de la app en local (`http://localhost:<puerto-vite>/cuenta/google`) y en producción (`https://<dominio-vercel>/cuenta/google`). El código usa el origen desde el que se abrió la app.
 6. Para el botón de **Crear cuenta y guardar partida**, habilita **Manual Linking** en la configuración de Auth de Supabase. Esta opción permite vincular Google a la identidad invitada actual y conservar el ID de usuario y las campañas.
 
-El botón de “Ya tengo cuenta” inicia una sesión Google separada. Si el navegador invitado ya contiene campañas compartidas, la app bloquea ese cambio para no perder el acceso; primero vincula esa sesión con Google. Vincular una identidad existente a otra cuenta no combina automáticamente las campañas.
+Al entrar con correo o Google desde una sesión invitada con campañas compartidas, puedes cancelar o elegir **Entrar de todas formas**. Las campañas locales se conservan. Las compartidas siguen asociadas a la identidad invitada y se puede perder su acceso, incluidos los cambios pendientes. Para conservar esa identidad, usa **Crear cuenta** antes de cambiar de sesión.
+
+En **Campañas**, selecciona la partida y revisa su nombre. Puedes descargar un respaldo antes de confirmar la eliminación. Una campaña local se borra de este dispositivo. El propietario de una compartida la elimina para todo el grupo. Un jugador solo puede salir y sus fichas quedan disponibles para el DM. Si era la última campaña, se abre una partida local vacía.
 
 Si ya tienes el esquema y el combate actualizados, ejecuta `supabase_accounts.sql` en el SQL Editor. Esta función solo devuelve las campañas de las que la sesión actual ya es miembro; no incluye estado privado ni datos de invitación.
 
@@ -196,4 +199,4 @@ Una identidad anónima vive en el navegador. Si se borran los datos o se cambia 
 ## Otros archivos del proyecto
 
 - `prototype/`: maquetas y capturas, aparte de la app. No se usan en producción.
-- La base de datos se configura, en orden, con `supabase_schema.sql`, `supabase_improvements.sql`, `supabase_combat.sql`, `supabase_accounts.sql`, `supabase_user_profiles.sql`, la versión actualizada de `supabase_character_assignments.sql` y `supabase_user_activity.sql`. En instalaciones existentes vuelve a ejecutar la versión actual de `supabase_character_assignments.sql`; no vuelvas a aplicar el esquema base aisladamente porque puede restaurar funciones o permisos anteriores. Coordina la migración con el cliente actualizado.
+- Sigue el orden de SQL en **Empezar**. Si ya tienes todas las migraciones hasta `supabase_user_activity.sql`, aplica solo `supabase_campaign_removal.sql`. Evita volver a aplicar el esquema base aisladamente porque puede restaurar funciones o permisos anteriores.

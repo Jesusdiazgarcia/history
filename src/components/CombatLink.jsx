@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { combatDeviceId } from '../utils/combatDevice';
 import { createCombatEventReader, playSound } from '../utils/gameSound';
 import { CardArt, LifeFill } from './GameArt';
 import { announceCritical } from '../utils/gameArt';
@@ -14,8 +15,7 @@ import './CombatLink.css';
 import { useLink } from './useLink';
 import { teamStep } from '../utils/cooperativeActions';
 import { turnSpells, spellCosts } from '../utils/combatSession';
-import { attackDamage, canAct, sneakDice, spellSave, turnActions } from '../utils/turnOptions';
-import { visibleOnMap } from '../utils/tactics';
+import { attackDamage, canAct, sneakDice, spellSave, turnActions, visibleTargets } from '../utils/turnOptions';
 import { announceMechanic } from '../utils/contextualLearning';
 import Whispers from './Whispers';
 import MechanicHelp from './MechanicHelp';
@@ -38,14 +38,7 @@ export function Chronicle({ session }) {
   </details>;
 }
 
-function deviceId() {
-  const key = 'dd5e-combat-device';
-  const id = localStorage.getItem(key) || crypto.randomUUID();
-  localStorage.setItem(key, id);
-  return id;
-}
-
-export function PlayerCombat({ hero, heroes, target, changeTarget }) {
+export function PlayerCombat({ hero, heroes, target, changeTarget, initialAttack = 0, pickDestination }) {
   const { updateCharacter, partyCheck, submitPartyCheckResult, activeCampaign, combatUserId } = useGame();
   const { session: s, table, send, requestDiceRoll, toast } = useLink();
   const [readEvents] = useState(() => createCombatEventReader(s.log));
@@ -55,7 +48,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
     if (cues.length) playSound(cues);
     if (fresh.some(event => event.critical)) announceCritical();
   }, [s.log, readEvents]);
-  const [localDevice] = useState(deviceId);
+  const [localDevice] = useState(combatDeviceId);
   const device = activeCampaign?.isRemote ? combatUserId : localDevice;
   const [busy, setBusy] = useState(false);
   const [gold, setGold] = useState(1);
@@ -64,7 +57,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const [slot, setSlot] = useState('');
   const [sneak, setSneak] = useState(false);
   const [note, setNote] = useState('');
-  const [selection, select] = useState('');
+  const [selection, select] = useState(String(initialAttack));
   const more = useRef(null);
   const [allyId, setAlly] = useState('');
   const [consume, setConsume] = useState(false);
@@ -124,8 +117,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
   const castable = spells.filter(sp => !/reacci|reaction/i.test(sp.time));
   const inventory = hero.inventory || [];
   const tradable = [...inventory, ...(hero.coins?.po > 0 ? [{ name: 'Monedas de oro', money: true }] : [])];
-  const visible = table.combatants.filter(t => t.kind === 'hero' || visibleOnMap(table.map, t.id));
-  const enemies = visible.filter(t => t.kind === 'enemy' && !t.protectedTarget && t.healthStatus !== 'Caído');
+  const { visible, enemies } = visibleTargets(table);
   const actionKinds = turnActions(hero,entry,{enemies:enemies.length, allies:allies.length, spells:castable, tradable});
   const choice = actionKinds.includes(preferred) ? preferred : actionKinds[0];
   const options = choice === 'attack' ? hero.attacks : choice === 'spell' ? castable :
@@ -177,6 +169,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       more.current.open = false;
       more.current.querySelector('summary')?.focus();
     }
+    if (kind === 'move') pickDestination?.();
   };
   const card = kind => <button type="button" className="action-card" key={kind} aria-pressed={choice === kind}
     onClick={() => selectAction(kind)}><CardArt action={kind}/><span className="action-card__title">{labels[kind]}</span><small className="action-card__cost">{actionCost(kind)}</small></button>;
@@ -288,7 +281,8 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
             : 'border-semantic-danger/40 bg-semantic-danger/10 text-semantic-danger'
       }`}>
         {latestResolvedOwn.status === 'aprobada'
-          ? `Última acción aprobada: ${labels[latestResolvedOwn.kind] || 'Acción'}.`
+          ? (latestResolvedOwn.kind === 'attack' && s.log.find(event => event.id === latestResolvedOwn.id)?.text) ||
+            `Última acción aprobada: ${labels[latestResolvedOwn.kind] || 'Acción'}.`
           : latestResolvedOwn.status === 'procesada'
             ? `Última acción procesada: ${labels[latestResolvedOwn.kind] || 'Acción'}.`
             : latestResolvedOwn.status === 'deshecha'
@@ -351,15 +345,16 @@ export function PlayerCombat({ hero, heroes, target, changeTarget }) {
       </details></>}
       {selected?.money && <label>Oro disponible · {hero.coins.po} PO<input type="number" min="1" max={hero.coins.po} value={gold} onChange={e => setGold(Number(e.target.value))}/></label>}
       {reason && prompt !== reason && <p role="status">{reason}</p>}
-      {choice==='move' && table.map && <p>Describe el destino. El DM mueve la miniatura y el mapa descuenta el recorrido.</p>}
+      {choice==='move' && table.map && !pickDestination && <p>Describe el destino. El DM mueve la miniatura y el mapa descuenta el recorrido.</p>}
       {choice === 'item' && <label><input type="checkbox" checked={consume} onChange={e => setConsume(e.target.checked)}/> Consumir una unidad</label>}
       {needAlly && (ally ? <AppSelect ariaLabel="Aliado" value={ally.id} options={allies.map(a => ({value:a.id,label:a.name}))} onChange={setAlly}/> : <p>No hay aliados presentes.</p>)}
       {choice === 'attack' && <AppSelect ariaLabel="Objetivo del ataque" value={target?.id || ''}
         options={[{value:'', label:'Elegir objetivo'}, ...enemies.map(t => ({ value:t.id, label:t.name }))]}
         onChange={value => { if (value !== (target?.id || '')) { const nextId = value || target?.id; if (nextId) changeTarget(nextId); } }}/>}
-      <input placeholder="Describe tu acción" aria-label="Descripción de la acción" value={note} maxLength={140} onChange={e => setNote(e.target.value)}/>
+      {!(choice==='move' && pickDestination) && <input placeholder="Describe tu acción" aria-label="Descripción de la acción" value={note} maxLength={140} onChange={e => setNote(e.target.value)}/>}
       <div className="flex flex-wrap gap-xs">
-        {choice && <button className="primary grow" disabled={!!blocked} onClick={() => submit(choice)}>{entry[field] ? 'Ya utilizada' : choice === 'attack' ? 'Tirar y proponer' : 'Proponer acción'}</button>}
+        {choice==='move' && pickDestination ? <button className="primary grow" onClick={pickDestination}>Elegir destino en el tablero</button> :
+          choice && <button className="primary grow" disabled={!!blocked} onClick={() => submit(choice)}>{entry[field] ? 'Ya utilizada' : choice === 'attack' ? 'Tirar y proponer' : 'Proponer acción'}</button>}
         <button disabled={busy || reactionOpen(s, table)} onClick={() => {
           const warning = step?.advantage ? 'La ventaja por ayuda caducará.' : !entry.actionUsed && !unavailable ? 'Todavía tienes tu acción principal.' : '';
           if (warning) setConfirmEndMessage(`${warning} ¿Finalizar el turno?`);

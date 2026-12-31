@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useGame } from '../../context/GameContext';
 import { effectiveRollMode } from '../../utils/character';
-import { monsterProfile } from '../../utils/monsterRules';
+import { monsterCheck } from '../../utils/monsterOptions';
 import { actionPlan, resolveSubclassAction } from '../../utils/subclassActions';
 import { attackStillHits, modifierLabel, modifierOptionsFor } from '../../utils/subclassReactions';
 
 function SavePrompt({ entry, check, resolve }) {
   const { requestDiceRoll } = useGame();
-  const [bonus,setBonus] = useState(check.ability === 'con' ? monsterProfile(entry).conSave || 0 : 0);
+  const [bonus,setBonus] = useState(monsterCheck(entry,check.ability).bonus ?? 0);
   const [busy,setBusy] = useState(false);
   async function roll() {
     setBusy(true);

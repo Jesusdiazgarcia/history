@@ -8,7 +8,8 @@ import Camp from '../components/Camp';
 import { settleTokens, closeAttack, visibleOnMap } from '../utils/tactics';
 import DmTools from './combat/DmTools';
 import { SharedMap } from '../components/TacticalBoard';
-import { adjustedDamage, monsterProfile, enraged, damageTypes, phaseTransition, initialForm } from '../utils/monsterRules';
+import { adjustedDamage, monsterProfile, damageTypes, phaseTransition, initialForm } from '../utils/monsterRules';
+import { attackBonus, monsterCheck, selectedWeapon, validMonsterDamage, weaponLabel } from '../utils/monsterOptions';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { combatSnapshot, reverseCombatOperation } from '../utils/combatIntegrity';
 import { areSyncValuesEqual } from '../utils/syncStatus';
@@ -24,7 +25,12 @@ import { announceCritical } from '../utils/gameArt';
 import { applyReward, closeEncounter, emptyLoot, pendingXp, splitRewards, combineRewards, trackParticipation } from '../utils/encounterRewards';
 import ArmorShield from '../components/ArmorShield';
 import CombatDirector from '../components/CombatDirector';
-import { newSession, logEvent, reactionOpen, undoCombatRequests, turnId as sharedTurn, reactionCandidates, turnSpells } from '../utils/combatSession';
+import AttackHistory, { LastAttack } from './combat/AttackHistory';
+import HealthAdjustment from './combat/HealthAdjustment';
+import { useTableClock } from '../components/useTableClock';
+import { startClock, pauseClock } from '../utils/tableClock';
+import { appendAttack, attackRecord } from '../utils/attackRecord';
+import { newSession, logEvent, quickAttackCost, reactionOpen, undoCombatRequests, turnId as sharedTurn, reactionCandidates, turnSpells } from '../utils/combatSession';
 import { attackDamage, extraDamage, sneakDice } from '../utils/turnOptions';
 import { hasFeat } from '../utils/featRules';
 import AppSelect from '../components/AppSelect';
@@ -190,8 +196,13 @@ export default function CombatPage() {
     atkDmg: '1d6+2',
   });
   const [bestiaryQuery, setBestiaryQuery] = useState('');
-  const [turnSeconds, setTurnSeconds] = useState(60);
-  const [timerRunning, setTimerRunning] = useState(false);
+  const [timers, setTimers] = useState({});
+  const clockKey = campaignId + '/' + (encounter.turnId || '');
+  const turnTimer = timers[clockKey] ?? (Object.hasOwn(timers,clockKey) ? null :
+    campaignState.liveTable?.turnId === encounter.turnId ? campaignState.liveTable?.timer : null);
+  const turnSeconds = useTableClock(turnTimer,60);
+  const timerRunning = !!turnTimer?.endsAt && turnSeconds > 0;
+  const setTurnClock = (timer, turn = encounter.turnId) => setTimers({[campaignId + '/' + (turn || '')]:timer});
   const [playerView, setPlayerView] = useState(false);
   const [flippedCombatantId, setFlippedCombatantId] = useState(null);
   const [combatantCardAnimationId, setCombatantCardAnimationId] = useState(null);
@@ -307,19 +318,8 @@ export default function CombatPage() {
   });
 
   useEffect(() => {
-    if (!timerRunning || reviewing) return undefined;
-    const id = setInterval(() => {
-      setTurnSeconds((s) => {
-        if (s <= 1) {
-          setTimerRunning(false);
-          toast('¡Tiempo de turno agotado!', 'danger');
-          return 0;
-        }
-        return s - 1;
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [timerRunning, toast, reviewing]);
+    if (turnTimer?.endsAt && !turnSeconds) toast('¡Tiempo de turno agotado!', 'danger');
+  }, [turnTimer?.endsAt, turnSeconds, toast]);
 
   // Une los héroes del grupo con los combatientes guardados.
   useEffect(() => {
@@ -341,9 +341,9 @@ export default function CombatPage() {
     try {
       localStorage.setItem(STORAGE_KEY(campaignId), JSON.stringify(encounter));
     } catch {
-      /* storage unavailable */
+      toast('No se guardó el encuentro en este dispositivo. Libera espacio antes de recargar.', 'danger');
     }
-  }, [encounter, campaignId]);
+  }, [encounter, campaignId, toast]);
 
   useEffect(() => {
     try {
@@ -525,6 +525,7 @@ export default function CombatPage() {
     ? { scope: signalScope, terrain: encounter.terrain, cells } : null);
 
   const liveTableSnapshot = useMemo(() => createLiveTableSnapshot({
+    timer: turnTimer,
     turnId: encounter.turnId,
     terrain: encounter.terrain,
     mapSignal,
@@ -538,6 +539,7 @@ export default function CombatPage() {
     showConditions: playerDisplaySettings.showConditions,
     showHeroEffects: playerDisplaySettings.showHeroEffects,
   }), [
+    turnTimer,
     sorted,
     encounter.terrain,
     mapSignal,
@@ -651,7 +653,8 @@ export default function CombatPage() {
   }, [campaignId]);
 
   useLayoutEffect(() => {
-    latestCombat.current = { campaignId, encounter, characters };
+    latestCombat.current = { campaignId, encounter, characters,
+      session: sharingForActiveCampaign ? campaignState.combatSession : null, table: liveTableSnapshot };
     const operation = undoStackRef.current.at(-1);
     if (operation && !operation.after) {
       operation.after = combatSnapshot(encounter, characters);
@@ -741,7 +744,7 @@ export default function CombatPage() {
   const initiativeAdvantage = entry => entry.initAdv ||
     (entry.kind === 'hero' && initiativeProfile(heroById[entry.charId]).advantage);
 
-  const rollInitiative = async (answers = {}, confirm, operationId) => {
+  const rollInitiative = async (answers = {}, confirm, operationId, startTimer = false) => {
     if (blockedByReaction()) return false;
     const eligible = turnOrder.filter(entry => isCombatantTurnEligible(entry) && !isOutOfTurn(entry));
     if (!eligible.length) {
@@ -769,6 +772,7 @@ export default function CombatPage() {
     }));
     recordUndo('tirada de iniciativa', operationId);
     const turnId = crypto.randomUUID();
+    if (startTimer || timerRunning) setTurnClock(startClock(60),turnId);
     setEncounter((prev) => {
       const entries = prev.entries.map((entry) => {
         const d20 = resultsById.get(entry.id);
@@ -848,7 +852,7 @@ export default function CombatPage() {
     if (expiringEffects.length) {
       toast(`Terminan: ${expiringEffects.map((effect) => effect.name).join(', ')}`, 'gold');
     }
-    if (timerRunning) setTurnSeconds(60);
+    setTurnClock(timerRunning ? startClock(60) : null,turnId);
   };
 
   const tickFeatures = rounds => {
@@ -1128,11 +1132,13 @@ export default function CombatPage() {
     return id;
   };
 
-  const strike = (entry,target,legendary=false) => {
-    const p = monsterProfile(entry);
-    const bonus = (Number(entry.atkBonus)||0) + (enraged(entry) ? Number(p.phaseBonus) : 0);
-    const pool = attackDamage(null,entry,{name:entry.atkName,dmg:entry.atkDmg});
-    return rollCombatAttack(entry.name,entry.atkName || 'Ataque',bonus,pool.formula,target,entry,legendary);
+  const strike = (entry,target,legendary=false,weapon=selectedWeapon(entry)) => {
+    if (!validMonsterDamage(weapon.damage)) return toast('Revisa los dados de daño en Monstruos.', 'gold');
+    if (target && !legendary && (entry.actionUsed || (entry.strikesUsed||0)>=monsterProfile(entry).strikes)) {
+      return toast('No quedan ataques en este turno.', 'gold');
+    }
+    const pool = attackDamage(null,entry,{name:weapon.name,dmg:weapon.damage});
+    return rollCombatAttack(entry.name,weapon.name || 'Ataque',attackBonus(entry,weapon),pool.formula,target,entry,legendary);
   };
 
   const rollCombatAttack = async (attackerName, atkName, atkBonus, atkDmg, targetHero = null, source = null, legendary = false, criticalMin = 20) => {
@@ -1385,7 +1391,7 @@ export default function CombatPage() {
     ).length;
     const copy = {
       ...resetTurnActions(initialForm(entry)),
-      tile:undefined, spentSkill:false, pendingSaves:[], lastHit:null,
+      tile:undefined, spentSkill:false, abilityState:{}, pendingSaves:[], lastHit:null,
       id: crypto.randomUUID(),
       name: `${base} (${count + 1})`,
       squadKey: entry.squadKey || base,
@@ -1470,9 +1476,7 @@ export default function CombatPage() {
       const shortcutAction = Object.entries(currentShortcuts).find(([, key]) => key && key.toLowerCase() === pressed)?.[0];
       if (shortcutAction === 'startCombat') {
         e.preventDefault();
-        roll();
-        setTurnSeconds(60);
-        setTimerRunning(true);
+        roll({},undefined,undefined,true);
         return;
       }
       if (shortcutAction === 'rollInitiative') {
@@ -1551,7 +1555,7 @@ export default function CombatPage() {
     const hero = heroById[entry.charId];
     const hasWarCaster = hero?.traits?.some(t=>/Conjurador de Guerra|Lanzador en combate/.test(t.name));
     const {mode} = hero ? effectiveRollMode(hero,'save',hasWarCaster?'adv':'normal','con') : {mode:'normal'};
-    const bonus = hero ? saveTotal(hero,'con') : Number(entry.profile?.conSave || 0);
+    const bonus = hero ? saveTotal(hero,'con') : monsterCheck(entry,'con').bonus ?? 0;
     const roll = await requestDiceRoll({title:'Concentración · '+nameOf(entry),mode,dice:mode==='normal'?[20]:[20,20]});
     if (!roll) return;
     const latest = latestCombat.current;
@@ -1700,6 +1704,8 @@ export default function CombatPage() {
     }
   };
 
+  const quickAttackState = quickAttackCost(sharingForActiveCampaign && campaignState.combatSession, liveTableSnapshot,
+    encounter.entries.find(e => e.charId === quickActorId), heroById[quickActorId]);
   const rollQuickCheck = async (event, override = null) => {
     event?.preventDefault();
     const form = override ? { ...quickCheckForm, ...override } : quickCheckForm;
@@ -1712,6 +1718,9 @@ export default function CombatPage() {
     const attack = form.kind === 'attack';
     const selectedAttack = hero.attacks?.[Number(form.attackIndex)];
     const target = encounter.entries.find((entry) => entry.id === form.targetId);
+    const attacker = encounter.entries.find(e=>e.charId===hero.id);
+    const cost = attack && quickAttackCost(sharingForActiveCampaign && campaignState.combatSession,liveTableSnapshot,attacker,hero);
+    if (cost?.error) return toast(cost.error,'gold');
     if (attack && !canChangeHp(target)) {
       toast('Elige un objetivo para el ataque', 'danger');
       return;
@@ -1790,7 +1799,6 @@ export default function CombatPage() {
       hasDisadvantage = false;
     }
     const mode = hasAdvantage === hasDisadvantage ? 'normal' : hasAdvantage ? 'adv' : 'dis';
-    const attacker = encounter.entries.find(e=>e.charId===hero.id);
     const weapon = {...selectedAttack,dmg:String(form.damage || '').trim() || selectedAttack?.dmg || '1d8'};
     const attackPool = attackDamage(hero,{...attacker,currentTurnId:encounter.turnId,targetTile:target?.tile},
       weapon,form.sneak && mode!=='dis',encounter.terrain);
@@ -1812,11 +1820,10 @@ export default function CombatPage() {
     const targetArmorClass = attack
       ? Number(targetHero?.ac ?? target?.ac ?? 10) + (target?.shieldActive ? 5 : 0)
       : Math.max(1, Number(form.dc) || 10);
-    const cover = attack && !(selectedAttack?.ranged && hasFeat(hero, 'tirador-certero'))
-      ? Number(target?.cover) || 0 : 0;
+    const cover = attack ? featCover(hero, selectedAttack, Number(target?.cover) || 0) : 0;
     const dc = targetArmorClass + cover;
     const attackResult = attack
-      ? resolveAttackRoll(natural, bonus, targetArmorClass, featCover(hero, selectedAttack, cover), attackCriticalMinimum(hero, selectedAttack))
+      ? resolveAttackRoll(natural, bonus, targetArmorClass, cover, attackCriticalMinimum(hero, selectedAttack))
       : null;
     const total = attackResult?.total ?? natural + bonus;
     const success = attack
@@ -1846,6 +1853,16 @@ export default function CombatPage() {
       toast('La fórmula de daño no es válida; el impacto se registró sin aplicar daño', 'danger');
     }
 
+    if (attack) {
+      const latest = latestCombat.current;
+      const current = latest.encounter.entries.find(e => e.id === attacker?.id);
+      const updatedCost = quickAttackCost(latest.session,latest.table,current,hero);
+      if (latest.campaignId !== campaignId || latest.encounter.turnId !== encounter.turnId ||
+          latest.encounter.entries.find(e => e.id === target.id) !== target ||
+          current !== attacker || updatedCost.error || updatedCost.field !== cost.field) {
+        return toast('El combate cambió durante la tirada. Revisa el turno y el objetivo.', 'gold');
+      }
+    }
     const result = {
       actorName: hero.name,
       label: attack ? selectedAttack?.name || 'Ataque' : form.kind === 'skill' ? skill.name : `Salvación ${form.ability.toUpperCase()}`,
@@ -1862,8 +1879,10 @@ export default function CombatPage() {
       targetName: target ? nameOf(target) : '',
       damage: damage ? adjustedDamage(target,damage.total,selectedAttack?.type,hero) : null,
     };
+    const operationId = recordUndo(attack ? 'ataque rápido' : 'prueba rápida');
     setQuickCheckResult(result);
     setQuickCheckContext({
+      operationId,
       heroId: hero.id, kind: attack ? 'attack' : form.kind === 'skill' ? 'ability' : 'save',
       label: result.label, natural, dice: result.dice, mode, bonus, total, dc, success, critical, autoFail,
       targetId: target?.id || '', targetName: result.targetName, damageFormula,
@@ -1873,7 +1892,8 @@ export default function CombatPage() {
     });
     if (attack) playSound(attackSound(selectedAttack));
     if (critical && natural !== 20) announceCritical();
-    const operationId = recordUndo(attack ? 'ataque rápido' : 'prueba rápida');
+    if (cost?.field) setEncounter(prev => ({ ...prev, entries: prev.entries.map(e =>
+      e.id === attacker.id ? { ...e, [cost.field]: true } : e) }));
     if (restoreOutcome && restoreHero) {
       const updated = restoreOutcome.characters.find(entry => entry.id === restoreHero.id);
       updateCharacter(restoreHero.id, current => current === restoreHero ? updated : current);
@@ -1895,6 +1915,15 @@ export default function CombatPage() {
         ...(attackPool.greatWeaponMaster ? { lastGreatWeaponMasterTurn: encounter.turnId } : {}),
         ...(attackPool.charger ? { lastChargerTurn: encounter.turnId } : {}),
       }:e)}));
+    }
+    if (attack) {
+      const record = attackRecord({
+        id: operationId, round: encounter.round, actor: hero.name, weapon: result.label,
+        target: { ...target, name: result.targetName }, natural, total, hit: success, critical,
+        damage: result.damage, detail: damage && [damagePool(damageFormula, critical)?.notation,
+          (damage.detail || '[' + damage.rolls.join('+') + ']') + ' = ' + damage.total, selectedAttack?.type].filter(Boolean).join(' · '),
+      });
+      setEncounter(prev => appendAttack(prev, record));
     }
     if (!result.manual) {
       addCombatLog(`${hero.name}: ${result.label} ${total} vs CD ${dc} (${success ? 'éxito' : 'fallo'})${critical ? ' · ¡crítico!' : ''}${mode !== 'normal' ? ` · ${mode === 'adv' ? 'ventaja' : 'desventaja'}` : ''}${autoFail ? ' · fallo automático' : ''}${attack ? ` contra ${result.targetName}` : ''}`);
@@ -1935,6 +1964,7 @@ export default function CombatPage() {
         : !ctx.autoFail && newTotal >= ctx.dc;
       let nowDamage = ctx.damageApplied;
       let hitTarget = null;
+      let damageDetail;
       const operationId = crypto.randomUUID();
       if (ctx.kind === 'attack' && nowSuccess && !ctx.success) {
         const pool = damagePool(ctx.damageFormula, ctx.critical);
@@ -1947,9 +1977,14 @@ export default function CombatPage() {
         const damage = rollDamageFormula(ctx.damageFormula, ctx.critical, damageRoll?.rolls || null) ||
           parseAndRollFormula(ctx.damageFormula, ctx.critical, damageRoll?.rolls || null);
         hitTarget = encounter.entries.find(item => item.id === ctx.targetId) || null;
-        if (damage && hitTarget) nowDamage = adjustedDamage(hitTarget, damage.total, ctx.damageType, modifierHero);
+        if (!damage || !hitTarget) return toast('Revisa el objetivo y la fórmula de daño.', 'danger');
+        nowDamage = adjustedDamage(hitTarget, damage.total, ctx.damageType, heroById[ctx.heroId]);
+        damageDetail = [pool?.notation, damage.detail || '[' + damage.rolls.join('+') + ']', ctx.damageType].filter(Boolean).join(' · ');
       }
-      recordUndo('modificador · ' + option.action.title);
+      if (ctx.kind === 'attack' && !latestCombat.current.encounter.attackRecords?.some(item => item.id === ctx.operationId)) {
+        return toast('Este ataque ya no está en el encuentro.', 'gold');
+      }
+      recordUndo('modificador · ' + option.action.title, operationId);
       const updated = outcome.characters.find(character => character.id === modifierHero.id);
       updateCharacter(modifierHero.id, current => current === modifierHero ? updated : current);
       if (option.needsReaction) {
@@ -1960,6 +1995,13 @@ export default function CombatPage() {
         const attackerEntry = encounter.entries.find(item => item.charId === ctx.heroId);
         changeHp(hitTarget, -nowDamage, false, ctx.critical, attackerEntry?.id, null,
           { heroId: ctx.heroId, operationId });
+      }
+      if (ctx.kind === 'attack') {
+        const record = attackRecord({ id:ctx.operationId, round:encounter.round, actor:heroById[ctx.heroId]?.name,
+          weapon:ctx.label, target:hitTarget || {name:ctx.targetName}, natural:ctx.natural, total:newTotal,
+          hit:nowSuccess, critical:ctx.critical, damage:nowDamage, detail:damageDetail });
+        setEncounter(prev => ({ ...prev, attackRecords:prev.attackRecords.map(item =>
+          item.id === ctx.operationId ? { ...record, title:item.title, round:item.round } : item) }));
       }
       const appliedEntry = { heroId: option.heroId, actionKey: option.actionKey, action: option.action.title };
       setQuickCheckResult(previous => previous ? { ...previous, total: newTotal, success: nowSuccess,
@@ -2188,6 +2230,9 @@ export default function CombatPage() {
           xp: entry.xp,
           companionOf: entry.companionOf,
           profile:entry.profile,
+          speed:entry.speed,
+          selectedAttackId:entry.selectedAttackId,
+          attackInfo:entry.attackInfo,
           side: entry.side,
           lair: entry.lair,
           initBonus: entry.initBonus,
@@ -2306,8 +2351,7 @@ export default function CombatPage() {
     }));
     setEncounter(closeEncounter(encounter));
     if (activeCampaign?.isRemote) toast('Sincronizando el cierre con la campaña…', 'gold');
-    setTimerRunning(false);
-    setTurnSeconds(60);
+    setTurnClock(null,'');
     setLootForm(emptyLoot);
     setSelectedTargets([]);
     setNpcTargetId('');
@@ -2354,7 +2398,10 @@ export default function CombatPage() {
     { id: 'prepare', label: 'Preparar encuentro', icon: 'add_circle', run: openBestiary },
     { id: 'initiative', label: 'Tirar iniciativa', icon: 'casino', run: () => rollInitiative(), disabled: !turnOrder.length },
     { id: 'turn', label: 'Siguiente turno', icon: 'skip_next', run: () => stepTurn(1), disabled: !turnOrder.length },
-    { id: 'finish', label: 'Finalizar encuentro', icon: 'flag', run: () => setFinishing(campaignId), disabled: !canFinish },
+    { id: 'finish', label: 'Finalizar encuentro', icon: 'flag', run: () => {
+      if (timerRunning) setTurnClock({...pauseClock(turnTimer), reviewing:true});
+      setFinishing(campaignId);
+    }, disabled: !canFinish },
   ];
   const primary = actions.find(action => action.id === phase);
   const runPrimary = () => {
@@ -2532,14 +2579,18 @@ export default function CombatPage() {
           {...{encounter,heroById,nameOf,setEncounter,recordUndo,setCover,strike,changeHp,toggleCondition,mapSignal,onSignal}}/>}
         {canFinish && victory && <Victory result={victory} onDismiss={() => setVictoryId(null)} />}
         {reviewing && <EncounterResults encounter={encounter} heroes={characters} present={presentCharacters}
-          milestones={campaignState.progression === 'milestones'} loot={lootForm} onCancel={() => setFinishing(null)} onConfirm={finishEncounter}
+          milestones={campaignState.progression === 'milestones'} loot={lootForm} onCancel={() => {
+            if (turnTimer?.reviewing && turnSeconds) setTurnClock(startClock(60,turnSeconds));
+            setFinishing(null);
+          }} onConfirm={finishEncounter}
           busy={sharingForActiveCampaign && Object.keys(campaignState.combatSession?.reservations || {}).length > 0} />}
+        {!playerView && <LastAttack record={encounter.attackRecords?.[0]}/>}
         {!playerView && sharingForActiveCampaign && campaignState.combatSession && campaignState.liveTable &&
           campaignState.liveTable.turnId === (encounter.turnId || '') && (
-          <CombatDirector key={campaignState.combatSession.id} heroes={heroById} entries={sorted}
+          <CombatDirector key={campaignState.combatSession.id} heroes={heroById} entries={sorted} terrain={encounter.terrain}
             setEncounter={setEncounter} recordUndo={recordUndo} changeHp={changeHp}
             stepTurn={stepTurn} initiative={rollInitiative} near={DISTANCES[0]}
-            receiptIds={encounter.receipts || []} dcById={encounter.privateDC || {}} />
+            receiptIds={encounter.receipts || []} dcById={encounter.privateDC || {}} attackRecords={encounter.attackRecords} />
         )}
         {playerView && (
           <div className="mb-md flex flex-col gap-xs rounded-lg border border-semantic-magic/40 bg-semantic-magic/10 px-sm py-sm sm:flex-row sm:items-center sm:justify-between sm:gap-sm sm:px-md">
@@ -3438,7 +3489,7 @@ export default function CombatPage() {
                         </div>
                       )}
 
-                      {!playerView && entry.kind === 'npc' && entry.atkDmg && (
+                      {!playerView && entry.kind === 'npc' && selectedWeapon(entry).damage && (
                         <div className="flex flex-wrap items-end gap-sm">
                           {active && (
                             <label className="flex flex-col gap-xs text-label-sm text-text-secondary">
@@ -3464,7 +3515,7 @@ export default function CombatPage() {
                             onClick={() => strike(entry,active ? npcTarget : null)}
                             className="px-2 py-0.5 rounded bg-surface-2 border border-semantic-danger/40 text-semantic-danger text-label-sm font-semibold hover:bg-semantic-danger/15 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
-                            {entry.atkName || 'Ataque'} ({signed(entry.atkBonus ?? 0)} · {entry.atkDmg})
+                            {weaponLabel(entry)}
                             {active && ` → ${npcTarget?.name || 'elige objetivo'}`}
                           </button>
                         </div>
@@ -3670,6 +3721,9 @@ export default function CombatPage() {
                                       pct={entry.kind === 'npc' && playerView ? (pct === 0 ? 0 : 100) : hero ? hpPct(hero) : pct}
                                       tone={hero ? hpBarClass(hero) : hpToneClass(pct)} />
                                   </div>
+                                  {!playerView && canChangeHp(entry) &&
+                                    <HealthAdjustment key={`${campaignId}-${entry.id}-${encounter.turnId}`}
+                                      name={cardName} onChange={amount => changeHp(entry, amount)} />}
                                 </>
                               )}
                             </div>
@@ -4001,8 +4055,7 @@ export default function CombatPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (turnSeconds === 0) setTurnSeconds(60);
-                      setTimerRunning((r) => !r);
+                      setTurnClock(timerRunning ? pauseClock(turnTimer) : startClock(60,turnSeconds || 60));
                     }}
                     className="px-sm py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-text-primary hover:border-accent-gold/50"
                   >
@@ -4011,8 +4064,7 @@ export default function CombatPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setTimerRunning(false);
-                      setTurnSeconds(60);
+                      setTurnClock(null);
                     }}
                     className="px-sm py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-text-secondary hover:text-accent-gold"
                   >
@@ -4124,7 +4176,11 @@ export default function CombatPage() {
                       />
                     </label>
                   )}
-                  <button type="submit" className="col-span-2 py-sm rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold">Tirar y resolver</button>
+                  {quickCheckForm.kind === 'attack' && <p className="col-span-2 text-label-sm text-text-secondary">
+                    {quickAttackState.error || (quickAttackState.field ? 'Usa la acción del personaje, incluso si falla.' : 'El DM controla el gasto de acción.')}
+                  </p>}
+                  <button type="submit" disabled={quickCheckForm.kind === 'attack' && !!quickAttackState.error}
+                    className="col-span-2 py-sm rounded bg-accent-gold text-on-accent-gold text-label-sm font-semibold disabled:opacity-50">Tirar y resolver</button>
                 </form>
                 <form
                   onSubmit={(event) => {
@@ -4736,7 +4792,7 @@ export default function CombatPage() {
             <details className="bg-surface-1 border-subtle rounded-lg p-md group">
               <summary className="flex items-center justify-between cursor-pointer list-none">
                 <span className="epic-heading text-title-md text-accent-gold">
-                  Registro ({(encounter.log || []).length})
+                  Registro del encuentro
                 </span>
                 <Icon
                   name="expand_more"
@@ -4744,9 +4800,10 @@ export default function CombatPage() {
                   className="text-text-secondary group-open:rotate-180 transition-transform"
                 />
               </summary>
+              <AttackHistory records={encounter.attackRecords} />
               <div className="mt-sm flex flex-col gap-1 max-h-48 overflow-y-auto text-label-sm text-text-secondary">
                 {(encounter.log || []).length === 0 ? (
-                  <p>Sin eventos registrados.</p>
+                  !encounter.attackRecords?.length && <p>Sin eventos registrados.</p>
                 ) : (
                   (encounter.log || []).map((entryText, idx) => (
                     <div key={idx} className="py-0.5 border-b border-outline/20 last:border-0">

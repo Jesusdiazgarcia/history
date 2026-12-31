@@ -1,9 +1,9 @@
 import { ConditionChange, LifeFill } from '../components/GameArt';
 import { playSound } from '../utils/gameSound';
-import { turnId } from '../utils/combatSession';
+import { isReaction, propose, turnId } from '../utils/combatSession';
 import PlayGuide from '../components/PlayGuide';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icon';
 import { CampaignSyncBadge } from '../components/CampaignSharingStatus';
 import RarityBadge from '../components/RarityBadge';
@@ -13,10 +13,11 @@ import BeginnerTip from '../components/BeginnerTip';
 import { dedupePublishedRecaps, resolvePlayerTableStatus } from '../utils/tableStatus';
 import { useReturn, useVisitState } from '../utils/navigation';
 import { PlayerCombat } from '../components/CombatLink';
+import { combatDeviceId } from '../utils/combatDevice';
 import Camp from '../components/Camp';
 import { SharedMap } from '../components/TacticalBoard';
 import { visibleOnMap } from '../utils/tactics';
-import { remainingMovement } from '../utils/turnOptions';
+import { canAct, remainingMovement } from '../utils/turnOptions';
 import CampaignStats from '../components/CampaignStats';
 import CooperativeActions from '../components/CooperativeActions';
 import DeedsHistory from '../components/DeedsHistory';
@@ -118,6 +119,7 @@ const normalizeLiveCombatant = (turn, index, liveTable) => {
 export default function TablePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { state: transfer } = useLocation();
   const previewMode = searchParams.get('preview') === 'dm';
   const goBack = useReturn(previewMode ? '/dm' : '/');
   const projectorMode = searchParams.get('projector') === '1';
@@ -151,6 +153,8 @@ export default function TablePage() {
     : readLocalJson(alertStorageKey, DEFAULT_ALERT_SETTINGS);
   const lastActiveTurnId = useRef(undefined);
   const journalInputRef = useRef(null);
+  const moveButton = useRef(null);
+  const [localDevice] = useState(combatDeviceId);
   const sharedNotesRef = useRef(null);
   const [journalDraft, setJournalDraft] = useState('');
   const [journalTag, setJournalTag] = useState('Pista');
@@ -522,6 +526,37 @@ export default function TablePage() {
   const playerAreaVisibility = (area) => (playerArea === area ? 'contents' : 'hidden');
   const showCombatActions = !previewMode && !projectorMode && selectedCharacter && liveTable?.combatants &&
     campaignState.combatSession && campaignState.combatSession.mode !== 'manual';
+  const session = campaignState.combatSession;
+  const device = activeCampaign?.isRemote ? combatUserId : localDevice;
+  const canMove = showCombatActions && liveTable.moveByCell && myEntry && device &&
+    liveTable.activeCharacterId === selectedCharacter.id && session.claims[selectedCharacter.id] === device &&
+    liveTable.map?.tokens?.some(t=>t.id===myEntry.id) && canAct(selectedCharacter,myEntry) &&
+    remainingMovement(selectedCharacter,myEntry)>0 && !Object.values(session.proposals).some(p =>
+      !p.status && p.hero===selectedCharacter.id && p.turn===turnKey && !isReaction(p.kind));
+  const requestMove = target => {
+    const proposal = {id:crypto.randomUUID(),hero:selectedCharacter.id,device,kind:'move',turn:turnKey,target};
+    updateCampaignState(current => current.combatSession?.id===session.id && current.liveTable
+      ? {combatSession:propose(current.combatSession,current.liveTable,proposal)} : {});
+  };
+  const pickDestination = () => {
+    moveButton.current?.click();
+    moveButton.current?.focus({preventScroll:true});
+    moveButton.current?.scrollIntoView({block:'center'});
+  };
+  const intent = transfer?.attack;
+  const openAttack = showCombatActions && intent && intent.session === campaignState.combatSession.id &&
+    intent.hero === selectedCharacter.id && intent.hero === liveTable.activeCharacterId &&
+    intent.turn === liveTable.turnId && intent.round === liveTable.round &&
+    selectedCharacter.attacks?.[intent.index]?.name === intent.name;
+  useEffect(() => {
+    if (!openAttack) return;
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById('acciones');
+      section?.focus({ preventScroll: true });
+      section?.scrollIntoView({ block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [openAttack]);
 
   return (
     <div className="min-h-screen bg-canvas text-text-primary antialiased">
@@ -789,6 +824,7 @@ export default function TablePage() {
         {liveTable?.map ? (
           <SharedMap key={[campaignId, campaignState.combatSession?.id, selectedCharacter?.id].join(':')}
             table={{ ...liveTable, combatants: participants }}
+            onMove={canMove ? requestMove : undefined} moveButton={moveButton}
             movement={myEntry && !previewMode ? remainingMovement(selectedCharacter, myEntry) : null}
             heroId={selectedCharacter?.id} targetId={selectedCombatTarget?.id}
             onTarget={canTarget ? toggleCombatTarget : undefined} />
@@ -796,8 +832,10 @@ export default function TablePage() {
           <p className="text-label-sm text-text-secondary">El DM aún no comparte el tablero.</p>
         )}
         {showCombatActions && (
-          <section id="acciones" tabIndex={-1} aria-label="Acciones de combate">
-            <PlayerCombat key={campaignState.combatSession.id + selectedCharacter.id} hero={selectedCharacter} heroes={presentCharacters} target={selectedCombatTarget} changeTarget={toggleCombatTarget}/>
+          <section id="acciones" className="scroll-mt-36" tabIndex={-1} aria-label="Acciones de combate">
+            <PlayerCombat key={campaignState.combatSession.id + selectedCharacter.id} initialAttack={openAttack ? intent.index : 0}
+              pickDestination={canMove ? pickDestination : undefined}
+              hero={selectedCharacter} heroes={presentCharacters} target={selectedCombatTarget} changeTarget={toggleCombatTarget}/>
           </section>
         )}
         {!previewMode && !projectorMode && selectedCharacter && <Camp hero={selectedCharacter} heroes={presentCharacters}/>}

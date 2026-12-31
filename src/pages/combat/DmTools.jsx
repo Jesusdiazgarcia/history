@@ -13,6 +13,7 @@ import MonsterPanel from './MonsterPanel';
 import { effectiveRollMode } from '../../utils/character';
 import { isLairAction, matchesConcentration } from '../../utils/combatRules';
 import { hasFeat } from '../../utils/featRules';
+import { movedEntry } from '../../utils/playerMovement';
 
 export default function DmTools({ entries, active, encounter, heroes, heroById, nameOf, setEncounter, offerReaction, session, mapSignal, onSignal,
   recordUndo, setCover, selectArea, setQuick, quick, strike, addLog, changeHp, heroId, setHero, toggleCondition, save }) {
@@ -83,9 +84,7 @@ export default function DmTools({ entries, active, encounter, heroes, heroById, 
       if (!positions.has(e.id)) return e;
       const next = {...e,tile:positions.get(e.id)};
       if (move?.id===e.id && move.cost) {
-        next.movedMeters = (e.movedMeters || 0)+move.cost;
-        next.movementUsed = move.exhausted;
-        next.lastMoveRoute = [move.positions.get(move.id), ...(move.route?.path || [])];
+        return movedEntry(e,move.positions.get(move.id),move.route,move.exhausted);
       }
       return next;
     })}));

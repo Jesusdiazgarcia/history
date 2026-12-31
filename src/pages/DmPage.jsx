@@ -3869,6 +3869,10 @@ export default function DmPage() {
         </div>
         <div hidden={dmArea !== 'mesa' || sessionFocus} className={dmArea === 'mesa' && !sessionFocus ? 'block' : 'hidden'}>
           <DmToolsPanel
+            sceneTimer={campaignState.playerInfo?.sceneTimer}
+            publishTimer={sceneTimer => updateCampaignState(current => ({
+              playerInfo:{...current.playerInfo,sceneTimer},
+            }))}
             activeCampaign={activeCampaign}
             npcs={topics.npcs}
             characters={sessionParticipants}

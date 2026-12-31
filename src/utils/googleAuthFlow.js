@@ -18,10 +18,12 @@ export function getGoogleCallbackUrl(origin) {
   return new URL('/cuenta/google', origin).toString();
 }
 
-export function shouldBlockExternalAccountSwitch({
-  isAnonymous,
-  hasRemoteCampaign,
-  hasPendingRemoteChanges,
-}) {
-  return Boolean(isAnonymous && (hasRemoteCampaign || hasPendingRemoteChanges));
+export function guestSwitchWarning(user, campaigns, hasPending, confirmedKey) {
+  if (!user?.is_anonymous) return null;
+  const shared = campaigns.filter(c => c.isRemote);
+  if (!shared.length) return null;
+  const pending = shared.some(c => hasPending(c.id));
+  const key = JSON.stringify([user.id, shared.map(c => [c.id, c.role]), pending]);
+  if (confirmedKey === key) return null;
+  return { key, count: shared.length, pending, owner: shared.some(c => c.role === 'owner') };
 }
