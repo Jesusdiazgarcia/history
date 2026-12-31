@@ -959,12 +959,12 @@ export default function RosterPage({ campaignsOnly = false }) {
         <h1 id="dashboard-title" tabIndex="-1" className="sr-only">Inicio de {activeCampaign?.name || 'Death & Plays'}</h1>
         <section aria-labelledby="campaign-title" className="home-dashboard grid min-w-0 gap-md lg:grid-cols-[minmax(0,1.35fr)_minmax(18rem,0.65fr)]">
           <div className="home-cover relative isolate flex flex-col justify-between gap-md min-h-[11rem] overflow-hidden rounded-lg border border-outline/50 bg-surface-2 sm:min-h-[19rem] lg:min-h-[17rem]">
-            {homeControls}
+            {activeCampaign && homeControls}
             <img
               src={mobile && campaignCover === campaignBanner ? mobileBanner : campaignCover}
               srcSet={mobile ? undefined : campaignCoverSrcSet}
               sizes="(max-width: 640px) calc(100vw - 24px), (max-width: 1023px) calc(100vw - 32px), 65vw"
-              alt={`Portada de ${activeCampaign?.name || 'la campaña'}`}
+              alt={activeCampaign ? `Portada de ${activeCampaign.name}` : 'Ilustración de fantasía para iniciar una aventura'}
               fetchPriority="high"
               className="absolute inset-0 h-full w-full object-cover"
             />
@@ -983,16 +983,16 @@ export default function RosterPage({ campaignsOnly = false }) {
             <div className="home-heading relative z-10 p-md sm:p-lg">
               <span className="inline-flex items-center gap-xs text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">
                 <Icon name="auto_awesome" size={14} />
-                Campaña activa
+                {activeCampaign ? 'Campaña activa' : 'Tu próxima aventura'}
               </span>
               <h2
                 id="campaign-title"
                 className="epic-heading mt-xs break-words text-[clamp(1.25rem,3.8vw,1.625rem)] leading-tight text-text-primary drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]"
               >
                 <button type="button" onClick={() => navigate('/campanas')}
-                  aria-label={`Elegir campaña: ${activeCampaign?.name || 'Tu campaña'}`}
+                  aria-label={activeCampaign ? `Elegir campaña: ${activeCampaign.name}` : 'Explorar campañas'}
                   className="inline-flex min-h-11 max-w-full items-center gap-xs text-left hover:text-accent-gold">
-                  <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]" title={activeCampaign?.name}>{activeCampaign?.name || 'Tu campaña'}</span>
+                  <span className="min-w-0 line-clamp-2 [overflow-wrap:anywhere]" title={activeCampaign?.name}>{activeCampaign?.name || 'Explora campañas'}</span>
                   <Icon name="expand_more" className="shrink-0" size={20} />
                 </button>
               </h2>

@@ -8,14 +8,11 @@ it('distingue eliminar del dispositivo, borrar para todos y salir con el rol rea
   expect(campaignAction({ id: 'a', isRemote: true })).toBeNull();
 });
 
-it('al quitar la última partida abre una local vacía sin recuperar la anterior', () => {
+it('al quitar la última partida deja el catálogo vacío, sin inventar otra campaña', () => {
   const local = { id: 'baldur' };
   const shared = { id: 'b', isRemote: true };
   expect(withoutCampaign([local, shared], local.id)).toEqual([shared]);
-  const next = withoutCampaign([local], local.id);
-  expect(next).toHaveLength(1);
-  expect(next[0].id).not.toBe(local.id);
-  expect(next[0].isRemote).toBe(false);
+  expect(withoutCampaign([local], local.id)).toEqual([]);
 });
 
 it('limpia los datos antiguos y conserva los de otra campaña con un nombre de clave parecido', () => {

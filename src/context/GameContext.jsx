@@ -8,7 +8,8 @@ import lyraPortrait from '../assets/art/lyra.jpg';
 import { applyRest, toMetricCharacter } from '../utils/character';
 import { removeDemoCharacters } from '../utils/demoCharacters';
 import { saveLocalJson } from '../utils/localSave';
-import { campaignAction, clearCampaignStorage, emptyLocalCampaign, omitCampaign, withoutCampaign } from '../utils/campaignRemoval';
+import { campaignAction, clearCampaignStorage, omitCampaign, withoutCampaign } from '../utils/campaignRemoval';
+import { normalizeCampaignCatalog } from '../utils/campaignCatalog';
 import { extractInviteCode } from '../utils/inviteLinks';
 import { clearPendingCampaignCharacterSetup, savePendingCampaignCharacterSetup } from '../utils/campaignCharacterSetup';
 import { separateCampaignData, stripPrivateCampaignData } from '../utils/campaignState';
@@ -257,14 +258,39 @@ const hasLegacyMeasurements = (characters) =>
   Array.isArray(characters) &&
   characters.some((character) => character?.measurementSystem !== 'metric');
 
+const hasLegacyBaldurData = () => {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean);
+    return keys.some((key) => {
+      if (key !== STORAGE_KEY && !key.includes('baldur')) return false;
+      const raw = localStorage.getItem(key);
+      if (!raw) return false;
+      try {
+        const value = JSON.parse(raw);
+        if (key === STORAGE_KEY && Array.isArray(value)) {
+          return value.some((character) => !['kaelen', 'lyra'].includes(character?.id));
+        }
+        if (Array.isArray(value)) return value.length > 0;
+        if (value && typeof value === 'object') return Object.keys(value).length > 0;
+        return Boolean(value);
+      } catch {
+        return raw.trim().length > 0;
+      }
+    });
+  } catch {
+    // Si el navegador no permite inspeccionar el almacenamiento, conserva los datos existentes.
+    return true;
+  }
+};
+
 const loadCampaigns = () => {
   try {
     const parsed = JSON.parse(localStorage.getItem(CAMPAIGNS_KEY) || 'null');
-    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    return normalizeCampaignCatalog(parsed, hasLegacyBaldurData());
   } catch {
     /* ignore */
   }
-  return [{ id: 'baldur', name: 'La Caída de Baldur' }];
+  return [];
 };
 
 const PORTRAIT_MIGRATIONS = { kaelen: kaelenPortrait, lyra: lyraPortrait };
@@ -288,7 +314,7 @@ const loadCharacters = (campaignId = 'baldur') => {
       }
       return metricCharacter;
     });
-    return campaignId === 'baldur'
+    return !campaignId || campaignId === 'baldur'
       ? removeDemoCharacters(characters, ['kaelen', 'lyra'])
       : characters;
   } catch (error) {
@@ -302,9 +328,9 @@ export function GameProvider({ children }) {
   const [activeCampaignId, setActiveCampaignId] = useState(() => {
     try {
       const stored = localStorage.getItem(ACTIVE_CAMPAIGN_KEY);
-      return campaigns.some(c => c.id === stored) ? stored : campaigns[0].id;
+      return campaigns.some(c => c.id === stored) ? stored : campaigns[0]?.id || null;
     } catch {
-      return campaigns[0].id;
+      return campaigns[0]?.id || null;
     }
   });
   const [characters, setCharacters] = useState(() => {
@@ -314,15 +340,15 @@ export function GameProvider({ children }) {
       : loadCharacters(activeCampaignId);
   });
   const charactersRef = useRef(characters);
-  const [campaignStates, setCampaignStates] = useState(() => ({
-    [activeCampaignId]: loadCampaignState(activeCampaignId),
-  }));
-  const [privateCampaignStates, setPrivateCampaignStates] = useState(() => ({
-    [activeCampaignId]: loadPrivateCampaignState(activeCampaignId),
-  }));
-  const [rollHistoryByCampaign, setRollHistoryByCampaign] = useState(() => ({
-    [activeCampaignId]: loadRollHistory(activeCampaignId),
-  }));
+  const [campaignStates, setCampaignStates] = useState(() => activeCampaignId
+    ? { [activeCampaignId]: loadCampaignState(activeCampaignId) }
+    : {});
+  const [privateCampaignStates, setPrivateCampaignStates] = useState(() => activeCampaignId
+    ? { [activeCampaignId]: loadPrivateCampaignState(activeCampaignId) }
+    : {});
+  const [rollHistoryByCampaign, setRollHistoryByCampaign] = useState(() => activeCampaignId
+    ? { [activeCampaignId]: loadRollHistory(activeCampaignId) }
+    : {});
   const [activeDiceRequest, setActiveDiceRequest] = useState(null);
   const currentDiceRollRef = useRef(null);
   const diceRollQueueRef = useRef([]);
@@ -347,6 +373,7 @@ export function GameProvider({ children }) {
   const privateCampaignStateRef = useRef(privateCampaignState);
   privateCampaignStateRef.current = privateCampaignState;
   const setCampaignState = useCallback((updater) => {
+    if (!activeCampaignId) return;
     setCampaignStates((current) => {
       const previous = current[activeCampaignId] || EMPTY_CAMPAIGN_STATE;
       const next = typeof updater === 'function' ? updater(previous) : updater;
@@ -354,6 +381,7 @@ export function GameProvider({ children }) {
     });
   }, [activeCampaignId]);
   const setPrivateCampaignState = useCallback((updater) => {
+    if (!activeCampaignId) return;
     setPrivateCampaignStates((current) => {
       const previous = current[activeCampaignId] || {};
       const next = typeof updater === 'function' ? updater(previous) : updater;
@@ -362,7 +390,7 @@ export function GameProvider({ children }) {
   }, [activeCampaignId]);
   // En campañas locales, la pantalla de combate y la mesa pueden estar en pestañas distintas.
   useEffect(() => {
-    if (activeCampaign?.isRemote) return;
+    if (!activeCampaignId || activeCampaign?.isRemote) return;
     const receive = event => {
       if (event.storageArea !== localStorage || !event.newValue ||
           (event.key !== campaignStateKeyFor(activeCampaignId) && event.key !== storageKeyForCampaign(activeCampaignId)) ||
@@ -522,7 +550,7 @@ export function GameProvider({ children }) {
   }, [markSyncPending, setPrivateCampaignState]);
 
   const recordRoll = useCallback((candidate) => {
-    if (candidate?.campaignId && candidate.campaignId !== activeCampaignId) return;
+    if (!activeCampaignId || (candidate?.campaignId && candidate.campaignId !== activeCampaignId)) return;
     const entry = {
       ...candidate,
       id: typeof candidate?.id === 'string' ? candidate.id : crypto.randomUUID(),
@@ -695,13 +723,14 @@ export function GameProvider({ children }) {
         setReviews({});
         setRemoteLoadedCampaignId(null);
         const local = catalogRef.current.filter(c => !c.isRemote);
-        if (!local.length) local.push(emptyLocalCampaign());
         setCampaigns(local);
         if (!local.some(c => c.id === activeCampaignIdRef.current)) {
-          const id = local[0].id;
+          const id = local[0]?.id || null;
           setActiveCampaignId(id);
-          setCampaignStates(current => ({ ...current, [id]: loadCampaignState(id) }));
-          setPrivateCampaignStates(current => ({ ...current, [id]: loadPrivateCampaignState(id) }));
+          if (id) {
+            setCampaignStates(current => ({ ...current, [id]: loadCampaignState(id) }));
+            setPrivateCampaignStates(current => ({ ...current, [id]: loadPrivateCampaignState(id) }));
+          }
           setCharacters(loadCharacters(id));
           setSyncStatus('local');
           setSyncNotice('');
@@ -824,13 +853,14 @@ export function GameProvider({ children }) {
       const activeId = activeCampaignIdRef.current;
       const removed = current.some(c => c.isRemote && c.id === activeId) && !remoteCampaigns.some(c => c.id === activeId);
       if (removed) {
-        const fallback = local[0] || emptyLocalCampaign();
-        if (!local.length) local.push(fallback);
-        setActiveCampaignId(fallback.id);
-        setCharacters(loadCharacters(fallback.id));
-        setCampaignStates(states=>({...states,[fallback.id]:loadCampaignState(fallback.id)}));
-        setPrivateCampaignStates(states=>({...states,[fallback.id]:loadPrivateCampaignState(fallback.id)}));
-        setRemoteLoadedCampaignId(null);
+        const fallback = local[0];
+        setActiveCampaignId(fallback?.id || null);
+        setCharacters(fallback ? loadCharacters(fallback.id) : loadCharacters(null));
+        if (fallback) {
+          setCampaignStates(states=>({...states,[fallback.id]:loadCampaignState(fallback.id)}));
+          setPrivateCampaignStates(states=>({...states,[fallback.id]:loadPrivateCampaignState(fallback.id)}));
+        }
+        setRemoteLoadedCampaignId(fallback?.id || null);
         setSyncStatus('local');
         setSyncNotice('');
         toastRef.current?.('Ya no tienes acceso a la campaña. Consulta al DM.', 'gold');
@@ -1666,7 +1696,8 @@ export function GameProvider({ children }) {
   useEffect(() => {
     try {
       localStorage.setItem(CAMPAIGNS_KEY, JSON.stringify(campaigns));
-      localStorage.setItem(ACTIVE_CAMPAIGN_KEY, activeCampaignId);
+      if (activeCampaignId) localStorage.setItem(ACTIVE_CAMPAIGN_KEY, activeCampaignId);
+      else localStorage.removeItem(ACTIVE_CAMPAIGN_KEY);
     } catch {
       /* storage unavailable */
     }
@@ -2088,6 +2119,7 @@ export function GameProvider({ children }) {
       }
       const remaining = withoutCampaign(catalogRef.current, id);
       const next = remaining.find(c => !c.isRemote) || remaining[0];
+      const removedActiveCampaign = id === activeCampaignIdRef.current;
       let cleanupFailed = false;
       try {
         localStorage.setItem(CAMPAIGNS_KEY, JSON.stringify(remaining));
@@ -2096,7 +2128,16 @@ export function GameProvider({ children }) {
         cleanupFailed = true;
       }
       setCampaigns(remaining);
-      if (id === activeCampaignIdRef.current) activateCampaign(next);
+      if (removedActiveCampaign) {
+        if (next) activateCampaign(next);
+        else {
+          setActiveCampaignId(null);
+          setRemoteLoadedCampaignId(null);
+          setSyncStatus('local');
+          setSyncNotice('');
+          setLastSyncedAt(null);
+        }
+      }
       for (const setter of [setCampaignStates, setPrivateCampaignStates, setRollHistoryByCampaign, setPartyChecks, setTableHeroIds]) {
         setter(current => omitCampaign(current, id));
       }
@@ -2117,6 +2158,9 @@ export function GameProvider({ children }) {
         }
       } catch {
         cleanupFailed = true;
+      }
+      if (removedActiveCampaign && !next) {
+        setCharacters(id === 'baldur' && !target.isRemote ? [] : loadCharacters(null));
       }
       return { ok: true, cleanupFailed };
     } catch {
@@ -2263,11 +2307,11 @@ export function GameProvider({ children }) {
     if (error) return { ok: false, error: accountAuthMessage(error) };
 
     const localCampaigns = campaigns.filter((campaign) => !campaign.isRemote);
-    const fallback = localCampaigns[0] || emptyLocalCampaign();
-    setCampaigns(localCampaigns.length ? localCampaigns : [fallback]);
-    setActiveCampaignId(fallback.id);
-    setCharacters(loadCharacters(fallback.id));
-    setRemoteLoadedCampaignId(fallback.id);
+    const fallback = localCampaigns[0];
+    setCampaigns(localCampaigns);
+    setActiveCampaignId(fallback?.id || null);
+    setCharacters(loadCharacters(fallback?.id || null));
+    setRemoteLoadedCampaignId(fallback?.id || null);
     setSyncStatus('local');
     setSyncNotice('');
     setLastSyncedAt(null);

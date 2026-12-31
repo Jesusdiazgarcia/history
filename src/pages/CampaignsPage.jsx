@@ -7,6 +7,7 @@ import { campaignAction } from '../utils/campaignRemoval';
 import CampaignSharingStatus from '../components/CampaignSharingStatus';
 import CampaignInviteShareButton from '../components/CampaignInviteShareButton';
 import EmptyState from '../components/EmptyState';
+import campaignBanner from '../assets/art/campaign-banner.jpg';
 
 const action = 'inline-flex min-h-11 items-center justify-center gap-xs rounded-md border-subtle bg-surface-2 px-sm text-label-sm font-semibold hover:text-accent-gold disabled:opacity-50';
 
@@ -99,11 +100,25 @@ export default function CampaignsPage({ onJoin, onBackup, onRestore, busy, syncL
             </li>
           );
         })}
-      </ul> : <EmptyState icon="map" title="Aún no tienes campañas"
-        description={isCloudSync ? 'Crea una campaña o únete a la del DM con el código de invitación.' : 'Crea una campaña para guardar personajes y preparar tus sesiones.'}
-        actionLabel="Crear campaña" onAction={() => nameInputRef.current?.focus()} />}
-      <div className="grid min-w-0 gap-sm rounded-lg border-subtle bg-surface-1 p-md">
-        <h2 className="text-body-sm font-semibold text-text-primary [overflow-wrap:anywhere]">{activeCampaign?.name}</h2>
+      </ul> : <section className="relative isolate flex min-h-56 flex-col justify-end overflow-hidden rounded-xl border border-accent-gold/35 bg-surface-1 p-md sm:min-h-64 sm:p-lg" aria-labelledby="campaign-empty-title">
+        <img src={campaignBanner} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover" />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-canvas/95 via-canvas/75 to-canvas/25" />
+        <p className="text-label-sm font-semibold uppercase tracking-[0.12em] text-accent-gold">Tu mesa de juego</p>
+        <h2 id="campaign-empty-title" className="mt-xs max-w-xl font-display text-title-lg text-text-primary sm:text-headline-lg">
+          Tu aventura empieza aquí
+        </h2>
+        <p className="mt-xs max-w-xl text-body-sm leading-relaxed text-text-secondary">
+          {isCloudSync
+            ? 'Crea una campaña compartida o únete a la del DM con el código de invitación.'
+            : 'Crea una campaña para organizar la partida. Se guardará en este dispositivo.'}
+        </p>
+        <button type="button" onClick={() => nameInputRef.current?.focus()}
+          className="mt-md inline-flex min-h-11 w-full items-center justify-center gap-xs rounded-md bg-accent-gold px-md text-label-sm font-semibold text-on-accent-gold hover:brightness-110 sm:w-auto sm:self-start">
+          Crear campaña <Icon name="arrow_forward" size={17} />
+        </button>
+      </section>}
+      {activeCampaign && <div className="grid min-w-0 gap-sm rounded-lg border-subtle bg-surface-1 p-md">
+        <h2 className="text-body-sm font-semibold text-text-primary [overflow-wrap:anywhere]">{activeCampaign.name}</h2>
         {activeCampaign?.isRemote && <CampaignSharingStatus campaign={activeCampaign} isCloudSync={isCloudSync}
           syncStatus={syncStatus} syncLabel={syncLabel} syncTitle={syncTitle} compact />}
         <div className="flex flex-wrap items-center gap-sm">
@@ -134,7 +149,7 @@ export default function CampaignsPage({ onJoin, onBackup, onRestore, busy, syncL
           {removing ? 'Procesando…' : removalLabel}
         </button>}
         {removalError && <p role="alert" className="text-body-sm text-semantic-danger [overflow-wrap:anywhere]">{removalError}</p>}
-      </div>
+      </div>}
       <ConfirmDialog open={confirming?.id === activeCampaign?.id && confirming?.action === operation && !!confirming}
         title={removalLabel}
         message={<span className="[overflow-wrap:anywhere]">
@@ -143,7 +158,7 @@ export default function CampaignsPage({ onJoin, onBackup, onRestore, busy, syncL
             : operation === 'delete'
               ? `Eliminarás «${activeCampaign?.name}» para todo el grupo, incluidas las fichas, la historia y las invitaciones. No se puede deshacer. Puedes cancelar y descargar un respaldo primero.`
               : `Eliminarás «${activeCampaign?.name}», sus fichas y sus archivos de este dispositivo. Las copias compartidas se mantienen. No se puede deshacer.`}
-          {!leaving && campaigns.length === 1 && ' Se abrirá una partida local vacía.'}
+          {!leaving && campaigns.length === 1 && ' Después podrás crear otra campaña o unirte a una compartida.'}
         </span>}
         confirmLabel={leaving ? 'Salir' : operation === 'delete' ? 'Eliminar para todos' : 'Eliminar del dispositivo'}
         confirmDisabled={locked} onConfirm={confirmRemoval} onCancel={cancelRemoval} />

@@ -6,13 +6,8 @@ export function campaignAction(campaign) {
   return null;
 }
 
-export function emptyLocalCampaign() {
-  return { id: crypto.randomUUID(), name: 'Partida local', role: 'local', isRemote: false };
-}
-
 export function withoutCampaign(list, id) {
-  const remaining = list.filter(c => c.id !== id);
-  return remaining.length ? remaining : [emptyLocalCampaign()];
+  return list.filter(c => c.id !== id);
 }
 
 export function omitCampaign(map, id) {
