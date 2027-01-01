@@ -10,6 +10,7 @@ import DmTools from './combat/DmTools';
 import { SharedMap } from '../components/TacticalBoard';
 import { adjustedDamage, monsterProfile, damageTypes, phaseTransition, initialForm } from '../utils/monsterRules';
 import { attackBonus, monsterCheck, selectedWeapon, validMonsterDamage, weaponLabel } from '../utils/monsterOptions';
+import { normalizeMonsterLibrary, removeMonsterTemplate, saveMonsterTemplate } from '../utils/monsterLibrary';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { combatSnapshot, reverseCombatOperation } from '../utils/combatIntegrity';
 import { areSyncValuesEqual } from '../utils/syncStatus';
@@ -27,6 +28,7 @@ import ArmorShield from '../components/ArmorShield';
 import CombatDirector from '../components/CombatDirector';
 import AttackHistory, { LastAttack } from './combat/AttackHistory';
 import HealthAdjustment from './combat/HealthAdjustment';
+import MonsterBuilderDetails from './combat/MonsterBuilderDetails';
 import { useTableClock } from '../components/useTableClock';
 import { startClock, pauseClock } from '../utils/tableClock';
 import { appendAttack, attackRecord } from '../utils/attackRecord';
@@ -39,6 +41,7 @@ import BeginnerModeToggle from '../components/BeginnerModeToggle';
 import BeginnerTip from '../components/BeginnerTip';
 import RulesModal from '../components/RulesModal';
 import PromptDialog from '../components/PromptDialog';
+import ConfirmDialog from '../components/ConfirmDialog';
 import { useGame } from '../context/GameContext';
 import { ATTRS, SKILLS, SRD_MONSTERS, SPELLS } from '../data/dndData';
 import EncounterBalance from '../components/EncounterBalance';
@@ -121,6 +124,7 @@ export default function CombatPage() {
     isCampaignLoading,
     campaignState,
     privateCampaignState,
+    updatePrivateCampaignState,
     partyCheck,
     requestPartyCheck,
     submitPartyCheckResult,
@@ -195,6 +199,11 @@ export default function CombatPage() {
     atkBonus: 4,
     atkDmg: '1d6+2',
   });
+  const [editingMonsterId, setEditingMonsterId] = useState('');
+  const [monsterDeleteId, setMonsterDeleteId] = useState('');
+  const monsterLibrary = normalizeMonsterLibrary(privateCampaignState.monsterLibrary);
+  const canManageMonsterLibrary = Boolean(activeCampaign) &&
+    (!activeCampaign.isRemote || activeCampaign.role === 'owner');
   const [bestiaryQuery, setBestiaryQuery] = useState('');
   const [timers, setTimers] = useState({});
   const clockKey = campaignId + '/' + (encounter.turnId || '');
@@ -2120,6 +2129,7 @@ export default function CombatPage() {
       atkName: npcForm.atkName?.trim() || 'Ataque',
       atkBonus: Number(npcForm.atkBonus) || 0,
       atkDmg: npcForm.atkDmg?.trim() || '1d6',
+      profile: npcForm.profile && typeof npcForm.profile === 'object' ? npcForm.profile : {},
     };
     recordUndo(`añadir ${name}`);
     setEncounter((prev) => ({
@@ -2135,8 +2145,45 @@ export default function CombatPage() {
       atkName: 'Ataque',
       atkBonus: 4,
       atkDmg: '1d6+2',
+      profile: {},
     });
+    setEditingMonsterId('');
     toast(`${name} se unió al combate`, 'gold');
+  };
+
+  const saveMonsterToLibrary = () => {
+    if (!canManageMonsterLibrary) return toast('Solo el DM puede guardar criaturas en el bestiario de esta campaña.', 'gold');
+    const name = npcForm.name.trim();
+    if (!name) return toast('Pon un nombre antes de guardar la criatura.', 'danger');
+    if (npcForm.hp === '' || npcForm.ac === '') return toast('Completa los PG y la CA antes de guardar.', 'danger');
+    const id = editingMonsterId || crypto.randomUUID();
+    const template = {
+      id, name, side: npcForm.side || 'enemy', bonus: Number(npcForm.bonus) || 0,
+      hp: Math.max(1, Number(npcForm.hp) || 1), ac: Math.max(0, Number(npcForm.ac) || 0),
+      xp: Math.max(0, Number(npcForm.xp) || 0), atkName: npcForm.atkName?.trim() || 'Ataque',
+      atkBonus: Number(npcForm.atkBonus) || 0, atkDmg: npcForm.atkDmg?.trim() || '1d6',
+      profile: npcForm.profile && typeof npcForm.profile === 'object' ? npcForm.profile : {},
+      savedAt: new Date().toISOString(),
+    };
+    updatePrivateCampaignState((current) => ({
+      monsterLibrary: saveMonsterTemplate(current.monsterLibrary, template),
+    }));
+    setEditingMonsterId(id);
+    toast(editingMonsterId ? 'Ficha actualizada en tu bestiario.' : 'Criatura guardada en tu bestiario.', 'heal');
+  };
+
+  const deleteMonsterFromLibrary = (id) => {
+    if (!canManageMonsterLibrary) return;
+    updatePrivateCampaignState((current) => ({
+      monsterLibrary: removeMonsterTemplate(current.monsterLibrary, id),
+    }));
+    if (editingMonsterId === id) setEditingMonsterId('');
+    toast('Criatura quitada de tu bestiario.', 'gold');
+  };
+
+  const loadMonsterFromLibrary = (template) => {
+    setNpcForm({ ...template, profile: template.profile || {} });
+    setEditingMonsterId(template.id);
   };
 
   const removeEntry = (entry) => {
@@ -4457,13 +4504,28 @@ export default function CombatPage() {
                   <button
                     key={preset.name}
                     type="button"
-                    onClick={() => setNpcForm(preset)}
+                    onClick={() => { setNpcForm(preset); setEditingMonsterId(''); }}
                     className="px-2 py-0.5 rounded bg-surface-2 border-subtle text-label-sm text-text-secondary hover:text-accent-gold hover:border-accent-gold/50 transition-colors"
                   >
-                    {preset.name}
+                    {preset.name} · CA {preset.ac} · {preset.hp} PG
                   </button>
                 ))}
               </div>
+              {canManageMonsterLibrary && monsterLibrary.length > 0 && <section aria-label="Mi bestiario" className="grid gap-xs rounded-lg border border-accent-gold/25 bg-surface-2/50 p-sm">
+                <h3 className="text-label-sm font-semibold text-accent-gold">Mi bestiario · {monsterLibrary.length}</h3>
+                <div className="grid gap-xs sm:grid-cols-2">
+                  {monsterLibrary.map((creature) => <div key={creature.id} className="flex min-w-0 items-center gap-xs rounded border border-outline/25 bg-surface-1 p-xs">
+                    <button type="button" onClick={() => loadMonsterFromLibrary(creature)}
+                      className="min-h-11 min-w-0 flex-1 text-left text-label-sm hover:text-accent-gold">
+                      <span className="block truncate font-semibold">{creature.name}</span>
+                      <span className="block text-text-secondary">CA {creature.ac} · {creature.hp} PG · {creature.xp} PX</span>
+                    </button>
+                    <button type="button" aria-label={`Eliminar ${creature.name} de mi bestiario`}
+                      onClick={() => setMonsterDeleteId(creature.id)}
+                      className="min-h-11 min-w-11 rounded text-semantic-danger hover:bg-semantic-danger/10">×</button>
+                  </div>)}
+                </div>
+              </section>}
               <form onSubmit={addNpc} className="flex flex-col gap-sm">
                 {fromGuide && npcForm.name === fromGuide.name && <p className="text-body-sm text-accent-gold">Desde el PDF · Revisa la ficha y completa los campos vacíos. Sin bonificadores ni PX se usa 0 y sin daño se usa 1d6.</p>}
                 <label className="text-label-sm text-text-secondary">Papel en el encuentro
@@ -4552,6 +4614,18 @@ export default function CombatPage() {
                     />
                   </label>
                 </div>
+                <MonsterBuilderDetails profile={npcForm.profile || {}}
+                  onChange={(profile) => setNpcForm((current) => ({ ...current, profile }))}/>
+                {canManageMonsterLibrary ? <div className="grid gap-xs sm:grid-cols-2">
+                  <button type="button" onClick={saveMonsterToLibrary}
+                    className="min-h-11 rounded border border-accent-gold/45 bg-surface-2 px-sm text-label-sm font-semibold text-accent-gold hover:bg-surface-hover">
+                    {editingMonsterId ? 'Actualizar en mi bestiario' : 'Guardar en mi bestiario'}
+                  </button>
+                  {editingMonsterId && <button type="button" onClick={() => setEditingMonsterId('')}
+                    className="min-h-11 rounded border-subtle bg-surface-2 px-sm text-label-sm text-text-secondary">
+                    Dejar de editar ficha guardada
+                  </button>}
+                </div> : <p className="text-label-sm text-text-secondary">La biblioteca de monstruos solo la puede editar el DM de la campaña.</p>}
                 <button
                   type="submit"
                   className="inline-flex items-center justify-center gap-xs py-sm rounded bg-surface-2 border border-accent-gold/50 text-accent-gold font-semibold text-label-lg hover:bg-surface-hover"
@@ -4852,6 +4926,12 @@ export default function CombatPage() {
         confirmLabel="Guardar"
         placeholder={`Encuentro ${encounterLibrary.length + 1}`}
       />
+      <ConfirmDialog open={!!monsterDeleteId}
+        title="Quitar criatura del bestiario"
+        message={`Se eliminará «${monsterLibrary.find((item) => item.id === monsterDeleteId)?.name || 'esta criatura'}» de tu biblioteca. Los encuentros ya guardados no cambiarán.`}
+        confirmLabel="Quitar criatura"
+        onConfirm={() => { deleteMonsterFromLibrary(monsterDeleteId); setMonsterDeleteId(''); }}
+        onCancel={() => setMonsterDeleteId('')} />
       <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} query={rulesQuery} onQueryChange={setRulesQuery} />
     </div>
   );

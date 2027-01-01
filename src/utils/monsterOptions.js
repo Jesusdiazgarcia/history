@@ -26,6 +26,19 @@ export function validMonsterDamage(formula) {
     !Array.from(formula.matchAll(/(\d*)d(\d+)/gi)).some(([,n,s])=>n==='0' || +s<2 || +s>1000);
 }
 
+export function validMonsterAbility(ability) {
+  if (!ability || typeof ability !== 'object' || typeof ability.name !== 'string' || !ability.name.trim()) return false;
+  if (ability.kind === 'passive') return !ability.effect || ability.effect === 'narrative';
+  const effect = ability.effect || 'narrative';
+  if (!['narrative','damage','saveDamage','heal','condition'].includes(effect)) return false;
+  if (['damage','saveDamage','heal'].includes(effect) && !validMonsterDamage(ability.formula)) return false;
+  if (effect === 'saveDamage' && (!ability.save || !Number.isInteger(Number(ability.dc)) || Number(ability.dc) < 1)) return false;
+  if (effect === 'condition' && Boolean(ability.save) !== Boolean(Number(ability.dc))) return false;
+  if (effect === 'condition' && ability.save && (!Number.isInteger(Number(ability.dc)) || Number(ability.dc) < 1)) return false;
+  if (effect === 'condition' && typeof ability.condition !== 'string') return false;
+  return true;
+}
+
 export function weaponPatch(entry,weapon) {
   const {id,name,bonus,damage,...info} = weapon;
   if (id==='base') return {atkName:name,atkBonus:bonus,atkDmg:damage,attackInfo:info};

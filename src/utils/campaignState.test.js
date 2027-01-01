@@ -87,4 +87,12 @@ describe('separateCampaignData', () => {
     expect(JSON.stringify(preserved.shared)).not.toMatch(/Secreto|Otro|pdfLibrary/);
     expect(stripPrivateCampaignData({ pdfLibrary: legacy })).not.toHaveProperty('pdfLibrary');
   });
+
+  it('conserva la biblioteca de monstruos en el estado privado y la excluye de la vista compartida', () => {
+    const library = [{ id: 'custom-1', name: 'Vigía', profile: { attacks: [{ id: 'claw', damage: '1d8' }] } }];
+    const result = separateCampaignData({ liveTable: { round: 1 } }, { monsterLibrary: library });
+    expect(result.privateState.monsterLibrary).toEqual(library);
+    expect(result.shared.monsterLibrary).toBeUndefined();
+    expect(stripPrivateCampaignData({ monsterLibrary: library }).monsterLibrary).toBeUndefined();
+  });
 });

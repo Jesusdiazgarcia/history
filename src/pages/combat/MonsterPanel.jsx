@@ -21,6 +21,7 @@ export default function MonsterPanel({ creatures, entry, active, encounter, setE
   const canAct = alive && active?.id === entry.id;
   const used = entry.strikesUsed || 0;
   const target = heroes.find(h => h.id === heroId);
+  const targetEntry = encounter.entries.find(e => e.kind === 'hero' && e.charId === target?.id);
   const lair = creatures.find(e => e.lairOwner === entry.id);
   const inLair = lair && active?.id === lair.id;
   function patch(values, reason) {
@@ -71,7 +72,8 @@ export default function MonsterPanel({ creatures, entry, active, encounter, setE
     await strike(entry,target,legendary,weapon);
     setAdjust(null);
   });
-  const options={entry,configure,patch,profile,run,busy,requestDiceRoll,addLog,toast};
+  const options={entry,configure,patch,profile,run,busy,requestDiceRoll,addLog,toast,
+    encounter,target,targetEntry,changeHp,toggleCondition};
   return <div className="tool-stack">
     <p>{monsterHint(entry)}</p>
     <AppSelect ariaLabel="Objetivo del monstruo" value={heroId || ''} onChange={setHero}

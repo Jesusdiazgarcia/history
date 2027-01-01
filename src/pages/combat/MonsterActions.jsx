@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import AppSelect from '../../components/AppSelect';
 import { ATTRS, SKILLS } from '../../data/dndData';
+import { damagePool, parseAndRollFormula, saveTotal } from '../../utils/character';
 import { damageTypes } from '../../utils/monsterRules';
-import { abilityStatus, monsterWeapons, spendAbility, weaponLabel, weaponPatch } from '../../utils/monsterOptions';
+import { abilityStatus, monsterWeapons, spendAbility, validMonsterAbility, weaponLabel, weaponPatch } from '../../utils/monsterOptions';
+import { CONDITIONS } from './combatData';
 
 function AttackFields({weapon,change}) {
   return <div className="tool-fields">
@@ -60,19 +62,88 @@ export function MonsterAttacks({entry,patch,base,adjust,setAdjust}) {
 
 const types = [{value:'action',label:'Acción'},{value:'reaction',label:'Reacción'},{value:'passive',label:'Rasgo pasivo'}];
 
-export function MonsterAbilities({entry,active,profile,configure,patch,requestDiceRoll,run,busy,addLog}) {
+export function MonsterAbilities({entry,active,profile,configure,patch,requestDiceRoll,run,busy,addLog,
+  target,targetEntry,changeHp,toggleCondition,toast}) {
   const abilities=profile.abilities || [];
   const [editing,setEditing]=useState('');
   const selected=abilities.find(a=>a.id===editing) || abilities[0];
   const edit = values=>configure('abilities',abilities.map(a=>a===selected?{...a,...values}:a));
   async function use(ability,recharge) {
+    if (!validMonsterAbility(ability)) return toast('Revisa el nombre, el efecto, la fórmula de dados y la salvación/CD de esta habilidad.', 'danger');
     const die = recharge ? (await requestDiceRoll({title:'Recarga · '+ability.name,dice:[6]}))?.rolls[0] : undefined;
     if (recharge && !die) return;
-    const changes=spendAbility(entry,ability,active?.id,die);
+    if (recharge) {
+      const changes = spendAbility(entry,ability,active?.id,die);
+      if (!changes) return;
+      patch(changes,'recarga de habilidad');
+      const result = 'd6 '+die+(die>=ability.recharge?' · disponible':' · sin recarga');
+      addLog(entry.name+' · '+ability.name+' · '+result);
+      return;
+    }
+    let rolledDamage = null;
+    let rolledHealing = null;
+    let saveResult = null;
+    const effect = ability.effect || 'narrative';
+    if (['damage','saveDamage'].includes(effect)) {
+      const pool = damagePool(ability.formula);
+      if (!pool?.dice.length || pool.dice.length > 30 || !targetEntry) {
+        return toast(!targetEntry ? 'Elige un personaje objetivo.' : 'Indica una fórmula de daño válida, por ejemplo 2d6+3.', 'danger');
+      }
+      if (effect === 'saveDamage' && (!ability.save || !Number(ability.dc))) {
+        return toast('Completa la salvación y su CD en el rasgo.', 'danger');
+      }
+      const damageRoll = await requestDiceRoll({ title: ability.name+' · daño', damage: pool });
+      if (!damageRoll) return;
+      rolledDamage = parseAndRollFormula(ability.formula, false, damageRoll.rolls);
+      if (!rolledDamage) return toast('No se pudo resolver la fórmula de daño.', 'danger');
+      if (effect === 'saveDamage') {
+        const saveRoll = await requestDiceRoll({ title: target.name+' · salvación '+ability.save.toUpperCase(), dice:[20] });
+        if (!saveRoll) return;
+        const total = saveRoll.rolls[0] + saveTotal(target, ability.save);
+        saveResult = { total, success: total >= Number(ability.dc) };
+        if (saveResult.success) rolledDamage.total = Math.floor(rolledDamage.total / 2);
+      }
+    }
+    if (effect === 'heal') {
+      const pool = damagePool(ability.formula);
+      if (!pool?.dice.length || pool.dice.length > 30) return toast('Indica una fórmula de curación válida, por ejemplo 2d6+3.', 'danger');
+      const healingRoll = await requestDiceRoll({ title: ability.name+' · curación', damage: pool });
+      if (!healingRoll) return;
+      rolledHealing = parseAndRollFormula(ability.formula, false, healingRoll.rolls);
+      if (!rolledHealing) return toast('No se pudo resolver la fórmula de curación.', 'danger');
+    }
+    if (effect === 'condition') {
+      if (!targetEntry || !ability.condition) return toast('Elige objetivo y condición para el rasgo.', 'danger');
+      if (Boolean(ability.save) !== Boolean(Number(ability.dc))) {
+        return toast('Completa tanto la salvación como su CD, o deja ambos vacíos.', 'danger');
+      }
+      if ([...(targetEntry.conditions || []), ...(target.conditions || [])].includes(ability.condition)) {
+        return toast(`${target.name} ya tiene la condición «${ability.condition}».`, 'gold');
+      }
+      if (ability.save) {
+        const saveRoll = await requestDiceRoll({ title: target.name+' · salvación '+ability.save.toUpperCase(), dice:[20] });
+        if (!saveRoll) return;
+        const total = saveRoll.rolls[0] + saveTotal(target, ability.save);
+        saveResult = { total, success: total >= Number(ability.dc) };
+      }
+    }
+    const changes=spendAbility(entry,ability,active?.id);
     if (!changes) return;
     patch(changes,'habilidad de monstruo');
-    const result = recharge ? 'd6 '+die+(die>=ability.recharge?' · disponible':' · sin recarga') :
-      [ability.save && 'Salvación '+ability.save.toUpperCase(),ability.dc && 'CD '+ability.dc,'Resolver en mesa'].filter(Boolean).join(' · ');
+    if (rolledDamage && targetEntry) {
+      changeHp(targetEntry,-rolledDamage.total,false,false,entry.id,ability.damageType || null);
+    } else if (rolledHealing) {
+      changeHp(entry,rolledHealing.total,false,false,entry.id);
+    } else if (effect === 'condition' && !saveResult?.success) {
+      const alreadyApplied = [...(targetEntry.conditions || []), ...(target.conditions || [])].includes(ability.condition);
+      if (!alreadyApplied) toggleCondition(targetEntry.id,ability.condition,false);
+    }
+    const result = [rolledDamage && target.name+' · '+rolledDamage.total+' de daño',
+        rolledHealing && 'Curó '+rolledHealing.total+' PG',
+        effect==='condition' && (saveResult?.success ? 'Salvación superada' : ability.condition+' '+
+          ([...(targetEntry?.conditions || []), ...(target?.conditions || [])].includes(ability.condition) ? 'ya estaba aplicado' : 'aplicado')),
+        saveResult && 'Salvación '+saveResult.total+' contra CD '+ability.dc,
+        !rolledDamage && !rolledHealing && effect!=='condition' && 'Resolver en mesa'].filter(Boolean).join(' · ');
     addLog(entry.name+' · '+ability.name+' · '+result);
   }
   return <>
@@ -92,7 +163,7 @@ export function MonsterAbilities({entry,active,profile,configure,patch,requestDi
     <details>
       <summary>Editar rasgos y habilidades adicionales</summary>
       <div className="tool-stack">
-        <p>Se registran usos y recargas por criatura. El DM resuelve el efecto en la mesa.</p>
+        <p>Los efectos de daño, curación y condiciones se aplican desde aquí. Elige «Efecto narrativo» cuando el DM deba resolverlo en la mesa.</p>
         <div className="tool-row">
           <button onClick={()=>{
             const id=crypto.randomUUID();
@@ -121,6 +192,23 @@ export function MonsterAbilities({entry,active,profile,configure,patch,requestDi
                 options={[{value:'',label:'Sin salvación'},...ATTRS.map(a=>({value:a.key,label:a.name}))]}
                 onChange={save=>edit({save})}/>
             </div>}
+          {selected.kind!=='passive' && <>
+            <AppSelect ariaLabel="Efecto de habilidad" value={selected.effect || 'narrative'} options={[
+              {value:'narrative',label:'Efecto narrativo · resolver manualmente'},
+              {value:'damage',label:'Daño directo'},
+              {value:'saveDamage',label:'Daño con salvación · mitad con éxito'},
+              {value:'heal',label:'Curar al monstruo'},
+              {value:'condition',label:'Aplicar condición'},
+            ]} onChange={effect=>edit({effect})}/>
+            {['damage','saveDamage','heal'].includes(selected.effect) && <label>{selected.effect==='heal'?'Fórmula de curación':'Fórmula de daño'}
+              <input value={selected.formula || ''} placeholder="2d6+3" maxLength={40}
+                onChange={event=>edit({formula:event.target.value})}/></label>}
+            {['damage','saveDamage'].includes(selected.effect) && <AppSelect ariaLabel="Tipo de daño de habilidad"
+              value={selected.damageType || ''} options={[{value:'',label:'Daño sin tipo'},...damageTypes]}
+              onChange={damageType=>edit({damageType})}/>}
+            {selected.effect==='condition' && <AppSelect ariaLabel="Condición de habilidad" value={selected.condition || ''}
+              options={[{value:'',label:'Elige una condición'},...CONDITIONS]} onChange={condition=>edit({condition})}/>}
+          </>}
         </>}
       </div>
     </details>

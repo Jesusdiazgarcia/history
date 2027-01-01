@@ -29,10 +29,15 @@ export const separateCampaignData = (campaignState, storedPrivateState = {}) => 
   delete shared.privateState;
   // La biblioteca de PDF importados es del DM. No viaja en el estado compartido.
   delete shared.pdfLibrary;
+  // La biblioteca de monstruos personalizados también es privada del DM.
+  delete shared.monsterLibrary;
   if (Object.keys(playerInfo).length > 0) shared.playerInfo = playerInfo;
   else delete shared.playerInfo;
 
   const privateState = { ...storedPrivate };
+  if (!Array.isArray(privateState.monsterLibrary) && Array.isArray(source.monsterLibrary)) {
+    privateState.monsterLibrary = source.monsterLibrary;
+  }
   if (
     Object.keys(privateTopics).length > 0 ||
     Object.prototype.hasOwnProperty.call(storedPrivate, 'dmTopics') ||
