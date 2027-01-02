@@ -5,7 +5,7 @@ import { playSound, readSoundSettings, saveSoundSettings, subscribeSoundSettings
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import kaelenPortrait from '../assets/art/kaelen.jpg';
 import lyraPortrait from '../assets/art/lyra.jpg';
-import { applyRest, toMetricCharacter } from '../utils/character';
+import { applyRest, canStartRest, toMetricCharacter } from '../utils/character';
 import { removeDemoCharacters } from '../utils/demoCharacters';
 import { saveLocalJson } from '../utils/localSave';
 import { campaignAction, clearCampaignStorage, omitCampaign, withoutCampaign } from '../utils/campaignRemoval';
@@ -2621,12 +2621,15 @@ export function GameProvider({ children }) {
   }, [activeCampaign?.role, markSyncPending, blockedCombatEdit]);
 
   const restParty = useCallback((type) => {
-    if (blockedCombatEdit(null)) return false;
+    if (blockedCombatEdit(null)) return { rested: 0, skipped: 0, blocked: true };
+    const rested = characters.filter(canStartRest).length;
+    const skipped = characters.length - rested;
+    if (!rested) return { rested: 0, skipped, blocked: false };
     markSyncPending();
-    setCharacters((list) => list.map((c) => applyRest(c, type)));
+    setCharacters((list) => list.map((c) => canStartRest(c) ? applyRest(c, type) : c));
     if (type === 'long' && characters.some(h => applyRest(h, type).hp.current > h.hp.current)) playSound('heal');
     announceRest(type);
-    return true;
+    return { rested, skipped };
   }, [markSyncPending, blockedCombatEdit, characters]);
 
   const tableSelection = useTableSelection({

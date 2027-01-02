@@ -88,6 +88,9 @@ import {
   hitDiceCounts,
   hitDiceSpentByType,
   effectiveRollMode,
+  effectiveD20Total,
+  exhaustionD20Penalty,
+  canStartRest,
   subclassDie,
   applyCharacterDamage,
   activeCharacterConditions,
@@ -531,7 +534,8 @@ export default function SheetPage() {
     const r2 = effectiveMode === 'normal' ? r1 : secondRoll;
     const rolled = effectiveMode === 'adv' ? Math.max(r1, r2) : effectiveMode === 'dis' ? Math.min(r1, r2) : r1;
     const d20 = subclassDie(char, rolled, checkKind, ability);
-    const total = d20 + bonus;
+    const total = effectiveD20Total(char, d20 + bonus);
+    const exhaustionPenalty = exhaustionD20Penalty(char);
     if (checkKind === 'attack') {
       playSound(attackSound(weapon || { name: label }));
     }
@@ -550,7 +554,7 @@ export default function SheetPage() {
     });
     setExplainedRoll({
       label: `${label}${modeTag}`,
-      equation: `d20: ${rollDetail} ${signed(bonus)} = ${total}`,
+      equation: `d20: ${rollDetail} ${signed(bonus)}${exhaustionPenalty ? ` −${exhaustionPenalty} (agotamiento)` : ''} = ${total}`,
       outcome: isAttackCritical
         ? d20 + ' natural · crítico' + (d20 < 20 ? ' de Campeón' : '')
         : isAttackFumble
@@ -631,7 +635,8 @@ export default function SheetPage() {
         ? Math.max(first, second)
         : Math.min(first, second);
     const natural = subclassDie(char, rolled, checkKind, skill?.attr);
-    const total = natural + bonus;
+    const total = effectiveD20Total(char, natural + bonus);
+    const exhaustionPenalty = exhaustionD20Penalty(char);
     const dc = Math.max(1, Number(guidedRoll.dc) || 10);
     const success = !autoFail && total >= dc;
     const label = guidedRoll.kind === 'skill' ? skill.name : `Salvación ${guidedRoll.ability.toUpperCase()}`;
@@ -645,7 +650,7 @@ export default function SheetPage() {
     });
     setExplainedRoll({
       label,
-      equation: `d20: ${dice} ${signed(bonus)} = ${total}`,
+      equation: `d20: ${dice} ${signed(bonus)}${exhaustionPenalty ? ` −${exhaustionPenalty} (agotamiento)` : ''} = ${total}`,
       outcome: `${success ? 'Éxito' : autoFail ? 'Fallo automático por condición' : 'Fallo'} contra CD ${dc}`,
       tone: success ? 'heal' : 'gold',
     });
@@ -787,7 +792,7 @@ export default function SheetPage() {
                 ? first
                 : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
               const finalDie = subclassDie(char, rolled, 'concentration');
-              const total = finalDie + conSaveBonus;
+              const total = effectiveD20Total(char, finalDie + conSaveBonus);
               const ok = total >= dc;
               if (!roll.manual) {
                 addLog({
@@ -836,8 +841,8 @@ export default function SheetPage() {
       addLog({
         kind: result.result === 'dead' ? 'fumble' : result.result === 'revived' ? 'crit' : 'normal',
         label: 'Salvación contra muerte',
-        total: natural,
-        detail: `d20: ${natural} · Éxitos ${result.character.deathSaves.ok}/3 · Fallos ${result.character.deathSaves.fail}/3 · ${result.character.hp.current} PG`,
+        total: result.total,
+        detail: `d20: ${natural}${result.total !== natural ? ` −${exhaustionD20Penalty(char)} por agotamiento` : ''} = ${result.total} · Éxitos ${result.character.deathSaves.ok}/3 · Fallos ${result.character.deathSaves.fail}/3 · ${result.character.hp.current} PG`,
       });
     }
     if (result.result === 'revived') {
@@ -856,7 +861,7 @@ export default function SheetPage() {
   };
 
   const performRest = (type) => {
-    if (char.dead || char.deathSaves?.dead) return toast('Un descanso no resucita al personaje.', 'gold');
+    if (!canStartRest(char)) return toast('Necesitas al menos 1 PG para iniciar un descanso.', 'gold');
     if (!update((c) => applyRest(c, type))) return;
     if (type === 'long' && applyRest(char, type).hp.current > char.hp.current) playSound('heal');
     announceMechanic(type === 'short' ? 'short-rest' : 'long-rest');

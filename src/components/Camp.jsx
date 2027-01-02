@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { playSound } from '../utils/gameSound';
 import { supabase } from '../lib/supabase';
 import { useGame } from '../context/GameContext';
-import { applyRest, effectiveMaxHp, mod, signed } from '../utils/character';
+import { applyRest, canStartRest, effectiveMaxHp, mod, signed } from '../utils/character';
 import { campDice, campEvents, campStats, restSummary, spendCampDie, validateCampRoll } from '../utils/camp';
 import { hasFeat } from '../utils/featRules';
 import './TableTools.css';
@@ -27,6 +27,7 @@ function CampSky() {
 export default function Camp({ dm=false, heroes, hero }) {
   const { campaignState,activeCampaign,updateCampaignState,updateCharacter,combatUserId,requestDiceRoll,toast } = useGame();
   const [rolling,setRolling] = useState(false);
+  const finishedCamp=useRef('');
   const {camp,campReport:report,combatSession,liveTable} = campaignState;
   const latest = useRef(null);
   useLayoutEffect(()=>{
@@ -35,11 +36,13 @@ export default function Camp({ dm=false, heroes, hero }) {
   });
   if (dm && activeCampaign?.role==='member') return null;
   if (!dm && !camp && !report) return null;
-  const eligible = heroes.filter(h=>!h.dead);
+  const eligible = heroes.filter(canStartRest);
+  const unavailable = heroes.filter(h=>!canStartRest(h));
   const party = eligible.filter(h=>camp?.members.includes(h.id));
   const ready = party.filter(h=>camp.confirmations[h.id]?.ready);
   const actor = combatUserId || 'local';
   function start(type) {
+    if (!eligible.length) return toast('Nadie tiene al menos 1 PG para iniciar un descanso.','gold');
     updateCampaignState(state=>state.camp ? {} : {camp:{
       id:crypto.randomUUID(),type,members:eligible.map(h=>h.id),confirmations:{},
       start:Object.fromEntries(eligible.map(h=>[h.id,campStats(h)])),
@@ -62,7 +65,7 @@ export default function Camp({ dm=false, heroes, hero }) {
       const currentCamp=()=>{
         const state=latest.current;
         if (!state || state.campaignId!==activeCampaign?.id || (!dm && state.hero?.id!==h.id) ||
-            !state.heroes.some(member=>member.id===h.id && !member.dead)) return null;
+            !state.heroes.some(member=>member.id===h.id && canStartRest(member))) return null;
         return state.camp;
       };
       const readRemote=async()=>{
@@ -81,6 +84,10 @@ export default function Camp({ dm=false, heroes, hero }) {
         return;
       }
       const member = latest.current.heroes.find(person => person.id === h.id);
+      if (!canStartRest(member)) {
+        toast('El personaje ya no tiene 1 PG. No se gastó el dado de golpe.','gold');
+        return;
+      }
       const accepted = latest.current.updateCharacter(h.id, current => spendCampDie(current, sides, roll.rolls[0], chef ? roll.rolls[1] : null));
       if (accepted && spendCampDie(member, sides, roll.rolls[0], chef ? roll.rolls[1] : null).hp.current > member.hp.current) playSound('heal');
     } catch {
@@ -88,7 +95,8 @@ export default function Camp({ dm=false, heroes, hero }) {
     } finally { setRolling(false); }
   }
   function finish() {
-    if (!dm || !party.length || ready.length!==party.length) return;
+    if (!dm || !camp || finishedCamp.current===camp.id || !party.length || ready.length!==party.length) return;
+    finishedCamp.current=camp.id;
     const rows = restSummary(camp,party);
     const speaker = party.find(h => hasFeat(h,'lider-inspirador'));
     const inspirationAbility = speaker?.traits?.find(t => t.featId === 'lider-inspirador')?.featChoices?.spellAbility || 'car';
@@ -103,7 +111,9 @@ export default function Camp({ dm=false, heroes, hero }) {
       if (accepted && result.hp.current > h.hp.current) healed = true;
     }
     if (healed) playSound('heal');
-    updateCampaignState({camp:null,campReport:{id:camp.id,type:camp.type,rows,event:camp.event}});
+    updateCampaignState(state=>state.camp?.id===camp.id
+      ? {camp:null,campReport:{id:camp.id,type:camp.type,rows,event:camp.event}}
+      : {});
     toast('Descanso completado. Resumen en Descanso y Botín y en Mesa.','heal');
   }
   return <details className="table-tool camp-tool" open={!!camp}>
@@ -111,7 +121,8 @@ export default function Camp({ dm=false, heroes, hero }) {
     <CampSky/>
     <div className="tool-stack">
       {!camp && dm && <>
-        <p>{eligible.length} {eligible.length===1?'personaje presente':'personajes presentes'}. Cada jugador confirma desde Mesa.</p>
+        <p>{eligible.length} {eligible.length===1?'personaje puede':'personajes pueden'} descansar. Cada participante confirma desde Mesa.</p>
+        {!!unavailable.length && <p role="status">Fuera del descanso · {unavailable.map(h=>`${h.name} (${h.dead || h.deathSaves?.dead?'muerto':'0 PG'})`).join(', ')}. Necesitan al menos 1 PG para empezar.</p>}
         <div className="tool-row">
           <button disabled={!eligible.length} onClick={()=>start('short')}>Iniciar descanso corto</button>
           <button disabled={!eligible.length} onClick={()=>start('long')}>Iniciar descanso largo</button>
@@ -125,6 +136,7 @@ export default function Camp({ dm=false, heroes, hero }) {
       {camp && <>
         <strong>Descanso {camp.type==='long'?'largo':'corto'}</strong>
         <p>{camp.type==='short'?'Cada dado de golpe se gasta al tirar. El DM recupera los recursos del grupo al terminar.':'Al terminar, se recuperan los PG, los espacios y los recursos de la ficha.'}</p>
+        {!!unavailable.length && <p role="status">Fuera del descanso · {unavailable.map(h=>`${h.name} (${h.dead || h.deathSaves?.dead?'muerto':'0 PG'})`).join(', ')}. Necesitan al menos 1 PG para empezar.</p>}
         {party.map(h=>{
           const check=camp.confirmations[h.id];
           const linked=activeCampaign?.role==='member' && combatSession && combatSession.mode!=='manual' &&

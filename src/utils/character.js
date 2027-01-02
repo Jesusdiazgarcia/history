@@ -528,10 +528,14 @@ export const passivePerception = (char) => passiveSkill(char, 'percepcion', 'sab
 export const passiveInvestigation = (char) => passiveSkill(char, 'investigación', 'int');
 export const passiveInsight = (char) => passiveSkill(char, 'perspicacia', 'sab');
 
-export const effectiveMaxHp = (char) => {
-  const base = Math.max(1, Number(char?.hp?.max) || 1);
-  return (char?.exhaustion || 0) >= 4 ? Math.max(1, Math.floor(base / 2)) : base;
-};
+export const effectiveMaxHp = (char) => Math.max(1, Number(char?.hp?.max) || 1);
+
+export const exhaustionD20Penalty = (char) => Math.max(0, Number(char?.exhaustion) || 0) * 2;
+
+export const effectiveD20Total = (char, total) => Number(total) - exhaustionD20Penalty(char);
+
+export const canStartRest = (char) => Boolean(char && !char.dead && !char.deathSaves?.dead &&
+  Number(char.hp?.current) >= 1);
 
 export const effectiveCurrentHp = (char) =>
   Math.min(Math.max(0, Number(char?.hp?.current) || 0), effectiveMaxHp(char));
@@ -653,8 +657,6 @@ export const effectiveRollMode = (char, kind, requested = 'normal', ability = nu
       ['Envenenado', 'Asustado'].some((condition) => conditions.includes(condition))) {
     disadvantage = true;
   }
-  if (kind === 'ability' && Number(char?.exhaustion) >= 1) disadvantage = true;
-  if ((kind === 'attack' || kind === 'save') && Number(char?.exhaustion) >= 3) disadvantage = true;
   if (kind === 'attack' &&
       ['Cegado', 'Restringido', 'Derribado'].some((condition) => conditions.includes(condition))) {
     disadvantage = true;
@@ -788,6 +790,7 @@ export const resolveDeathSave = (char, d20) => {
     return { character: char, result: 'ignored' };
   }
   const roll = Math.max(1, Math.min(20, Math.floor(Number(d20) || 1)));
+  const total = effectiveD20Total(char, roll);
   const deathSaves = {
     ok: Math.max(0, Number(char.deathSaves?.ok) || 0),
     fail: Math.max(0, Number(char.deathSaves?.fail) || 0),
@@ -807,7 +810,7 @@ export const resolveDeathSave = (char, d20) => {
   } else if (roll === 1) {
     deathSaves.fail = Math.min(3, deathSaves.fail + 2);
     result = 'critical-failure';
-  } else if (roll >= 10) {
+  } else if (total >= 10) {
     deathSaves.ok = Math.min(3, deathSaves.ok + 1);
     result = 'success';
   } else {
@@ -834,6 +837,7 @@ export const resolveDeathSave = (char, d20) => {
     character: { ...char, hp: { ...char.hp, current }, deathSaves, dead },
     result,
     roll,
+    total,
   };
 };
 
@@ -864,22 +868,10 @@ export const hitDiceSpentByType = (char) => {
   return available;
 };
 
-const spentHitDiceTotal = (spent) =>
-  Object.values(spent).reduce((sum, count) => sum + count, 0);
-
 const recoverHitDice = (char) => {
-  const counts = hitDiceCounts(char?.hitDice);
   const spent = hitDiceSpentByType(char);
-  let toRecover = Math.min(
-    spentHitDiceTotal(spent),
-    Math.max(1, Math.floor(Object.values(counts).reduce((sum, count) => sum + count, 0) / 2)),
-  );
-  for (const sides of Object.keys(spent).sort((a, b) => Number(b) - Number(a))) {
-    const recovered = Math.min(spent[sides], toRecover);
-    spent[sides] -= recovered;
-    toRecover -= recovered;
-  }
-  return { hitDiceSpentByType: spent, hitDiceSpent: spentHitDiceTotal(spent) };
+  const restored = Object.fromEntries(Object.keys(spent).map((sides) => [sides, 0]));
+  return { hitDiceSpentByType: restored, hitDiceSpent: 0 };
 };
 
 const legacySpeedToMeters = (speed) => Math.round((Number(speed) || 0) * 0.3 * 10) / 10;
@@ -998,13 +990,13 @@ export const classSpeedBonus = (char) => {
 };
 
 export const effectiveSpeed = (char) => {
-  const ex = char?.exhaustion || 0;
-  if (ex >= 5) return 0;
+  const ex = Math.max(0, Number(char?.exhaustion) || 0);
+  if (ex >= 6) return 0;
   if (['Agarrado', 'Restringido', 'Paralizado', 'Petrificado', 'Aturdido', 'Inconsciente']
     .some((condition) => char?.conditions?.includes(condition))) return 0;
   const featBonus = hasFeat(char, 'veloz') ? 3 : 0;
   const base = Math.max(0, (Number(char?.speed) || 9) + classSpeedBonus(char) + featBonus - armorRuleEffects(char).speedPenalty);
-  return ex >= 2 ? base / 2 : base;
+  return Math.max(0, base - ex * 1.5);
 };
 
 export const effectiveSpeedMeters = (char) => effectiveSpeed(char);
@@ -1106,7 +1098,7 @@ export const jumpDistances = (char) => {
 };
 
 export const applyRest = (char, type) => {
-  if (char.dead || char.deathSaves?.dead) return char;
+  if (!canStartRest(char)) return char;
   const darkness = char.subclassEffects?.darkness;
   if (darkness && darkness.id === char.concentrationId) char = endConcentration(char);
   char = {
@@ -1132,7 +1124,7 @@ export const applyRest = (char, type) => {
     };
   }
   const nextEx = Math.max(0, (char.exhaustion || 0) - 1);
-  const nextMax = nextEx >= 4 ? Math.max(1, Math.floor(char.hp.max / 2)) : char.hp.max;
+  const nextMax = effectiveMaxHp({ ...char, exhaustion: nextEx });
   return {
     ...endConcentration(char),
     exhaustion: nextEx,

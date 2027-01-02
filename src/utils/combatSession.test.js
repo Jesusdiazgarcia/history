@@ -92,6 +92,15 @@ it('aplica ventaja de iniciativa y permite dados personalizados',async () => {
   expect(await rollCheck({kind:'custom',sides:6,bonus:1},heroes.a,roll)).toMatchObject({total:6});
   expect(roll.mock.calls[1][0].dice).toEqual([6]);
 });
+it('aplica agotamiento al total del d20 y conserva los críticos naturales', async () => {
+  const exhausted={...heroes.a,exhaustion:2,stats:{...heroes.a.stats,con:10}};
+  const roll=vi.fn().mockResolvedValue({rolls:[14]});
+  expect(await rollCheck({kind:'save',ability:'con'},exhausted,roll)).toMatchObject({natural:14,total:10});
+  const attackResult=evaluateProposal(s,table,{...attack,natural:12},entries,{...heroes,a:exhausted},spells,'cerca');
+  expect(attackResult).toMatchObject({total:11,hit:false,critical:false});
+  const critical=evaluateProposal(s,table,{...attack,natural:20},entries,{...heroes,a:exhausted},spells,'cerca');
+  expect(critical).toMatchObject({total:19,hit:true,critical:true});
+});
 it('las reacciones requieren una invitación vigente', () => {
   const p={...attack,kind:'reaction',request:'r'};
   expect(review(p).error).toBeTruthy();

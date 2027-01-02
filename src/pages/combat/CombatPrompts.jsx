@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useGame } from '../../context/GameContext';
-import { effectiveRollMode } from '../../utils/character';
+import { effectiveD20Total, effectiveRollMode } from '../../utils/character';
 import { monsterCheck } from '../../utils/monsterOptions';
 import { actionPlan, resolveSubclassAction } from '../../utils/subclassActions';
 import { attackStillHits, modifierLabel, modifierOptionsFor } from '../../utils/subclassReactions';
@@ -15,7 +15,8 @@ function SavePrompt({ entry, check, resolve }) {
       const {mode,autoFail} = effectiveRollMode(entry,'save','normal',check.ability);
       const result = autoFail ? null : await requestDiceRoll({ title:entry.name+' · '+check.label, mode, dice:mode==='normal'?[20]:[20,20] });
       if (!result && !autoFail) return;
-      const total = autoFail ? 0 : (mode==='dis' ? Math.min(...result.rolls) : Math.max(...result.rolls)) + Number(bonus);
+      const total = autoFail ? 0 : effectiveD20Total(entry,
+        (mode==='dis' ? Math.min(...result.rolls) : Math.max(...result.rolls)) + Number(bonus));
       resolve(autoFail ? 'Fallo automático' : total+' · '+(total>=check.dc?'Éxito':'Fallo'));
     } finally { setBusy(false); }
   }

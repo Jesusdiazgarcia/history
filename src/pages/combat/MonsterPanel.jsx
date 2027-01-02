@@ -102,7 +102,7 @@ export default function MonsterPanel({ creatures, entry, active, encounter, setE
     {profile.skill && <p>{profile.skillNote || 'La habilidad consume la acción. Resuelve los efectos narrativos en mesa.'}</p>}
     {profile.legendary > 0 && <p>Usa un ataque al terminar el turno de otro combatiente. Los usos se recuperan al iniciar el turno del jefe.</p>}
     <MonsterChecks {...options}/>
-    <MonsterAbilities {...options} active={active}/>
+    <MonsterAbilities {...options} active={active} turnId={encounter.turnId}/>
     <div className="tool-row">
       <input aria-label="Cantidad de daño por tipo" type="number" min="1" max="9999" value={amount} onChange={e=>setAmount(e.target.value)} />
       <select aria-label="Tipo de daño al monstruo" value={type} onChange={e=>setType(e.target.value)}>

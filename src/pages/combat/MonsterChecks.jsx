@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import AppSelect from '../../components/AppSelect';
 import { ATTRS, SKILLS } from '../../data/dndData';
-import { signed } from '../../utils/character';
+import { effectiveD20Total, exhaustionD20Penalty, signed } from '../../utils/character';
 import { monsterCheck, monsterCheckMode } from '../../utils/monsterOptions';
 
 const modes = [{value:'normal',label:'Normal'},{value:'adv',label:'Ventaja'},{value:'dis',label:'Desventaja'}];
@@ -32,9 +32,11 @@ export default function MonsterChecks({entry,configure,patch,profile,run,busy,re
     const roll = await requestDiceRoll({title:entry.name+' · '+skill.name,mode,dice:mode==='normal'?[20]:[20,20]});
     if (!roll) return;
     const chosen=mode==='dis' ? Math.min(...roll.rolls) : Math.max(...roll.rolls);
+    const total=effectiveD20Total(entry,chosen+bonus);
+    const penalty=exhaustionD20Penalty(entry);
     const details=[entry.name,skill.name,cancelled ? 'Ventaja y desventaja anuladas' : modeLabel,
       natural!=='normal' && 'Condiciones',trait?.name,reason.trim(),'d20 ('+roll.rolls.join(', ')+')',
-      chosen+' '+signed(bonus)+' = '+(chosen+bonus)].filter(Boolean).join(' · ');
+      chosen+' '+signed(bonus)+(penalty?' −'+penalty+' por agotamiento':'')+' = '+total].filter(Boolean).join(' · ');
     addLog(details);
     toast(details,'gold');
   }

@@ -38,6 +38,7 @@ import {
   getCharExp,
   effectiveCurrentHp,
   effectiveMaxHp,
+  effectiveD20Total,
 } from '../utils/character';
 import { SKILLS } from '../data/skills';
 import { normalizeCharacter, decodeCharacterCode } from '../utils/importCharacter';
@@ -821,7 +822,7 @@ export default function RosterPage({ campaignsOnly = false }) {
     if (!roll) return;
     const results = checks.map(({ character, bonus }, index) => {
       const d20 = roll.rolls[index];
-      const total = d20 + bonus;
+      const total = effectiveD20Total(character, d20 + bonus);
       return { id: character.id, name: character.name, total, ok: total >= dc };
     });
     const passed = results.filter((r) => r.ok).length;
@@ -1385,7 +1386,10 @@ export default function RosterPage({ campaignsOnly = false }) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (restParty('short')) toast('Descanso corto completado. Para recuperar PG, gasta dados de golpe en cada ficha.', 'gold');
+                    const result = restParty('short');
+                    if (result.blocked) return;
+                    if (!result.rested) toast('Nadie tiene al menos 1 PG para iniciar un descanso.', 'gold');
+                    else toast(`Descanso corto completado para ${result.rested} ${result.rested === 1 ? 'ficha' : 'fichas'}.${result.skipped ? ` Se omitieron ${result.skipped} a 0 PG o muertas.` : ''} Para recuperar PG, gasta dados de golpe en cada ficha.`, 'gold');
                   }}
                   className="inline-flex min-h-11 items-center gap-xs px-sm rounded bg-surface-2 border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                 >

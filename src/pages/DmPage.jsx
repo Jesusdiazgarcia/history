@@ -63,6 +63,7 @@ import {
   endConcentration,
   healCharacter,
   effectiveRollMode,
+  effectiveD20Total,
   saveTotal,
 } from '../utils/character';
 
@@ -1139,7 +1140,7 @@ export default function DmPage() {
               const die = second === null
                 ? first
                 : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
-              const total = die + bonus;
+              const total = effectiveD20Total(hero, die + bonus);
               if (total < dc) updateCharacter(hero.id, c =>
                 c.concentration === hero.concentration && c.concentrationId === hero.concentrationId
                   ? endConcentration(c) : c);

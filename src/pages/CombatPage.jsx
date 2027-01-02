@@ -56,6 +56,8 @@ import {
   saveTotal,
   skillTotal,
   effectiveRollMode,
+  effectiveD20Total,
+  exhaustionD20Penalty,
   applyCharacterDamage,
   healCharacter,
   needsDeathSave,
@@ -790,7 +792,7 @@ export default function CombatPage() {
         if (d20 === undefined) return entry;
         if (entry.kind === 'hero') {
           const hero = heroById[entry.charId];
-          return { ...resetTurnActions(entry), init: d20 + initiativeProfile(hero).bonus };
+          return { ...resetTurnActions(entry), init: effectiveD20Total(hero, d20 + initiativeProfile(hero).bonus) };
         }
         return { ...resetTurnActions(entry), init: entry.lair ? 20 : d20 + (Number(entry.initBonus) || 0) };
       });
@@ -1109,7 +1111,7 @@ export default function CombatPage() {
       const natural = second === null
         ? first
         : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
-      const roll = natural + saveTotal(hero, aoeForm.attr);
+      const roll = effectiveD20Total(hero, natural + saveTotal(hero, aoeForm.attr));
       const ok = !autoFail && roll >= dc;
       if (!ok) failed += 1;
       const shieldMasterUsed = dmg > 0 && ok && shieldMaster;
@@ -1153,11 +1155,12 @@ export default function CombatPage() {
   };
 
   const rollCombatAttack = async (attackerName, atkName, atkBonus, atkDmg, targetHero = null, source = null, legendary = false, criticalMin = 20) => {
+    const attackerCharacter = source?.kind === 'npc' ? null :
+      Object.values(heroById).find((character) => character.name === attackerName);
     if (targetHero) {
       if (encounter.entries.some(e=>e.charId===targetHero.id && e.pendingImpact)) {
         return toast('Resuelve el impacto anterior antes de volver a atacar a este personaje.', 'gold');
       }
-      const attackerCharacter = Object.values(heroById).find((character) => character.name === attackerName);
       const attackerEntry = source || encounter.entries.find((entry) => entry.kind === 'npc' && entry.name === attackerName);
       const near = closeAttack(attackerEntry, encounter.entries.find(e=>e.charId===targetHero.id),
         (encounter.entries.find(e=>e.charId===targetHero.id)?.distance || DISTANCES[0])===DISTANCES[0],encounter.terrain);
@@ -1202,7 +1205,7 @@ export default function CombatPage() {
         ? first
         : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
       const targetArmorClass = (Number(targetHero.ac) || 0) + (targetEntry.cover || 0) + (targetEntry.shieldActive ? 5 : 0);
-      const { total, hit } = resolveAttackRoll(d20, atkBonus, targetArmorClass);
+      const { total, hit } = resolveAttackRoll(d20, effectiveD20Total(attackerState, atkBonus), targetArmorClass);
       const critical = hit && isCriticalHit(
         d20,
         targetConditions,
@@ -1290,7 +1293,9 @@ export default function CombatPage() {
     });
     if (!attackRoll) return;
     const [d20] = attackRoll.rolls;
-    const total = d20 + (Number(atkBonus) || 0);
+    const total = attackerCharacter
+      ? effectiveD20Total(attackerCharacter, d20 + (Number(atkBonus) || 0))
+      : d20 + (Number(atkBonus) || 0);
     const isCrit = d20 >= criticalMin;
     const damage = d20 === 1 ? null : damagePool(atkDmg, isCrit);
     let damageRoll = null;
@@ -1304,7 +1309,8 @@ export default function CombatPage() {
     playSound(attackSound({ name: atkName }));
     const dmgText = dmgRes ? ` · Daño ${dmgRes.total}` : '';
     const tag = isCrit ? ' ¡CRÍTICO!' : d20 === 1 ? ' ¡PIFIA!' : '';
-    toast(`${attackerName} (${atkName}): ${total}${tag}${dmgText}`, isCrit ? 'heal' : d20 === 1 ? 'danger' : 'gold');
+    const penalty = attackerCharacter ? exhaustionD20Penalty(attackerCharacter) : 0;
+    toast(`${attackerName} (${atkName}): ${total}${penalty ? ` · −${penalty} por agotamiento` : ''}${tag}${dmgText}`, isCrit ? 'heal' : d20 === 1 ? 'danger' : 'gold');
     if (!attackRoll.manual && !damageRoll?.manual) {
       addCombatLog(`${attackerName} atacó con ${atkName}: ${total}${tag}${dmgText}`);
     }
@@ -1525,12 +1531,8 @@ export default function CombatPage() {
   const rollOneInitiative = async (id) => {
     const entry = encounter.entries.find((item) => item.id === id);
     if (!entry) return;
-    const bonus =
-      entry.kind === 'hero'
-        ? heroById[entry.charId]
-          ? initiativeProfile(heroById[entry.charId]).bonus
-          : 0
-        : Number(entry.initBonus) || 0;
+    const hero = entry.kind === 'hero' ? heroById[entry.charId] : null;
+    const bonus = hero ? initiativeProfile(hero).bonus : Number(entry.initBonus) || 0;
     const hasAdvantage = initiativeAdvantage(entry);
     const roll = await requestDiceRoll({
       title: `Iniciativa: ${nameOf(entry)}`,
@@ -1540,9 +1542,10 @@ export default function CombatPage() {
     if (!roll) return;
     recordUndo('iniciativa individual');
     const natural = hasAdvantage ? Math.max(...roll.rolls) : roll.rolls[0];
-    const total = natural + bonus;
+    const total = hero ? effectiveD20Total(hero, natural + bonus) : natural + bonus;
+    const penalty = hero ? exhaustionD20Penalty(hero) : 0;
     toast(
-      `${nameOf(entry)}: d20${hasAdvantage ? ' (Ventaja)' : ''} ${natural}${signed(bonus)} = ${total}`,
+      `${nameOf(entry)}: d20${hasAdvantage ? ' (Ventaja)' : ''} ${natural}${signed(bonus)}${penalty ? ` −${penalty} por agotamiento` : ''} = ${total}`,
       'gold',
     );
     setEncounter((prev) => ({
@@ -1574,11 +1577,13 @@ export default function CombatPage() {
     if (!current?.pendingSaves?.some(s=>s.id===check.id) ||
         !matchesConcentration(current, latest.characters.find(h=>h.id===entry.charId), check)) return;
     const natural = subclassDie(hero, mode==='dis'?Math.min(...roll.rolls):Math.max(...roll.rolls), 'concentration');
-    const ok = natural+bonus>=check.dc;
+    const total = effectiveD20Total(hero, natural+bonus);
+    const ok = total>=check.dc;
     recordUndo('salvación de concentración');
     setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id!==entry.id?e:resolveConcentration(e,check.id,ok))}));
     if (hero && !ok) updateCharacter(hero.id,h=>({...h,concentration:'',concentrationId:null,conditions:(h.conditions||[]).filter(c=>c!=='Concentración')}));
-    const text = nameOf(entry)+' · '+natural+' '+signed(bonus)+' contra CD '+check.dc+' · '+(ok?'Mantiene concentración':'Pierde concentración');
+    const penalty = hero ? exhaustionD20Penalty(hero) : 0;
+    const text = nameOf(entry)+' · '+natural+' '+signed(bonus)+(penalty?' −'+penalty+' por agotamiento':'')+' = '+total+' contra CD '+check.dc+' · '+(ok?'Mantiene concentración':'Pierde concentración');
     toast(text,ok?'heal':'danger');
     addCombatLog(text);
   };
@@ -1834,9 +1839,9 @@ export default function CombatPage() {
     const cover = attack ? featCover(hero, selectedAttack, Number(target?.cover) || 0) : 0;
     const dc = targetArmorClass + cover;
     const attackResult = attack
-      ? resolveAttackRoll(natural, bonus, targetArmorClass, cover, attackCriticalMinimum(hero, selectedAttack))
+      ? resolveAttackRoll(natural, effectiveD20Total(hero, bonus), targetArmorClass, cover, attackCriticalMinimum(hero, selectedAttack))
       : null;
-    const total = attackResult?.total ?? natural + bonus;
+    const total = attackResult?.total ?? effectiveD20Total(hero, natural + bonus);
     const success = attack
       ? attackResult.hit
       : !autoFail && total >= dc;
@@ -2082,7 +2087,7 @@ export default function CombatPage() {
     const natural = second === null
       ? first
       : mode === 'adv' ? Math.max(first, second) : Math.min(first, second);
-    const total = natural + bonus;
+    const total = effectiveD20Total(hero, natural + bonus);
     submitPartyCheckResult(request.id, {
       characterId: hero.id,
       characterName: hero.name,
@@ -3583,7 +3588,7 @@ export default function CombatPage() {
                                   kind: 'npc',
                                   name: hero.companion.name,
                                   companionOf: hero.id,
-                                  init: initiativeRoll.rolls[0] + mod(hero.stats.des),
+                                  init: effectiveD20Total(hero.companion, initiativeRoll.rolls[0] + mod(hero.stats.des)),
                                   initBonus: mod(hero.stats.des),
                                   hp: hero.companion.hp ?? 1,
                                   maxHp: hero.companion.maxHp ?? 1,
@@ -4759,8 +4764,13 @@ export default function CombatPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    recordUndo('descanso corto');
-                    if (restParty('short')) toast('Descanso corto completado. Para recuperar PG, gasta dados de golpe en cada ficha.', 'gold');
+                    const result = restParty('short');
+                    if (result.blocked) return;
+                    if (!result.rested) toast('Nadie tiene al menos 1 PG para iniciar un descanso.', 'gold');
+                    else {
+                      recordUndo('descanso corto');
+                      toast(`Descanso corto completado para ${result.rested} ${result.rested === 1 ? 'ficha' : 'fichas'}.${result.skipped ? ` Se omitieron ${result.skipped} a 0 PG o muertas.` : ''} Para recuperar PG, gasta dados de golpe en cada ficha.`, 'gold');
+                    }
                   }}
                   className="min-h-11 rounded bg-surface-2 px-sm border border-accent-gold/40 text-accent-gold text-label-sm font-semibold hover:bg-surface-hover"
                 >
@@ -4769,8 +4779,13 @@ export default function CombatPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    recordUndo('descanso largo');
-                    if (restParty('long')) toast('Descanso largo completado para toda la campaña.', 'heal');
+                    const result = restParty('long');
+                    if (result.blocked) return;
+                    if (!result.rested) toast('Nadie tiene al menos 1 PG para iniciar un descanso.', 'gold');
+                    else {
+                      recordUndo('descanso largo');
+                      toast(`Descanso largo completado para ${result.rested} ${result.rested === 1 ? 'ficha' : 'fichas'}.${result.skipped ? ` Se omitieron ${result.skipped} a 0 PG o muertas.` : ''}`, 'heal');
+                    }
                   }}
                   className="min-h-11 rounded bg-semantic-hp/15 px-sm border border-semantic-hp/50 text-semantic-hp text-label-sm font-semibold hover:bg-semantic-hp/25"
                 >

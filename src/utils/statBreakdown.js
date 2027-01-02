@@ -4,7 +4,9 @@ import {
   armorRuleEffects,
   computeArmorAc,
   effectiveMaxHp,
+  effectiveSpeed,
   effectiveRollMode,
+  exhaustionD20Penalty,
   jackOfAllTradesBonus,
   mod,
   paladinAuraBonus,
@@ -116,8 +118,12 @@ export function buildCharacterStatBreakdown(char) {
   const exhaustion = Number(char.exhaustion) || 0;
   const tempHp = Math.max(0, Number(char.hp?.temp) || 0);
   const hpParts = [`PG máximos registrados: ${baseMaxHp}`];
-  if (exhaustion >= 4) hpParts.push(`Agotamiento ${exhaustion}: máximo reducido a la mitad (${maxHp})`);
   if (tempHp > 0) hpParts.push(`PG temporales actuales: +${tempHp} (absorben daño primero)`);
+  const exhaustionInfo = {
+    level: exhaustion,
+    d20Penalty: exhaustionD20Penalty(char),
+    speed: effectiveSpeed(char),
+  };
 
   // Competencia
   const profParts = classParts.length > 1
@@ -191,6 +197,7 @@ export function buildCharacterStatBreakdown(char) {
   return {
     ac: { total: Number.isFinite(storedAc) ? storedAc : computedAc ?? 10, computed: computedAc, isManual: acIsManual, parts: acParts, notes: acNotes },
     hp: { total: maxHp, base: baseMaxHp, temp: tempHp, exhaustion, parts: hpParts },
+    exhaustion: exhaustionInfo,
     initiative: { total: initiative.bonus, parts: initiativeParts },
     proficiency: { total: prof, level, isMulticlass: classParts.length > 1, parts: profParts },
     saves,

@@ -11,8 +11,8 @@ const SECTIONS = [
       ['Tu Turno en Combate', 'Tienes: Movimiento (tu velocidad en metros, puedes dividirlo), 1 Acción (Atacar, Conjuro, Correr, Esquivar, Ayudar), 1 Acción Adicional (si un rasgo/conjuro lo indica) y 1 Reacción (fuera de tu turno).'],
       ['Cómo funcionan los Dados', 'Para atacar, salvar o usar habilidades tiras 1d20 + tu bono. Ventaja = tiras 2d20 y usas el mayor; Desventaja = usas el menor.'],
       ['Crítico (20) y Pifia (1)', 'Un 20 natural en ataque siempre impacta y duplica los dados de daño (sin duplicar el bono fijo). Un 1 natural siempre falla.'],
-      ['Descanso Corto vs. Largo', 'Corto (1 h): gastas Dados de Golpe para curarte y recuperas rasgos/ranuras de Pacto. Largo (8 h): recuperas todos los PG, conjuros y mitad de Dados de Golpe.'],
-      ['Al llegar a 0 PG', 'Caes Inconsciente. Al inicio de tu turno tira 1d20 sin bonos: 10+ es éxito (3 éxitos = estable), 9 o menos es fallo (3 fallos = muerte). Un 20 te devuelve 1 PG.'],
+      ['Descanso Corto vs. Largo', 'Debes tener al menos 1 PG para iniciar cualquiera. En el corto (1 h) puedes gastar Dados de Golpe para curarte y recuperas rasgos/ranuras de Pacto. El largo (8 h) restaura los PG y todos los Dados de Golpe gastados.'],
+      ['Al llegar a 0 PG', 'Caes Inconsciente y no puedes empezar un descanso hasta recuperar al menos 1 PG. Al inicio de tu turno tira 1d20: 10+ es éxito (3 éxitos = estable), 9 o menos es fallo (3 fallos = muerte). Un 20 natural te devuelve 1 PG.'],
     ],
   },
   {
@@ -62,12 +62,8 @@ const SECTIONS = [
     id: 'agotamiento',
     label: 'Agotamiento (1–6)',
     items: [
-      ['Nivel 1', 'Desventaja en pruebas de característica.'],
-      ['Nivel 2', 'Velocidad reducida a la mitad.'],
-      ['Nivel 3', 'Desventaja en tiradas de ataque y tiradas de salvación.'],
-      ['Nivel 4', 'Puntos de golpe máximos reducidos a la mitad.'],
-      ['Nivel 5', 'Velocidad reducida a 0.'],
-      ['Nivel 6', 'Muerte. (Un descanso largo reduce 1 nivel si comes y bebes).'],
+      ['Cada nivel', '−2 a todas tus pruebas de d20 y −1,5 m a tu velocidad por nivel. Los efectos se acumulan.'],
+      ['Nivel 6', 'La criatura muere. Un descanso largo válido reduce el agotamiento en 1 nivel.'],
     ],
   },
   {

@@ -1,5 +1,6 @@
 import { describe,it,expect } from 'vitest';
-import { attackBonus,monsterCheck,monsterCheckMode,monsterWeapons,selectedWeapon,spendAbility,validMonsterAbility,validMonsterDamage,weaponPatch } from './monsterOptions';
+import { abilityStatus, attackBonus,monsterCheck,monsterCheckMode,monsterWeapons,selectedWeapon,spendAbility,validMonsterAbility,validMonsterDamage,weaponPatch } from './monsterOptions';
+import { resetTurnActions } from '../pages/combat/combatData';
 
 const entry={id:'ogre',kind:'npc',name:'Ogro',hp:20,maxHp:30,atkName:'Garrote',atkBonus:6,atkDmg:'2d8+4',profile:{strikes:2,phase:50,phaseBonus:1,stats:{sab:14},proficiency:2}};
 describe('editable monster options',()=>{
@@ -22,11 +23,32 @@ describe('editable monster options',()=>{
   it('cancels advantage and disadvantage and spends each ability on the creature',()=>{
     const skill={key:'percepcion',attr:'sab'};
     expect(monsterCheckMode(entry,skill,'dis',{id:'hear'})).toMatchObject({mode:'normal',cancelled:true});
-    const ability={id:'web',name:'Telaraña',kind:'action',uses:1,recharge:5};
+    const ability={id:'web',name:'Telaraña',kind:'action',uses:2,recharge:5};
     const spent=spendAbility(entry,ability,entry.id);
     expect(spent.abilityState.web).toMatchObject({spent:1,waiting:true});
     expect(spendAbility({...entry,...spent},ability,entry.id)).toBeNull();
     expect(spendAbility({...entry,abilityState:{web:{spent:1,waiting:true,rolled:false}}},ability,entry.id,5).abilityState.web).toMatchObject({waiting:false,rolled:true});
+  });
+  it('never offers a recharge after the last encounter use, including stale waiting states',()=>{
+    const ability={id:'breath',name:'Aliento',kind:'action',uses:1,recharge:5};
+    const spent={...entry,abilityState:{breath:{spent:1,waiting:true,rolled:true}}};
+    expect(abilityStatus(spent,ability,entry.id)).toMatchObject({remaining:0,reason:'Sin usos'});
+    expect(abilityStatus({...spent,abilityState:{breath:{spent:1,waiting:true,rolled:false}}},ability,entry.id))
+      .toMatchObject({remaining:0,reason:'Sin usos'});
+    expect(spendAbility(spent,ability,entry.id,5)).toBeNull();
+    expect(spendAbility(spent,ability,entry.id,4)).toBeNull();
+  });
+  it('allows the next recharge roll when one of two encounter uses remains',()=>{
+    const ability={id:'breath',name:'Aliento',kind:'action',uses:2,recharge:5};
+    const spent=spendAbility(entry,ability,entry.id);
+    const nextTurn=resetTurnActions({...entry,...spent});
+    expect(abilityStatus(nextTurn,ability,nextTurn.id)).toMatchObject({remaining:1,canRecharge:true});
+    const failed=spendAbility(nextTurn,ability,nextTurn.id,4);
+    expect(abilityStatus({...nextTurn,...failed},ability,nextTurn.id)).toMatchObject({remaining:1,reason:'Recarga en su próximo turno'});
+    const success=spendAbility(nextTurn,ability,nextTurn.id,5);
+    const usable=resetTurnActions({...nextTurn,...success});
+    expect(abilityStatus(usable,ability,usable.id)).toMatchObject({remaining:1,reason:''});
+    expect(spendAbility(usable,ability,usable.id)).toMatchObject({abilityState:{breath:{spent:2,waiting:true,rolled:true}}});
   });
   it('requires complete, executable custom ability effects before a use can be spent',()=>{
     expect(validMonsterAbility({id:'claws',name:'Garras',kind:'action',effect:'damage',formula:'2d6+3'})).toBe(true);

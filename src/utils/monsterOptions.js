@@ -78,7 +78,7 @@ export function abilityStatus(entry,ability,activeId) {
     !activeId ? 'Inicia el combate' : !active && !reaction ? 'Espera su turno' :
     reaction && entry.reactionUsed ? 'Reacción utilizada' :
     !reaction && (entry.actionUsed || entry.strikesUsed) ? 'Acción utilizada' : '';
-  if (remaining===0 && !(resource.waiting && ability.recharge)) return {remaining,reason:'Sin usos'};
+  if (remaining===0) return {remaining,reason:'Sin usos'};
   if (resource.waiting && ability.recharge) {
     const reason = !active || resource.rolled ? 'Recarga en su próximo turno' : blocked;
     return {remaining,reason,canRecharge:!reason};

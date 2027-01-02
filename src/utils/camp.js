@@ -1,4 +1,4 @@
-import { applyRest, effectiveMaxHp, hitDiceCounts, hitDiceSpentByType, mod } from './character.js';
+import { applyRest, canStartRest, effectiveMaxHp, hitDiceCounts, hitDiceSpentByType, mod } from './character.js';
 import { hasFeat } from './featRules.js';
 
 export const campEvents = [
@@ -30,7 +30,7 @@ export async function validateCampRoll(campId, heroId, currentCamp, readRemote) 
 }
 
 export function spendCampDie(hero,sides,roll,chefRoll = null) {
-  if (!hero || hero.dead || !Number.isInteger(roll) || roll<1 || roll>sides ||
+  if (!canStartRest(hero) || !Number.isInteger(roll) || roll<1 || roll>sides ||
       !campDice(hero).some(d=>d.sides===sides) || hero.hp.current>=effectiveMaxHp(hero)) return hero;
   const spent = hitDiceSpentByType(hero);
   spent[sides]=(spent[sides]||0)+1;
@@ -50,7 +50,7 @@ export function campStats(hero) {
 }
 
 export function restSummary(camp, heroes) {
-  return heroes.filter(h=>camp.members.includes(h.id) && !h.dead).map(h=>{
+  return heroes.filter(h=>camp.members.includes(h.id) && canStartRest(h)).map(h=>{
     const start = camp.start[h.id] || campStats(h);
     const restored = campStats(applyRest(h,camp.type));
     return {id:h.id,name:h.name,...Object.fromEntries(Object.keys(restored).map(k=>[k,restored[k]-start[k]]))};

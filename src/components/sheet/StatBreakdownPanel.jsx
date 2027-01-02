@@ -51,6 +51,11 @@ export default function StatBreakdownPanel({ char }) {
             ))}
           </article>
 
+          {breakdown.exhaustion.level > 0 && <article className="rounded bg-surface-2 p-sm">
+            <p className="font-semibold text-semantic-warning">Agotamiento {breakdown.exhaustion.level}/6</p>
+            <p className="mt-xs text-text-secondary">−{breakdown.exhaustion.d20Penalty} a las pruebas de d20 · Velocidad actual {breakdown.exhaustion.speed.toLocaleString('es-ES')} m · Sin reducir los PG máximos.</p>
+          </article>}
+
           <article className="rounded bg-surface-2 p-sm">
             <p className="font-semibold text-text-primary">
               Iniciativa: {signed(breakdown.initiative.total)}

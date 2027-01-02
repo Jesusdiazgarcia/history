@@ -10,6 +10,8 @@ import {
   effectiveCurrentHp,
   effectiveSpeed,
   effectiveRollMode,
+  effectiveD20Total,
+  canStartRest,
   toMetricCharacter,
   toMetricDistanceText,
   carryingCapacity,
@@ -147,20 +149,28 @@ describe('D&D 5e XP & progression helpers', () => {
   });
 });
 
-describe('D&D 5e Exhaustion, Armor AC, and Encumbrance', () => {
-  it('applies exhaustion penalties to speed and max HP', () => {
+describe('D&D 5e 2024 Exhaustion, Armor AC, and Encumbrance', () => {
+  it('applies the 2024 exhaustion penalty to speed and d20 tests without changing max HP', () => {
     const base = { speed: 9, measurementSystem: 'metric', hp: { max: 40, current: 40 }, exhaustion: 0 };
     expect(effectiveSpeed(base)).toBe(9);
     expect(effectiveMaxHp(base)).toBe(40);
-    expect(effectiveSpeed({ ...base, exhaustion: 2 })).toBe(4.5);
-    expect(effectiveMaxHp({ ...base, exhaustion: 4 })).toBe(20);
-    expect(effectiveSpeed({ ...base, exhaustion: 5 })).toBe(0);
+    expect(effectiveSpeed({ ...base, exhaustion: 2 })).toBe(6);
+    expect(effectiveSpeed({ ...base, exhaustion: 4 })).toBe(3);
+    expect(effectiveSpeed({ ...base, exhaustion: 5 })).toBe(1.5);
+    expect(effectiveSpeed({ ...base, exhaustion: 6 })).toBe(0);
+    expect(effectiveMaxHp({ ...base, exhaustion: 4 })).toBe(40);
+    expect(effectiveD20Total({ ...base, exhaustion: 2 }, 14 + 5)).toBe(15);
+    expect(effectiveD20Total({ ...base, exhaustion: 4 }, 14 + 5)).toBe(11);
+    expect(effectiveRollMode({ ...base, exhaustion: 4 }, 'ability').mode).toBe('normal');
+    expect(effectiveRollMode({ ...base, exhaustion: 4 }, 'attack').mode).toBe('normal');
+    expect(effectiveRollMode({ ...base, exhaustion: 4 }, 'save').mode).toBe('normal');
+    expect(effectiveRollMode({ ...base, exhaustion: 4 }, 'ability', 'adv').mode).toBe('adv');
   });
 
-  it('caps current HP at the exhaustion-adjusted maximum', () => {
+  it('preserves current HP because exhaustion does not lower the maximum', () => {
     const hero = { hp: { current: 35, max: 40 }, exhaustion: 4 };
-    expect(effectiveMaxHp(hero)).toBe(20);
-    expect(effectiveCurrentHp(hero)).toBe(20);
+    expect(effectiveMaxHp(hero)).toBe(40);
+    expect(effectiveCurrentHp(hero)).toBe(35);
   });
 
   it('calculates unarmored defense and armor restrictions', () => {
@@ -494,7 +504,7 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
     expect(healCharacter(hero, 5)).toBe(hero);
   });
 
-  it('tracks spent hit dice by die type and restores half of the total on a long rest', () => {
+  it('tracks spent hit dice by die type and restores all of them on a valid long rest', () => {
     const hero = {
       hitDice: '2d10 + 5d8',
       hitDiceSpent: 4,
@@ -503,7 +513,8 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
     expect(hitDiceCounts(hero.hitDice)).toEqual({ 10: 2, 8: 5 });
     expect(hitDiceSpentByType(hero)).toEqual({ 10: 2, 8: 2 });
     const rested = applyRest(hero, 'long');
-    expect(rested.hitDiceSpent).toBe(1);
+    expect(rested.hitDiceSpent).toBe(0);
+    expect(rested.hitDiceSpentByType).toEqual({ 10: 0, 8: 0 });
     expect(rested.hp.temp).toBe(0);
     expect(applyRest({ ...hero, hitDiceSpent: 2 }, 'long').hitDiceSpent).toBe(0);
   });
@@ -533,9 +544,48 @@ describe('D&D 5e Encounter, Slots, Dice & Rests', () => {
     expect(afterLong.exhaustion).toBe(1);
     expect(afterLong.hp.current).toBe(40);
     expect(afterLong.hp.temp).toBe(0);
-    expect(afterLong.hitDiceSpent).toBe(2);
+    expect(afterLong.hitDiceSpent).toBe(0);
     expect(afterLong.concentration).toBeNull();
     expect(afterLong.traits[0].uses).toBe(3);
     expect(afterLong.resources[1].current).toBe(3);
+  });
+
+  it('requires at least 1 real HP to start either rest and leaves a blocked sheet unchanged', () => {
+    const stable = { name: 'Ada', hp: { current: 0, max: 44, temp: 8 }, deathSaves: { ok: 3, stable: true },
+      exhaustion: 2, hitDice: '5d10', hitDiceSpent: 5, slots: { 1: [false] }, concentration: 'Luz',
+      conditions: ['Derribado', 'Concentración'], traits: [{ maxUses: 2, uses: 0 }] };
+    expect(canStartRest({ hp: { current: 1, max: 44 } })).toBe(true);
+    expect(canStartRest(stable)).toBe(false);
+    expect(canStartRest({ ...stable, hp: { ...stable.hp, current: 1 }, deathSaves: { dead: true } })).toBe(false);
+    expect(applyRest(stable, 'short')).toBe(stable);
+    expect(applyRest(stable, 'long')).toBe(stable);
+  });
+
+  it('restores all typed and legacy hit dice on a long rest without changing short-rest dice', () => {
+    const mixed = { hp: { current: 1, max: 44 }, hitDice: '2d10 + 3d8', hitDiceSpent: 4,
+      hitDiceSpentByType: { 10: 2, 8: 2 }, slots: { 1: [false] }, pactLevel: 2, pactSlots: [false],
+      exhaustion: 5, concentration: 'Luz', conditions: ['Concentración'] };
+    const short = applyRest(mixed, 'short');
+    expect(short.hitDiceSpent).toBe(4);
+    expect(short.hitDiceSpentByType).toEqual({ 10: 2, 8: 2 });
+    const long = applyRest(mixed, 'long');
+    expect(long.hitDiceSpent).toBe(0);
+    expect(long.hitDiceSpentByType).toEqual({ 10: 0, 8: 0 });
+    expect(long.exhaustion).toBe(4);
+    expect(long.hp).toMatchObject({ current: 44, max: 44 });
+    expect(long.pactSlots).toEqual([true]);
+    expect(long.slots[1]).toEqual([true]);
+    expect(long.concentration).toBeNull();
+
+    const legacy = applyRest({ hp: { current: 1, max: 40 }, hitDice: '2d10 + 5d8', hitDiceSpent: 4 }, 'long');
+    expect(legacy.hitDiceSpent).toBe(0);
+    expect(legacy.hitDiceSpentByType).toEqual({ 10: 0, 8: 0 });
+  });
+
+  it('applies exhaustion to the death-save total while preserving natural 1 and 20', () => {
+    const hero = { hp: { current: 0, max: 10 }, exhaustion: 2, deathSaves: { ok: 0, fail: 0 } };
+    expect(resolveDeathSave(hero, 12).result).toBe('failure');
+    expect(resolveDeathSave(hero, 20).result).toBe('revived');
+    expect(resolveDeathSave(hero, 1).result).toBe('critical-failure');
   });
 });

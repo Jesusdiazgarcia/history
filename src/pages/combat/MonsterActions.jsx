@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import AppSelect from '../../components/AppSelect';
 import { ATTRS, SKILLS } from '../../data/dndData';
-import { damagePool, parseAndRollFormula, saveTotal } from '../../utils/character';
+import { damagePool, effectiveD20Total, parseAndRollFormula, saveTotal } from '../../utils/character';
 import { damageTypes } from '../../utils/monsterRules';
 import { abilityStatus, monsterWeapons, spendAbility, validMonsterAbility, weaponLabel, weaponPatch } from '../../utils/monsterOptions';
 import { CONDITIONS } from './combatData';
@@ -62,21 +62,35 @@ export function MonsterAttacks({entry,patch,base,adjust,setAdjust}) {
 
 const types = [{value:'action',label:'Acción'},{value:'reaction',label:'Reacción'},{value:'passive',label:'Rasgo pasivo'}];
 
-export function MonsterAbilities({entry,active,profile,configure,patch,requestDiceRoll,run,busy,addLog,
+export function MonsterAbilities({entry,active,profile,configure,patch,requestDiceRoll,run,busy,addLog,turnId,
   target,targetEntry,changeHp,toggleCondition,toast}) {
   const abilities=profile.abilities || [];
   const [editing,setEditing]=useState('');
+  const latest=useRef({entry,active,profile,turnId});
+  useLayoutEffect(()=>{latest.current={entry,active,profile,turnId};},[entry,active,profile,turnId]);
   const selected=abilities.find(a=>a.id===editing) || abilities[0];
   const edit = values=>configure('abilities',abilities.map(a=>a===selected?{...a,...values}:a));
   async function use(ability,recharge) {
     if (!validMonsterAbility(ability)) return toast('Revisa el nombre, el efecto, la fórmula de dados y la salvación/CD de esta habilidad.', 'danger');
+    const startedOnTurn=turnId;
     const die = recharge ? (await requestDiceRoll({title:'Recarga · '+ability.name,dice:[6]}))?.rolls[0] : undefined;
     if (recharge && !die) return;
     if (recharge) {
-      const changes = spendAbility(entry,ability,active?.id,die);
-      if (!changes) return;
+      const current=latest.current;
+      const currentAbility=current?.profile.abilities?.find(item=>item.id===ability.id);
+      if (!current || current.turnId!==startedOnTurn || !currentAbility ||
+          !abilityStatus(current.entry,currentAbility,current.active?.id).canRecharge) {
+        toast('El turno o la habilidad cambió. No se aplicó la recarga.','gold');
+        return;
+      }
+      const changes = spendAbility(current.entry,currentAbility,current.active?.id,die);
+      if (!changes) {
+        toast('La habilidad ya no puede recargarse en este turno.','gold');
+        return;
+      }
       patch(changes,'recarga de habilidad');
-      const result = 'd6 '+die+(die>=ability.recharge?' · disponible':' · sin recarga');
+      const after=abilityStatus({...current.entry,...changes},currentAbility,current.active?.id);
+      const result = 'd6 '+die+(after.remaining===0?' · sin usos':die>=currentAbility.recharge?' · disponible':' · sin recarga');
       addLog(entry.name+' · '+ability.name+' · '+result);
       return;
     }
@@ -99,7 +113,7 @@ export function MonsterAbilities({entry,active,profile,configure,patch,requestDi
       if (effect === 'saveDamage') {
         const saveRoll = await requestDiceRoll({ title: target.name+' · salvación '+ability.save.toUpperCase(), dice:[20] });
         if (!saveRoll) return;
-        const total = saveRoll.rolls[0] + saveTotal(target, ability.save);
+        const total = effectiveD20Total(target, saveRoll.rolls[0] + saveTotal(target, ability.save));
         saveResult = { total, success: total >= Number(ability.dc) };
         if (saveResult.success) rolledDamage.total = Math.floor(rolledDamage.total / 2);
       }
@@ -123,7 +137,7 @@ export function MonsterAbilities({entry,active,profile,configure,patch,requestDi
       if (ability.save) {
         const saveRoll = await requestDiceRoll({ title: target.name+' · salvación '+ability.save.toUpperCase(), dice:[20] });
         if (!saveRoll) return;
-        const total = saveRoll.rolls[0] + saveTotal(target, ability.save);
+        const total = effectiveD20Total(target, saveRoll.rolls[0] + saveTotal(target, ability.save));
         saveResult = { total, success: total >= Number(ability.dc) };
       }
     }

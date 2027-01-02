@@ -5,7 +5,7 @@ import { inspirationPool, spendResource } from './classResources';
 import { teamStep, undoTeam } from './cooperativeActions';
 import { closeAttack, visibleOnMap } from './tactics';
 import { isEncounterEnemy } from './combatNavigation';
-import { characterPactSlots, characterSpellSlots, effectiveRollMode, getAttackBonus, initiativeProfile, attackCriticalMinimum, saveTotal, skillTotal, diceSidesForFormula, parseAndRollFormula } from './character';
+import { characterPactSlots, characterSpellSlots, effectiveD20Total, effectiveRollMode, getAttackBonus, initiativeProfile, attackCriticalMinimum, saveTotal, skillTotal, diceSidesForFormula, parseAndRollFormula } from './character';
 import { featCover, resolveAttackRoll, isCriticalHit } from './combatRules';
 import { SKILLS } from '../data/skills';
 import { spellStats, armorRuleEffects, subclassDie } from './character';
@@ -162,7 +162,8 @@ export async function rollCheck(req, hero, roll) {
   const natural = req.kind === 'skill'
     ? subclassDie(hero, rolled, 'ability', SKILLS.find(s => s.key === req.skill)?.attr)
     : subclassDie(hero, rolled, req.kind);
-  return { natural, total: natural + bonus, autoFail: Boolean(autoFail) };
+  const d20Test = req.kind !== 'custom' || sides === 20;
+  return { natural, total: d20Test ? effectiveD20Total(hero, natural + bonus) : natural + bonus, autoFail: Boolean(autoFail) };
 }
 
 export function answer(session, id, hero, result) {
@@ -256,7 +257,8 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
     if (!attack || attack.name !== p.name || !target || !isEncounterEnemy(target) || target.hp <= 0 ||
       !Number.isInteger(p.natural) || p.natural < 1 || p.natural > 20) return { error: 'Revisa el ataque y su objetivo' };
     const cover = featCover(hero, attack, target.cover);
-    const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, cover, attackCriticalMinimum(hero, attack));
+    const hit = resolveAttackRoll(p.natural, effectiveD20Total(hero, getAttackBonus(hero, attack)),
+      target.ac, cover, attackCriticalMinimum(hero, attack));
     const critical = hit.hit && (hit.critical || isCriticalHit(p.natural, target.conditions || [],
       closeAttack(actor,target,(target.distance || near) === near,table.map)));
     const pool = attackDamage(hero,{...actor,targetTile:target.tile},attack,p.target?.sneak === true,terrain ?? table.map,table.turnId);

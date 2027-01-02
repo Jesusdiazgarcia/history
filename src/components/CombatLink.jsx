@@ -5,7 +5,7 @@ import { CardArt, LifeFill } from './GameArt';
 import { announceCritical } from '../utils/gameArt';
 import { useGame } from '../context/GameContext';
 import { SPELLS } from '../data/dndData';
-import { attackCriticalMinimum, damagePool, effectiveCurrentHp, effectiveMaxHp, effectiveRollMode, spellStats, getAttackBonus, hpBarClass, hpPct, signed } from '../utils/character';
+import { attackCriticalMinimum, damagePool, effectiveCurrentHp, effectiveD20Total, effectiveMaxHp, effectiveRollMode, spellStats, getAttackBonus, hpBarClass, hpPct, signed } from '../utils/character';
 import { answer, labels, propose, rollCheck, turnId, actionField, actionCostLabel, reactionOpen, isReaction } from '../utils/combatSession';
 import Icon from './Icon';
 import AppSelect from './AppSelect';
@@ -224,7 +224,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget, initialAttack
         if (pool?.dice.length && pool.dice.length <= 30) {
           const damage = await requestDiceRoll({
             title: 'Daño potencial · ' + selected.name, damage: pool,
-            impact: `Ataque ${p.natural + getAttackBonus(hero, selected)} · Pendiente del DM`,
+            impact: `Ataque ${effectiveD20Total(hero, p.natural + getAttackBonus(hero, selected))} · Pendiente del DM`,
           });
           if (!damage) return;
           p.rolls = damage.rolls;

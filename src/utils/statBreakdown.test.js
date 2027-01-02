@@ -58,7 +58,8 @@ describe('buildCharacterStatBreakdown', () => {
     expect(result.ac.isManual).toBe(true);
     expect(result.ac.parts).toEqual([]);
     expect(result.ac.notes[0]).toMatch(/manual/i);
-    expect(result.hp.total).toBe(10);
-    expect(result.hp.parts.join(' ')).toMatch(/mitad/i);
+    expect(result.hp.total).toBe(20);
+    expect(result.hp.parts.join(' ')).not.toMatch(/mitad/i);
+    expect(result.exhaustion).toMatchObject({ level: 4, d20Penalty: 8, speed: 3 });
   });
 });
