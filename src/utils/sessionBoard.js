@@ -83,6 +83,12 @@ export function createLiveTableSnapshot({
     characterId: entry.kind === 'hero' ? entry.charId : null,
     ...(entry.kind === 'hero' ? {
       actionUsed: !!entry.actionUsed, movementUsed: !!entry.movementUsed,
+      ...(entry.attacksUsed > 0 ? { attacksUsed:entry.attacksUsed } : {}),
+      ...(entry.lastGreatWeaponMasterTurn === turnId && turnId ? {lastGreatWeaponMasterTurn:turnId} : {}),
+      ...(entry.lastChargerTurn === turnId && turnId ? {lastChargerTurn:turnId} : {}),
+      ...(visibleMapIds.has(entry.id) && entry.lastMoveRoute?.length &&
+          entry.lastMoveRoute.every(cell => !sharedMap.fog?.includes(cell))
+        ? {lastMoveRoute:entry.lastMoveRoute} : {}),
       ...(entry.movedMeters ? { movedMeters: entry.movedMeters } : {}),
       ...(entry.shieldActive ? { shieldActive: true } : {}),
       ...(entry.effects?.some(e=>/^furia$/i.test(e?.name) && !e.damage) ? {rage:true} : {}),

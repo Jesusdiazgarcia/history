@@ -10,7 +10,8 @@ import { ATTRS, SKILLS, SPELLS } from '../data/dndData';
 import { resolveDeathSave, bardInspirationDie, parseClassLevels } from '../utils/character';
 import { appendDeed } from '../utils/deeds';
 import { advanceTeam, normalizeCooperativeActions, reviewTeam, teamProblem, disconnectGrace, missingParticipant } from '../utils/cooperativeActions';
-import { modeWarning, proposalCosts } from '../utils/combatGuidance';
+import { applyAttack } from '../utils/turnOptions';
+import { modeWarning, proposalCosts, publicActionLabel } from '../utils/combatGuidance';
 import MechanicHelp from './MechanicHelp';
 import { matchesConcentration, pendingConcentration, resolveConcentration } from '../utils/combatRules';
 import { checks, modes, labels, answer, rollCheck, turnId, evaluateProposal, spend, logEvent, resolveDamage, completeCriticalDamage, isReaction, closeRequest, releaseHero } from '../utils/combatSession';
@@ -70,6 +71,7 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
     const adjust = accept ? changes[item.id] || {} : {};
     sessionStorage.setItem(approvalKey(s, operation), JSON.stringify({
       operation, item, accept, adjust,
+      inventoryItem: accept && item.kind === 'item' ? review(item).item : undefined,
       move: accept && item.kind === 'move' ? review(item).move : undefined,
       attack: accept && type === 'proposal' && item.kind === 'attack' ? attackReview(review(item), adjust) : undefined,
       cost: accept && type === 'proposal' ? review(item).cost : undefined,
@@ -161,6 +163,10 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
       return toast('Cambió la ranura disponible. Revisa el coste antes de aprobar.', 'gold');
     }
     if (accept && (result.error || (p.kind === 'trade' && !p.accepted))) return release(operation);
+    if (accept && p.kind === 'item' && !areSyncValuesEqual(operation.inventoryItem, result.item)) {
+      release(operation);
+      return toast('Cambió el objeto. Revisa las unidades y cargas antes de aprobar.', 'gold');
+    }
     if (accept && p.kind === 'move' && !areSyncValuesEqual(operation.move,result.move)) {
       release(operation);
       setChanges(current => ({...current,[p.id]:{reviewRequired:true}}));
@@ -179,7 +185,7 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
     }
     if (!receipt(operation)) return;
     const name = heroes[p.hero]?.name || 'Héroe';
-    let text = name + ' · ' + (label || labels[p.kind]);
+    let text = name + ' · ' + publicActionLabel(p.kind, label, accept);
     if (!accept) text += ' · Anulada';
     else if (p.kind === 'end') stepTurn(1, p.id);
     else if (p.kind !== 'pass') {
@@ -188,9 +194,10 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
         setEncounter(prev=>applyPlayerMove(prev,actor.id,result.move));
         if (result.move.trap) toast('Movimiento detenido por una trampa. Resuelve el efecto.', 'danger');
       }
-      if (field) setEncounter(prev => ({ ...prev, entries: prev.entries.map(e => e.id === actor.id ? {
+      if (p.kind === 'attack') setEncounter(prev => ({ ...prev, entries: prev.entries.map(e =>
+        e.id === actor.id ? applyAttack(e,result.pool,hit,table.turnId) : e) }));
+      else if (field) setEncounter(prev => ({ ...prev, entries: prev.entries.map(e => e.id === actor.id ? {
         ...e, [field]: true,
-        ...(result.pool?.sneak && hit ? {sneakUsed:true} : {}),
         ...(p.kind === 'reaction' && result.spell?.id === 8 ? {shieldActive:true} : {}),
       } : e) }));
       if (p.kind === 'attack') {
@@ -297,7 +304,7 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
         release(operation);
         return toast('La solicitud cambió o perdió su confirmación. Revísala de nuevo.', 'gold');
       }
-      const decision = { ...operation, accept: approval.accept, adjust: approval.adjust, cost: approval.cost, attack: approval.attack, move:approval.move };
+      const decision = { ...operation, accept: approval.accept, adjust: approval.adjust, cost: approval.cost, attack: approval.attack, move:approval.move, inventoryItem: approval.inventoryItem };
       if (operation.type === 'proposal') decide(item, decision);
       else finish(item, decision);
     } else if (automaticAttack) reserve(automaticAttack,'proposal',true);
@@ -393,7 +400,8 @@ export default function CombatDirector({ heroes, entries, setEncounter, recordUn
           {r.error && <p>{r.error}</p>}
           {p.kind === 'attack' && r.target && <p>Objetivo · {r.target.name}</p>}
           {['trade','help','inspire'].includes(p.kind) && <p>Aliado · {r.ally?.name} {p.kind === 'trade' && !p.accepted && '· Esperando aceptación'}</p>}
-          {p.kind === 'item' && p.consume && <p>Se consumirá una unidad.</p>}
+          {r.charge ? <p>Se gastará 1 carga. Quedarán {(r.item.uses ?? r.item.maxUses) - 1} de {r.item.maxUses}.</p>
+            : p.kind === 'item' && p.consume && !r.error && <p>Se consumirá una unidad.</p>}
           {r.cost && <p>{r.cost.label}{r.spell.conc && ' · Concentración'}</p>}
           {!!r.targets?.length && <p>Objetivos · {r.targets.map(t=>heroes[t.charId]?.name || t.name).join(', ')}</p>}
           {r.save && <p>Al aprobar · Salvación de {r.save.ability.toUpperCase()} contra CD {r.save.dc}</p>}

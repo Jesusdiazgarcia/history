@@ -9,7 +9,8 @@ import { characterPactSlots, characterSpellSlots, effectiveRollMode, getAttackBo
 import { featCover, resolveAttackRoll, isCriticalHit } from './combatRules';
 import { SKILLS } from '../data/skills';
 import { spellStats, armorRuleEffects, subclassDie } from './character';
-import { attackDamage, canAct, remainingMovement, spellSave } from './turnOptions';
+import { consumeInventoryItem } from './inventoryUsage';
+import { attackDamage, canAct, remainingAttacks, remainingMovement, spellSave } from './turnOptions';
 
 export const modes = { manual: 'Manual', assisted: 'Asistida', auto: 'Automática' };
 export const labels = {
@@ -29,7 +30,7 @@ export const isReaction = kind => kind === 'reaction' || kind === 'pass';
 export function quickAttackCost(session, table, actor, hero) {
   if (!session || session.mode === 'manual' || table?.activeCharacterId !== hero?.id) return {};
   if (!actor || !canAct(hero,actor)) return { error:'Este personaje no puede actuar.' };
-  if (actor.actionUsed) return { error:'Ya usó su acción. Deshaz la acción anterior o pasa el turno.' };
+  if (!remainingAttacks(hero,actor)) return { error:'Ya usó su acción. Deshaz la acción anterior o pasa el turno.' };
   if (Object.values(session.proposals).some(p => p.hero === hero.id && p.turn === turnId(table) &&
       !p.status && !isReaction(p.kind))) return { error:'Resuelve primero la propuesta pendiente del jugador.' };
   return { field:'actionUsed' };
@@ -235,7 +236,7 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
     const req = session.requests[p.request];
     if (req?.kind !== 'reaction' || req.closed || req.turn !== p.turn || !req.heroes.includes(p.hero) || req.answers[p.hero]) return { error: 'Reacción cerrada' };
   } else if (p.kind !== 'trade' && table.activeCharacterId !== hero.id) return { error: 'Fuera de turno' };
-  if (field && actor[field]) return { error: 'Ya se utilizó este recurso de turno' };
+  if (field && actor[field] && !(p.kind === 'attack' && remainingAttacks(hero,actor))) return { error: 'Ya se utilizó este recurso de turno' };
   if (!['pass','end'].includes(p.kind) && !canAct(hero,actor)) return { error: 'No puede actuar' };
   if (p.kind === 'move' && !remainingMovement(hero,actor)) return { error: 'Sin movimiento disponible' };
   if (['help','trade','inspire'].includes(p.kind) && (!ally || ally === hero || !entries.some(e => e.charId === ally.id))) return { error: 'Falta un aliado' };
@@ -258,7 +259,7 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
     const hit = resolveAttackRoll(p.natural, getAttackBonus(hero, attack), target.ac, cover, attackCriticalMinimum(hero, attack));
     const critical = hit.hit && (hit.critical || isCriticalHit(p.natural, target.conditions || [],
       closeAttack(actor,target,(target.distance || near) === near,table.map)));
-    const pool = attackDamage(hero,actor,attack,p.target?.sneak === true,table.map);
+    const pool = attackDamage(hero,{...actor,targetTile:target.tile},attack,p.target?.sneak === true,terrain ?? table.map,table.turnId);
     if (p.target?.sneak && !pool.sneak) return {error:'Furtivo no disponible'};
     const rolls = p.rolls;
     const damage = Array.isArray(rolls) && parseAndRollFormula(pool.formula, critical, rolls);
@@ -296,6 +297,11 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
   if (p.kind === 'item' || p.kind === 'trade') {
     const item = hero.inventory?.[p.index];
     if (!item || item.name !== p.name || (item.quantity ?? 1) < 1) return { error: 'Objeto no disponible' };
+    if (p.kind === 'item' && item.maxUses > 0) {
+      const usage = consumeInventoryItem(hero.inventory,p.index);
+      if (usage.status !== 'used') return {error:'No quedan cargas. Elige otro objeto.'};
+      return {...result,item,charge:true,manual:true,label:labels.item + ' · ' + item.name};
+    }
     return { ...result, item, label: labels[p.kind] + ' · ' + item.name, manual: p.kind === 'item' };
   }
   if (p.kind === 'inspire') {
@@ -308,6 +314,12 @@ export function evaluateProposal(session, table, p, entries, heroes, spells, nea
 
 export function spend(hero, p, result) {
   if (result.gold) return { ...hero, coins: { ...hero.coins, po: hero.coins.po - result.gold } };
+  if (result.charge) {
+    const item = hero.inventory?.[p.index];
+    if (item?.name !== p.name || !(item.maxUses > 0)) return hero;
+    const usage = consumeInventoryItem(hero.inventory,p.index);
+    return usage.status === 'used' ? {...hero,inventory:usage.nextInventory} : hero;
+  }
   if (result.item && (p.kind === 'trade' || p.consume)) {
     return { ...hero, inventory: hero.inventory.flatMap((item, i) => i !== p.index ? [item] :
       item.quantity > 1 ? [{ ...item, quantity: item.quantity - 1 }] : []) };

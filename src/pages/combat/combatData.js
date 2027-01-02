@@ -34,6 +34,8 @@ export const DISTANCES = ['1,5 m (CaC)', '9 m', '18+ m', 'Volando'];
 export const resetTurnActions = (entry) => startMonsterTurn({
   ...entry,
   movedMeters: 0,
+  lastMoveRoute: [],
+  attacksUsed: 0,
   shieldActive: false,
   sneakUsed: false,
   actionUsed: false,
@@ -47,7 +49,13 @@ export const loadEncounter = (campaignId) => {
     const saved =
       localStorage.getItem(STORAGE_KEY(campaignId)) ||
       (campaignId === 'baldur' ? localStorage.getItem('dd5e-combat-v1') : null);
-    const raw = JSON.parse(saved || 'null');
+    return normalizeEncounter(JSON.parse(saved || 'null'));
+  } catch {
+    return null;
+  }
+};
+
+export const normalizeEncounter = (raw) => {
     if (!raw || !Array.isArray(raw.entries)) return null;
     const entries = raw.entries
       .filter((entry) => {
@@ -90,6 +98,8 @@ export const loadEncounter = (campaignId) => {
       );
     return {
       entries,
+      ...(typeof raw.sceneRef?.bookId === 'string' && typeof raw.sceneRef?.sceneId === 'string'
+        ? { sceneRef:raw.sceneRef } : {}),
       terrain: raw.terrain && Array.isArray(raw.terrain.walls) ? raw.terrain : undefined,
       encounterId: typeof raw.encounterId === 'string' ? raw.encounterId : undefined,
       participants: Array.isArray(raw.participants) ? raw.participants : undefined,
@@ -103,10 +113,22 @@ export const loadEncounter = (campaignId) => {
       round: Number(raw.round) > 0 ? Number(raw.round) : 1,
       log: Array.isArray(raw.log) ? raw.log : [],
     };
-  } catch {
-    return null;
-  }
 };
+
+// Los originales del DM se guardan por campaña, fuera del estado publicado.
+export function restoreEncounter(campaignId, combat) {
+  const key = STORAGE_KEY(campaignId);
+  const sharingKey = 'dd5e-share-live-table-' + campaignId;
+  const previous = localStorage.getItem(key);
+  try {
+    localStorage.setItem(key, JSON.stringify(combat?.encounter ?? EMPTY_ENCOUNTER));
+    localStorage.setItem(sharingKey, String(Boolean(combat?.sharing)));
+  } catch {
+    if (previous === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, previous);
+    throw new Error('No se pudo guardar el combate. Libera espacio y vuelve a intentarlo.');
+  }
+}
 
 export const loadPlayerDisplay = (campaignId) => {
   try {

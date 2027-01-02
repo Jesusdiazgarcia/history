@@ -23,7 +23,7 @@ import LevelUpModal from '../components/sheet/LevelUpModal';
 import SubclassRecovery from '../components/sheet/SubclassRecovery';
 import ClassResources from '../components/sheet/ClassResources';
 import SubclassActions from '../components/sheet/SubclassActions';
-import { attackDamage, canAct, visibleTargets } from '../utils/turnOptions';
+import { attackDamage, remainingAttacks, visibleTargets } from '../utils/turnOptions';
 import LevelCelebration from '../components/sheet/LevelCelebration';
 import ExperienceBar from '../components/sheet/ExperienceBar';
 import { canAdvance, levelForm, previewLevel } from '../utils/levelUp';
@@ -1324,8 +1324,8 @@ export default function SheetPage() {
   const { liveTable, combatSession } = campaignState;
   const combatant = liveTable?.combatants?.find(entry => entry.characterId === char.id);
   const inCombat = !!(combatant && combatSession);
-  const canOpenAttack = inCombat && liveTable.activeCharacterId === char.id && !combatant.actionUsed &&
-    combatSession.mode !== 'manual' && canAct(char, combatant) && visibleTargets(liveTable).enemies.length > 0 &&
+  const canOpenAttack = inCombat && liveTable.activeCharacterId === char.id &&
+    combatSession.mode !== 'manual' && remainingAttacks(char, combatant) > 0 && visibleTargets(liveTable).enemies.length > 0 &&
     tableSelection.presentCharacters.some(hero => hero.id === char.id);
   const openAttack = index => {
     tableSelection.selectCharacter(char.id);

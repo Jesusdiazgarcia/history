@@ -1,17 +1,25 @@
 import { canAct } from './turnOptions';
-import { turnId } from './combatSession';
+import { labels, turnId } from './combatSession';
 
 const resources = {
   actionUsed: 'Acción', bonusActionUsed: 'Acción adicional',
   movementUsed: 'Movimiento', reactionUsed: 'Reacción',
 };
 
+// El destino revisado puede estar truncado por una trampa aún secreta.
+export function publicActionLabel(kind, reviewedLabel, accepted) {
+  if (kind === 'move' && !accepted) return labels.move;
+  return reviewedLabel || labels[kind];
+}
+
 export function proposalCosts(p, result, hit) {
   const costs = [];
-  if (resources[result.field]) costs.push(resources[result.field]);
+  if (p.kind === 'attack' && result.actor?.actionUsed) costs.push('Ataque extra');
+  else if (resources[result.field]) costs.push(resources[result.field]);
   if (result.cost?.level) costs.push(result.cost.label);
   if (result.resource) costs.push('1 uso de ' + result.resource.name);
-  if (result.item && (p.consume || p.kind === 'trade')) costs.push('1 unidad de ' + result.item.name);
+  if (result.charge) costs.push('1 carga de ' + result.item.name);
+  else if (result.item && (p.consume || p.kind === 'trade')) costs.push('1 unidad de ' + result.item.name);
   if (result.gold) costs.push(result.gold + ' PO');
   if (result.pool?.sneak && hit) costs.push('Ataque furtivo');
   return costs;

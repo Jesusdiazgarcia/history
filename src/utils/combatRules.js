@@ -88,6 +88,8 @@ export function resetEncounterEntries(entries) {
     init: entry.lair ? 20 : 0,
     ...(entry.tile!=null ? {tile:undefined} : {}),
     actionUsed: false,
+    ...(entry.attacksUsed ? {attacksUsed:0} : {}),
+    ...(entry.lastMoveRoute ? {lastMoveRoute:[]} : {}),
     bonusActionUsed: false,
     movementUsed: false,
     ...(entry.movedMeters ? { movedMeters: 0 } : {}),

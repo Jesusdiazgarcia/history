@@ -74,6 +74,8 @@ export function normalizeCharacter(raw, index = 0) {
           .filter((atk) => atk && typeof atk.name === 'string')
           .map((atk) => ({
             name: atk.name,
+            ...Object.fromEntries(['heavy','ranged','finesse'].filter(key => typeof atk[key] === 'boolean').map(key => [key, atk[key]])),
+            ...(ATTR_KEYS.includes(atk.ability) ? {ability:atk.ability} : {}),
             bonus: isNumber(atk.bonus) ? atk.bonus : 0,
             ...(atk.bonusSource === 'spell' ? { bonusSource: 'spell' } : {}),
             dmg: typeof atk.dmg === 'string' && atk.dmg ? atk.dmg : '1d6',
@@ -93,15 +95,20 @@ export function normalizeCharacter(raw, index = 0) {
           .filter((item) => item && typeof item.name === 'string')
           .map((item) => {
             const nameLower = item.name.toLowerCase();
-            const autoEquipped =
-              item.equipped ||
-              nameLower.includes('equipada') ||
-              nameLower.includes('equipado') ||
-              nameLower.includes('equipar');
+            const autoEquipped = typeof item.equipped === 'boolean'
+              ? item.equipped : /equipada|equipado|equipar/.test(nameLower);
+            const charged = Number.isSafeInteger(item.maxUses) && item.maxUses > 0;
             return {
               name: item.name,
               weight: isNumber(item.weight) ? item.weight : 0,
-              ...(autoEquipped ? { equipped: true } : {}),
+              ...(Number.isSafeInteger(item.quantity) && item.quantity >= 0 ? {quantity:item.quantity} : {}),
+              ...(charged ? {maxUses:item.maxUses, uses:Number.isSafeInteger(item.uses)
+                ? Math.max(0, Math.min(item.maxUses, item.uses)) : item.maxUses} : {}),
+              ...(typeof item.category === 'string' ? {category:item.category} : {}),
+              ...(typeof item.slot === 'string' ? {slot:item.slot} : {}),
+              ...(typeof item.consumable === 'boolean' ? {consumable:item.consumable} : {}),
+              ...(typeof item.attuned === 'boolean' ? {attuned:item.attuned} : {}),
+              ...(autoEquipped || item.equipped === false ? { equipped: autoEquipped } : {}),
               ...(RARITIES[item.rarity] ? { rarity: item.rarity } : {}),
               ...(typeof item.effect === 'string' && item.effect ? { effect: item.effect.slice(0, 160) } : {}),
               ...(typeof item.notes === 'string' && item.notes ? { notes: item.notes.slice(0, 240) } : {}),

@@ -7,6 +7,7 @@ export function attackReview(result, edit) {
   const { hit, damage } = resolveDamage(result, edit);
   return {
     target: result.target.id, hp: result.target.hp, total: result.total,
+    attacksUsed: result.actor?.attacksUsed || 0,
     hit, damage, critical: result.critical, formula: result.pool.formula, ac: result.effectiveArmorClass,
     type: result.damageType || '', raw: result.damage, needsDamage: result.needsDamage,
   };

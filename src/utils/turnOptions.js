@@ -27,10 +27,41 @@ export function remainingMovement(hero, entry) {
   return Math.max(0, speed - (entry.movedMeters || 0));
 }
 
+// La acción queda gastada desde el primer ataque. Solo los ataques de esa
+// misma acción pueden continuar. Una partida antigua con acción usada y sin
+// contador nunca concede golpes nuevos.
+export function remainingAttacks(hero, entry) {
+  if (!entry || !canAct(hero,entry)) return 0;
+  if (entry.actionUsed && !(Number.isInteger(entry.attacksUsed) && entry.attacksUsed > 0)) return 0;
+  const line = String(hero?.classLine || hero?.shortClass || '').trim();
+  const single = !line.includes('/') && !/\d+$/.test(line);
+  const classes = parseClassLevels(single ? line + ' ' + hero?.level : line, [
+    'Guerrero','Guerrera','Bárbaro','Bárbara','Explorador','Exploradora','Monje','Monja','Paladín','Paladina','Bardo','Barda',
+  ]);
+  let limit = 1;
+  for (const {name,level,subclass} of classes) {
+    if (name.startsWith('Bard')) {
+      if (level >= 6 && /^(Colegio del )?Valor$/i.test(subclass)) limit = Math.max(limit,2);
+    } else if (name.startsWith('Guerrer') && level >= 11) limit = Math.max(limit,level >= 20 ? 4 : 3);
+    else if (level >= 5) limit = Math.max(limit,2);
+  }
+  return Math.max(0,limit - (entry.actionUsed ? entry.attacksUsed : 0));
+}
+
+export function applyAttack(entry, pool, hit, turnId, spendAction = true) {
+  return {
+    ...entry,
+    ...(spendAction ? {actionUsed:true, attacksUsed:entry.actionUsed ? entry.attacksUsed + 1 : 1} : {}),
+    ...(hit && pool.sneak ? {sneakUsed:true} : {}),
+    ...(hit && pool.greatWeaponMaster ? {lastGreatWeaponMasterTurn:turnId} : {}),
+    ...(hit && pool.charger ? {lastChargerTurn:turnId} : {}),
+  };
+}
+
 export function turnActions(hero, entry, { enemies, allies, spells, tradable }) {
   if (!canAct(hero,entry)) return [];
   const actions = [];
-  if (!entry.actionUsed && enemies && hero.attacks?.length) actions.push('attack');
+  if (enemies && hero.attacks?.length && remainingAttacks(hero,entry)) actions.push('attack');
   if (spells.length) actions.push('spell');
   if (remainingMovement(hero,entry) > 0) actions.push('move');
   if (!entry.actionUsed) {
@@ -61,7 +92,7 @@ export function sneakDice(hero, entry, attack) {
   return Math.ceil(level / 2) + 'd6';
 }
 
-export function attackDamage(hero, entry, attack, sneak = false, terrain) {
+export function attackDamage(hero, entry, attack, sneak = false, terrain, turnId = entry?.currentTurnId, targetId) {
   const extras = [];
   const enchanted = extraDamage(entry?.weaponBonuses?.[attack?.name]);
   if (enchanted) extras.push({label:'Arma encantada', formula:enchanted});
@@ -81,7 +112,6 @@ export function attackDamage(hero, entry, attack, sneak = false, terrain) {
   const weaponName = String(attack?.name || '').toLowerCase();
   const heavyWeapon = Boolean(attack?.heavy) || /gran hacha|greataxe|espada a dos manos|mandoble|greatsword|maul|martillo pesado|alabarda|halberd|glaive|pica|arco largo|longbow|ballesta pesada|heavy crossbow/.test(weaponName);
   const meleeWeapon = !attack?.ranged && !/arco|ballesta|honda|dardo|descarga|rayo/i.test(weaponName);
-  const turnId = entry?.currentTurnId;
   if (hasFeat(hero, 'gran-maestro-armas') && heavyWeapon && turnId != null && entry?.lastGreatWeaponMasterTurn !== turnId) {
     extras.push({ label: 'Gran maestro de armas', formula: String(profBonus(hero.level)) });
   }
@@ -93,7 +123,7 @@ export function attackDamage(hero, entry, attack, sneak = false, terrain) {
     return [nextX - x, nextY - y];
   });
   const lastTile = route.at(-1);
-  const targetTile = entry?.targetTile;
+  const targetTile = targetId ? terrain?.tokens?.find(token => token.id === targetId)?.tile : entry?.targetTile;
   const [lastX, lastY] = point(lastTile,cols);
   const [targetX, targetY] = point(targetTile,cols);
   const [stepX, stepY] = steps.at(-1) || [];

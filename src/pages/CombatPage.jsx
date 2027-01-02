@@ -33,7 +33,7 @@ import { useTableClock } from '../components/useTableClock';
 import { startClock, pauseClock } from '../utils/tableClock';
 import { appendAttack, attackRecord } from '../utils/attackRecord';
 import { newSession, logEvent, quickAttackCost, reactionOpen, undoCombatRequests, turnId as sharedTurn, reactionCandidates, turnSpells } from '../utils/combatSession';
-import { attackDamage, extraDamage, sneakDice } from '../utils/turnOptions';
+import { applyAttack, attackDamage, extraDamage, remainingAttacks, sneakDice } from '../utils/turnOptions';
 import { hasFeat } from '../utils/featRules';
 import AppSelect from '../components/AppSelect';
 import { useReturn } from '../utils/navigation';
@@ -645,9 +645,11 @@ export default function CombatPage() {
       ]
     : [];
   const activeChecklistDone = turnChecklistItems.filter((item) => checkedTurnSteps.includes(item.id)).length;
+  const extraAttacks = activeHero && activeEntry?.actionUsed ? remainingAttacks(activeHero, activeEntry) : 0;
   const remainingTurnActions = activeEntry
     ? [
         !activeEntry.actionUsed && 'acción',
+        extraAttacks > 0 && (extraAttacks === 1 ? '1 ataque' : `${extraAttacks} ataques`),
         !activeEntry.bonusActionUsed && 'acción adicional',
         !activeEntry.movementUsed && 'movimiento',
         !activeEntry.reactionUsed && 'reacción',
@@ -892,7 +894,7 @@ export default function CombatPage() {
     setEncounter((prev) => ({
       ...prev,
       entries: prev.entries.map((entry) =>
-        entry.id === id ? { ...entry, [field]: !entry[field], ...(field==='movementUsed' && entry[field] ? {movedMeters:0} : {}) } : entry,
+        entry.id === id ? { ...entry, [field]: !entry[field], ...(field==='actionUsed' ? {attacksUsed:0} : {}), ...(field==='movementUsed' && entry[field] ? {movedMeters:0} : {}) } : entry,
       ),
     }));
   };
@@ -1901,8 +1903,10 @@ export default function CombatPage() {
     });
     if (attack) playSound(attackSound(selectedAttack));
     if (critical && natural !== 20) announceCritical();
-    if (cost?.field) setEncounter(prev => ({ ...prev, entries: prev.entries.map(e =>
-      e.id === attacker.id ? { ...e, [cost.field]: true } : e) }));
+    if (attack && attacker && (cost?.field || (success && (attackPool.sneak || attackPool.greatWeaponMaster || attackPool.charger)))) {
+      setEncounter(prev => ({ ...prev, entries: prev.entries.map(e =>
+        e.id === attacker.id ? applyAttack(e, attackPool, success, encounter.turnId, !!cost?.field) : e) }));
+    }
     if (restoreOutcome && restoreHero) {
       const updated = restoreOutcome.characters.find(entry => entry.id === restoreHero.id);
       updateCharacter(restoreHero.id, current => current === restoreHero ? updated : current);
@@ -1915,15 +1919,7 @@ export default function CombatPage() {
       setQuickRestoreHero('');
     }
     if (attack && success && attackPool.sneak && attacker) {
-      setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id===attacker.id?{...e,sneakUsed:true}:e)}));
       setQuickCheckForm(current=>({...current,sneak:false}));
-    }
-    if (attack && success && attacker && (attackPool.greatWeaponMaster || attackPool.charger)) {
-      setEncounter(prev=>({...prev,entries:prev.entries.map(e=>e.id===attacker.id?{
-        ...e,
-        ...(attackPool.greatWeaponMaster ? { lastGreatWeaponMasterTurn: encounter.turnId } : {}),
-        ...(attackPool.charger ? { lastChargerTurn: encounter.turnId } : {}),
-      }:e)}));
     }
     if (attack) {
       const record = attackRecord({
@@ -2452,6 +2448,7 @@ export default function CombatPage() {
   ];
   const primary = actions.find(action => action.id === phase);
   const runPrimary = () => {
+    if (phase === 'turn' && extraAttacks && !window.confirm('Todavía puedes atacar. ¿Pasar el turno?')) return;
     if (phase === 'turn' && activeHero && !activeEntry.actionUsed && !effectiveRollMode(activeHero, 'attack').cannotAct
         && !window.confirm('El personaje aún tiene su acción principal. ¿Pasar el turno?')) return;
     primary.run();
@@ -3844,7 +3841,7 @@ export default function CombatPage() {
               {isLairAction(activeEntry) ? (
                 <div className="rounded-lg border border-accent-gold/30 bg-surface-2 p-md">
                   <h3 className="epic-heading text-accent-gold">{activeEntry.name}</h3>
-                  <p className="text-body-sm text-text-secondary">{activeEntry.actionUsed ? 'Acción resuelta' :
+                  <p className="text-body-sm text-text-secondary">{extraAttacks ? 'Todavía puedes atacar' : activeEntry.actionUsed ? 'Acción resuelta' :
                     activeEntry.lairOwner ? 'Resuelve la acción en Monstruos.' : 'Resuelve el efecto de la guarida y avanza el turno.'}</p>
                 </div>
               ) : activeEntry ? (

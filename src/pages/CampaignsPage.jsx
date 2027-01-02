@@ -135,7 +135,7 @@ export default function CampaignsPage({ onJoin, onBackup, onRestore, busy, syncL
         {activeCampaign && (!activeCampaign.isRemote || owner) && (
           <details className="border-t border-outline/30">
             <summary className="cursor-pointer py-sm text-label-lg">Respaldo de la campaña activa</summary>
-            <p className="mb-sm text-body-sm text-text-secondary">Incluye las fichas, las notas privadas del DM y los PDF disponibles. Restaurar reemplaza los datos de esta campaña.</p>
+            <p className="mb-sm text-body-sm text-text-secondary">Incluye las fichas, el combate guardado en este dispositivo, las notas privadas del DM y los PDF disponibles. Restaurar reemplaza los datos de esta campaña.</p>
             <div className="flex flex-wrap gap-xs">
               <button disabled={locked} onClick={onBackup} className={action}><Icon name="download" size={18} /> Descargar respaldo</button>
               <button disabled={locked} onClick={onRestore} className={action}><Icon name="upload" size={18} /> Restaurar respaldo</button>

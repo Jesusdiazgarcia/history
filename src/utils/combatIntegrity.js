@@ -4,7 +4,7 @@ import { areSyncValuesEqual, mergeSyncValues } from './syncStatus';
 export function combatSnapshot(encounter, characters) {
   const { entries, activeId, round, log } = encounter;
   const snapshot = { entries, activeId, round, log };
-  for (const key of ['terrain', 'participants', 'encounterId', 'granted', 'attackRecords']) {
+  for (const key of ['terrain', 'participants', 'encounterId', 'sceneRef', 'granted', 'attackRecords']) {
     if (encounter[key] !== undefined) snapshot[key] = encounter[key];
   }
   return { encounter: snapshot, characters };
@@ -20,7 +20,7 @@ export function reverseCombatOperation(operation, encounter, characters) {
   return {
     conflicts,
     updates,
-    encounter: { ...encounter, terrain: undefined, participants: undefined, encounterId: undefined, granted: undefined,
+    encounter: { ...encounter, terrain: undefined, participants: undefined, encounterId: undefined, sceneRef: undefined, granted: undefined,
       attackRecords: undefined, ...value.encounter },
     turnChanged: operation.turnBefore !== operation.turnAfter ||
       value.encounter.activeId !== encounter.activeId || value.encounter.round !== encounter.round,

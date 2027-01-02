@@ -1,7 +1,7 @@
 import Icon from './Icon';
 import MechanicHelp from './MechanicHelp';
 import { actionProblem } from '../utils/combatGuidance';
-import { canAct, remainingMovement } from '../utils/turnOptions';
+import { canAct, remainingAttacks, remainingMovement } from '../utils/turnOptions';
 import { effectiveSpeedMeters } from '../utils/character';
 
 const resources = [
@@ -21,6 +21,7 @@ export default function TurnBudget({ hero, entry, className = '' }) {
   if (!hero || !entry) return null;
   const speed = effectiveSpeedMeters({ ...hero, conditions: [...new Set([...(hero.conditions || []), ...(entry.conditions || [])])] });
   const remaining = remainingMovement(hero, entry);
+  const attacks = remainingAttacks(hero, entry);
   const moved = Math.max(0, Number(entry.movedMeters) || 0);
   const canMove = canAct(hero, entry);
   const blockedReason = canMove ? '' : actionProblem(hero, entry);
@@ -60,6 +61,9 @@ export default function TurnBudget({ hero, entry, className = '' }) {
           </div>
         </div>
       </div>
+      {attacks > 0 && (entry.actionUsed || attacks > 1) && <p className="mt-xs text-label-sm text-accent-gold">
+        {attacks === 1 ? 'Te queda 1 ataque.' : `Te quedan ${attacks} ataques.`}
+      </p>}
       {blockedReason && <p role="status" className="mt-xs flex items-start gap-xs rounded border border-semantic-warning/30 bg-semantic-warning/5 p-xs text-label-sm text-semantic-warning">
         <Icon name="info" size={16} className="mt-0.5 shrink-0" />
         <span>No puedes actuar ahora: {blockedReason}</span>

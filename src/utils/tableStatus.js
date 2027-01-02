@@ -1,4 +1,5 @@
 import { isReaction, labels, turnId } from './combatSession';
+import { remainingAttacks } from './turnOptions';
 import { actionProblem } from './combatGuidance';
 import { effectiveCurrentHp } from './character';
 
@@ -187,7 +188,9 @@ export function resolvePlayerTableStatus({
       expected: `El DM ${resolvedOwn.status === 'procesada' ? 'procesó' : 'aprobó'} ${labels[resolvedOwn.kind] || 'tu acción'}.`,
       knownObjective,
       blockedReason: '',
-      nextStep: 'Puedes usar tu movimiento o acción adicional, o finalizar el turno.',
+      nextStep: remainingAttacks(selectedCharacter,liveEntry)
+        ? 'Todavía puedes atacar. Elige arma y objetivo.'
+        : 'Puedes usar tu movimiento o acción adicional, o finalizar el turno.',
       urgent: false,
       inCombat,
     };

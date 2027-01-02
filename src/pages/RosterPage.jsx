@@ -17,7 +17,7 @@ import WelcomeTutorial from '../components/WelcomeTutorial';
 import { CampaignActivity } from '../components/CampaignAccess';
 import { pendingInvite, saveInvite, clearInvite } from '../utils/inviteLinks';
 import { playerPrompt } from '../utils/adventureRoutes';
-import { loadEncounter } from './combat/combatData';
+import { loadEncounter, normalizeEncounter, restoreEncounter } from './combat/combatData';
 import CampaignInviteDialog from '../components/CampaignInviteDialog';
 import CampaignHistoryPanel from '../components/CampaignHistoryPanel';
 import CampaignCharacterSetupDialog from '../components/CampaignCharacterSetupDialog';
@@ -171,6 +171,7 @@ export default function RosterPage({ campaignsOnly = false }) {
     readLocalValue(ROSTER_FAVORITES_KEY, {}),
   );
   const [pendingImport, setPendingImport] = useState(null);
+  const [replacement, setReplacement] = useState(null);
   const [pendingCampaignImport, setPendingCampaignImport] = useState(null);
   const [importError, setImportError] = useState('');
   const [importingFile, setImportingFile] = useState(false);
@@ -479,9 +480,12 @@ export default function RosterPage({ campaignsOnly = false }) {
     if (exportingBackup) return;
     setExportingBackup(true);
     try {
+      const currentEncounter = loadEncounter(campaignId);
+      const sharing = localStorage.getItem('dd5e-share-live-table-' + campaignId) === 'true';
       const payload = await withCampaignPdfs(createCampaignBackup({
         campaign: activeCampaign,
         characters,
+        combat: currentEncounter && { encounter: currentEncounter, sharing },
         campaignState: {
           ...campaignState,
           sharedPartyLoot: partyLoot,
@@ -491,6 +495,12 @@ export default function RosterPage({ campaignsOnly = false }) {
         privateCampaignState,
       }), getPdfFile);
       if (currentCampaign.current !== campaignId) return;
+      if (campaignState.liveTable && !payload.combat?.sharing &&
+          !window.confirm('Este dispositivo no tiene el combate activo del DM. ¿Descargar un respaldo parcial sin ese combate?')) return;
+      if (!normalizeCampaignBackup(payload)) {
+        toast('El encuentro y la mesa no coinciden. Revisa Combate en el dispositivo del DM y vuelve a exportar.', 'danger');
+        return;
+      }
       const missing = missingPdfNames(payload);
       if (missing.length && !window.confirm(`Faltan originales en este dispositivo.\n${missing.join('\n')}\n\n¿Descargar un respaldo parcial? Para incluirlos, exporta desde el dispositivo donde los importaste.`)) return;
       const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
@@ -501,12 +511,43 @@ export default function RosterPage({ campaignsOnly = false }) {
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       const count = payload.pdfAttachments.reduce((sum, item) => sum + Object.keys(item.files).length, 0);
-      toast(`Respaldo ${missing.length ? 'parcial' : 'exportado'} · ${count} PDF originales. Contiene información privada del DM.`, 'gold');
+      toast(`Respaldo ${missing.length || (campaignState.liveTable && !payload.combat?.sharing) ? 'parcial' : 'exportado'} · ${count} PDF originales. Contiene información privada del DM.`, 'gold');
     } catch {
       toast('No se pudo crear el respaldo. Comprueba el acceso a los PDF y el espacio disponible.', 'danger');
     } finally {
       setExportingBackup(false);
     }
+  };
+
+  const importSingle = async (incoming) => {
+    const original = characters.find(c => c.id === incoming.id);
+    if (original) {
+      setReplacement({ original, incoming, campaignId });
+      setHeroCodeOpen(false);
+      return;
+    }
+    if (await addCharacter(incoming)) finishSingleImport(incoming);
+  };
+
+  const finishSingleImport = (hero) => {
+    clearPendingCampaignCharacterSetup(campaignId);
+    setPendingCharacterSetup(null);
+    setHeroCodeDraft('');
+    setHeroCodeError('');
+    setHeroCodeOpen(false);
+    setImportError('');
+    toast(`Ficha importada: ${hero.name}`, 'heal');
+  };
+
+  const confirmReplacement = () => {
+    if (replacement?.campaignId !== campaignId) return;
+    const { original, incoming } = replacement;
+    setReplacement(null);
+    if (characters.find(c => c.id === original.id) !== original) {
+      toast('La ficha cambió. Revisa los datos antes de volver a importar.', 'gold');
+      return;
+    }
+    if (updateCharacter(original.id, () => incoming)) finishSingleImport(incoming);
   };
 
   const importCharacters = (event) => {
@@ -540,14 +581,7 @@ export default function RosterPage({ campaignsOnly = false }) {
         }
         if (!Array.isArray(parsed)) {
           if (parsed && typeof parsed === 'object') {
-            const single = normalizeCharacter(parsed);
-            const exists = characters.some((c) => c.id === single.id);
-            const accepted = exists ? updateCharacter(single.id, () => single) : await addCharacter(single);
-            if (!accepted) return;
-            clearPendingCampaignCharacterSetup(campaignId);
-            setPendingCharacterSetup(null);
-            setImportError('');
-            toast(`Ficha importada: ${single.name}`, 'heal');
+            await importSingle(normalizeCharacter(parsed));
             return;
           }
           throw new Error('El archivo debe contener una ficha o lista de fichas');
@@ -608,11 +642,13 @@ export default function RosterPage({ campaignsOnly = false }) {
     }
     setImportingFile(true);
     try {
-      const { records, state, privateState } = preparePdfRestore(pendingCampaignImport, campaignId);
+      const { records, state, privateState, combat } = preparePdfRestore(pendingCampaignImport, campaignId);
+      if (combat) combat.encounter = normalizeEncounter(combat.encounter);
       const importedData = separateCampaignData(state, privateState);
       await restorePdfFiles(records);
       if (currentCampaign.current !== campaignId) return;
-      replaceCharacters(pendingCampaignImport.characters);
+      restoreEncounter(campaignId, combat);
+      if (!replaceCharacters(pendingCampaignImport.characters)) return;
       replaceCampaignState(importedData.shared);
       replacePrivateCampaignState(importedData.privateState);
       toast(`Campaña restaurada · ${pendingCampaignImport.characters.length} personajes · ${records.length} entradas con PDF.`, 'heal');
@@ -762,17 +798,7 @@ export default function RosterPage({ campaignsOnly = false }) {
       return;
     }
     try {
-      const hero = decodeCharacterCode(code);
-      const exists = characters.some((c) => c.id === hero.id);
-      const accepted = exists ? updateCharacter(hero.id, () => hero) : await addCharacter(hero);
-      if (!accepted) return;
-      clearPendingCampaignCharacterSetup(campaignId);
-      setPendingCharacterSetup(null);
-      setHeroCodeDraft('');
-      setHeroCodeError('');
-      setHeroCodeOpen(false);
-      setImportError('');
-      toast(`Héroe importado: ${hero.name}`, 'heal');
+      await importSingle(decodeCharacterCode(code));
     } catch {
       setHeroCodeError('El código no es válido. Revísalo y vuelve a intentarlo.');
     }
@@ -1802,6 +1828,14 @@ export default function RosterPage({ campaignsOnly = false }) {
         multiline
       />
       <ConfirmDialog
+        open={replacement?.campaignId === campaignId}
+        title="¿Reemplazar esta ficha?"
+        message={replacement && `Ya tienes a ${replacement.original.name} (nivel ${replacement.original.level}, ${replacement.original.hp.current} PG). Se sustituirá por ${replacement.incoming.name} (nivel ${replacement.incoming.level}, ${replacement.incoming.hp.current} PG), incluido su equipo y progreso. Esta acción no se puede deshacer.`}
+        confirmLabel="Reemplazar ficha"
+        onCancel={() => setReplacement(null)}
+        onConfirm={confirmReplacement}
+      />
+      <ConfirmDialog
         open={Boolean(pendingImport)}
         variant="neutral"
         title="¿Reemplazar las fichas actuales?"
@@ -1818,7 +1852,7 @@ export default function RosterPage({ campaignsOnly = false }) {
         open={pendingCampaignImport?.targetId === campaignId}
         variant="danger"
         title="¿Restaurar el respaldo de campaña?"
-        message={`Se reemplazarán las fichas y los datos de la campaña, incluidas las notas privadas del DM. Esta acción no se puede deshacer. El respaldo contiene ${pendingCampaignImport?.characters.length || 0} personajes y ${pendingCampaignImport?.pdfAttachments.length || 0} entradas con PDF.${pendingCampaignImport?.missing.length ? ' Sin originales adjuntos para ' + pendingCampaignImport.missing.join(', ') + '.' : ''}`}
+        message={`Se reemplazarán las fichas y los datos de la campaña, incluidos el combate y las notas privadas del DM.${pendingCampaignImport?.campaignState.liveTable && !pendingCampaignImport.combat?.sharing ? ' Falta el encuentro compartido del DM. La mesa se restaurará sin combate activo.' : ''} Esta acción no se puede deshacer. Personajes incluidos · ${pendingCampaignImport?.characters.length || 0}. Entradas con PDF · ${pendingCampaignImport?.pdfAttachments.length || 0}.${pendingCampaignImport?.missing.length ? ' Sin originales adjuntos para ' + pendingCampaignImport.missing.join(', ') + '.' : ''}`}
         confirmLabel={importingFile ? 'Restaurando…' : 'Restaurar respaldo'}
         confirmDisabled={importingFile}
         onConfirm={confirmCampaignImport}

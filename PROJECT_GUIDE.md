@@ -58,6 +58,8 @@ Es la entrada para escoger con qué campaña y rol se va a trabajar. Presenta un
 - Abrir **Campañas** para cambiar, crear o unirse a una campaña, invitar y gestionar respaldos. Al aceptar una invitación como miembro nuevo, se puede crear un personaje o copiar uno existente de una campaña local; la copia no altera el original.
 - Confirmar la eliminación de la campaña activa local o, si eres propietario, eliminar la compartida para todos. Un miembro solo puede salir. Las dos operaciones remotas requieren `supabase_campaign_removal.sql` después de `supabase_user_activity.sql`.
 - Consultar diario, botín, recompensas e historial de campaña, además de exportar/restaurar respaldos.
+- Al importar una ficha por archivo o código, confirmar la sustitución si ya existe. Se conservan cantidades, sintonización y cargas del equipo.
+- Para reanudar un combate, descargar el respaldo desde el dispositivo donde lo dirige el DM. El archivo incluye el encuentro privado local y conserva la escena al restaurar los PDF. Si un respaldo antiguo solo incluye la mesa pública, la aplicación avisa antes de restaurar sin combate activo.
 - Abrir búsqueda global con `Ctrl+K`.
 
 ### 2. Forja (`/forja`)
@@ -94,6 +96,8 @@ Mesa para preparar y llevar un encuentro. Guarda el encuentro de cada campaña l
 - Aplicar opciones avanzadas disponibles para clases, dotes, armas y efectos activos. Las reglas que no estén modeladas siguen necesitando decisión del DM.
 - Usar mapa táctico de 12 × 8, 20 × 15, 30 × 20 o 40 × 30 casillas, miniaturas, distancias, medición, áreas y vista compartida. El DM puede pintar terreno, colocar decoración, importar fondos HTTPS calibrables y guardar/importar/exportar diseños JSON por campaña. Los diseños guardados se pueden vincular a la escena activa del Director. El agua y el fuego decorativo tienen efectos opcionales. Materiales pintados y objetos decorativos son visuales. Terreno difícil conserva su coste y el DM conserva la decisión de reglas. Con niebla, las imágenes completas quedan ocultas a jugadores para proteger secretos.
 - Consultar asistente del DM, acciones del turno, reacciones, ayudas de combate, dados y registro de actividad.
+- En la mesa asistida y automática, el primer ataque gasta la acción. Los ataques restantes se comparten entre la ficha del jugador y la tirada rápida del DM. Una acción ya usada sin contador en una partida antigua permanece gastada.
+- Al aprobar el uso de un objeto con cargas se descuenta una carga. Anular la propuesta conserva el objeto y sus cargas. Anular un movimiento no publica el recorrido privado revisado por el DM.
 - Deshacer acciones recientes cuando sea posible y reiniciar el encuentro.
 - Finalizar mediante una revisión: resultado, participantes, PX/hitos, monedas, botín y nota. Al confirmar, registra el resultado y aplica las recompensas una vez. Hay una ruta separada para repartir PX sin cerrar el encuentro; no dupliques XP al añadir automatizaciones.
 - Si se abre desde una escena del Director, recibe la propuesta del encuentro para revisarla antes de añadirla. Al cerrar, devuelve un resultado asociado a esa escena.
@@ -162,7 +166,7 @@ Antes de proponer o implementar una función, comprueba esta lista y el código 
 - Mesa de combate con iniciativa, turnos, daño/curación, efectos, estado de personajes, dados, mapa táctico, compartir con jugadores, recompensas y cierre confirmado.
 - Director de campaña con PDF/formateador, lector, posición narrativa, borradores/publicación, notas privadas, escenas vinculadas a recursos y paso revisable del encuentro a Combate.
 - Mesa del jugador con estado de combate/escena, avisos, misiones, votaciones, botín y proyector público.
-- Guardado local, sincronización y revisión de conflictos, respaldos, historiales, PWA, accesibilidad, preferencias de guía y práctica/tutoriales.
+- Guardado local, sincronización y revisión de conflictos, respaldos con encuentro local del DM, historiales, PWA, accesibilidad, preferencias de guía y práctica/tutoriales.
 - Desde el flujo de escena a combate ya se revisa la propuesta, se confirma el cierre y se puede devolver el resultado. No rehagas esa integración para añadir el progreso de escena.
 
 ## Límites que una IA debe respetar

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useGame } from '../context/GameContext';
+import { remainingAttacks } from '../utils/turnOptions';
 import RuleHint from './RuleHint';
 import './TableTools.css';
 
@@ -21,6 +22,7 @@ export default function PlayGuide({topic,hero}) {
   const [title,intro,terms] = topics[topic];
   const turn=hero && campaignState.liveTable?.combatants?.find(e=>e.characterId===hero.id && e.active);
   const tip = hero?.hp.current===0 ? 'Estás a 0 PG. Revisa tu estado con el DM antes de actuar.' :
+    turn?.actionUsed && remainingAttacks(hero,turn) ? 'Todavía puedes atacar. Puedes cambiar de objetivo o de arma.' :
     turn ? (turn.actionUsed ? 'Ya usaste tu acción. Revisa el movimiento y las acciones adicionales antes de pasar.' :
       'Es tu turno. Elige un objetivo y propón tu acción al DM.') : intro;
   const show = open || (guideLevel==='beginner' && !learned);

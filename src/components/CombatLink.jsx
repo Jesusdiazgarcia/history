@@ -15,7 +15,7 @@ import './CombatLink.css';
 import { useLink } from './useLink';
 import { teamStep } from '../utils/cooperativeActions';
 import { turnSpells, spellCosts } from '../utils/combatSession';
-import { attackDamage, canAct, sneakDice, spellSave, turnActions, visibleTargets } from '../utils/turnOptions';
+import { attackDamage, canAct, remainingAttacks, sneakDice, spellSave, turnActions, visibleTargets } from '../utils/turnOptions';
 import { announceMechanic } from '../utils/contextualLearning';
 import Whispers from './Whispers';
 import MechanicHelp from './MechanicHelp';
@@ -131,15 +131,18 @@ export function PlayerCombat({ hero, heroes, target, changeTarget, initialAttack
   const targetIds = affected.filter(id => visible.some(t => !t.scenery && t.id === id));
   // Revelar una ficha después no debe volver a marcarla para el conjuro.
   if (targetIds.length !== affected.length) setAffected(targetIds);
-  const extra = choice === 'attack' && attackDamage(hero,entry,selected,sneak,table.map);
+  const attacksLeft = remainingAttacks(hero,entry);
+  const extra = choice === 'attack' && attackDamage(hero,entry,selected,sneak,table.map,table.turnId,target?.id);
+  const chargedItem = choice === 'item' && selected?.maxUses > 0;
   const needAlly = ['help','inspire','trade'].includes(choice);
-  const field = actionField(choice, selected);
+  const field = choice === 'attack' && attacksLeft ? null : actionField(choice, selected);
   const unavailable = !canAct(hero,entry);
   const badAmount = selected?.money && (!Number.isSafeInteger(gold) || gold < 1 || gold > hero.coins.po);
   const reason = unavailable ? actionProblem(hero,entry) :
     !choice ? 'Has agotado tus acciones. Puedes finalizar el turno.' :
     save && !targetIds.length ? 'Marca quién debe tirar la salvación.' :
     badAmount ? 'Escribe una cantidad entera de 1 a ' + hero.coins.po + ' PO.' : field && entry[field] ? 'Ese recurso ya se usó. Elige otra acción.' :
+    chargedItem && (selected.uses ?? selected.maxUses) <= 0 ? 'No quedan cargas. Elige otro objeto.' :
     choice === 'item' && (selected?.quantity ?? 1) < 1 ? 'No quedan unidades. Elige otro objeto.' :
     choice === 'attack' && table.combatants.find(t => t.id === target?.id)?.protectedTarget ? 'Este personaje no es enemigo.' :
     choice === 'attack' && !enemies.some(t=>t.id===target?.id) ? 'Elige primero un objetivo.' : needAlly && !ally ? 'Hace falta otro personaje presente.' :
@@ -157,6 +160,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget, initialAttack
     group:groupDue, own, active, step:planned, problem:reason, choice, target:target?.name, actor:table.activeName });
   const actions = actionGroups(actionKinds, choice, planned?.kind);
   const actionCost = kind => {
+    if (kind === 'attack' && entry.actionUsed) return 'Ataque extra';
     if (kind === 'move') return 'Movimiento';
     if (kind === 'bonus' || kind === 'inspire') return 'Acción adicional';
     if (kind === 'trade') return 'Sin coste de acción';
@@ -193,7 +197,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget, initialAttack
         if (needAlly) p.ally = ally.id;
         if (['attack','trade','item'].includes(kind)) Object.assign(p, { index, name: selected.name });
         if (kind === 'trade' && selected.money) Object.assign(p, { gold, name: gold + ' PO' });
-        if (kind === 'item') p.consume = consume;
+        if (kind === 'item') p.consume = !chargedItem && consume;
         if (kind === 'spell') {
           p.spell = selected.id;
           p.level = cost.level;
@@ -305,7 +309,7 @@ export function PlayerCombat({ hero, heroes, target, changeTarget, initialAttack
             ['1. Objetivo', Boolean(target)],
             ['2. Tirada', Boolean(target && selected && !blocked)],
             ['3. Resolución DM', false],
-            ['4. Fin turno', Boolean(entry.actionUsed)],
+            ['4. Fin turno', !attacksLeft],
           ].map(([label, ready]) => (
             <li key={label} className={`rounded border px-xs py-1 text-center ${
               ready ? 'border-accent-gold/50 bg-accent-gold/10 text-accent-gold font-semibold' : 'border-outline/30 bg-surface-2 text-text-secondary'
@@ -346,7 +350,9 @@ export function PlayerCombat({ hero, heroes, target, changeTarget, initialAttack
       {selected?.money && <label>Oro disponible · {hero.coins.po} PO<input type="number" min="1" max={hero.coins.po} value={gold} onChange={e => setGold(Number(e.target.value))}/></label>}
       {reason && prompt !== reason && <p role="status">{reason}</p>}
       {choice==='move' && table.map && !pickDestination && <p>Describe el destino. El DM mueve la miniatura y el mapa descuenta el recorrido.</p>}
-      {choice === 'item' && <label><input type="checkbox" checked={consume} onChange={e => setConsume(e.target.checked)}/> Consumir una unidad</label>}
+      {chargedItem ? <p>Quedan {selected.uses ?? selected.maxUses} de {selected.maxUses} cargas.
+        {(selected.uses ?? selected.maxUses) > 0 && ' Al aprobar se gastará 1 carga.'}</p>
+        : choice === 'item' && <label><input type="checkbox" checked={consume} onChange={e => setConsume(e.target.checked)}/> Consumir una unidad</label>}
       {needAlly && (ally ? <AppSelect ariaLabel="Aliado" value={ally.id} options={allies.map(a => ({value:a.id,label:a.name}))} onChange={setAlly}/> : <p>No hay aliados presentes.</p>)}
       {choice === 'attack' && <AppSelect ariaLabel="Objetivo del ataque" value={target?.id || ''}
         options={[{value:'', label:'Elegir objetivo'}, ...enemies.map(t => ({ value:t.id, label:t.name }))]}
@@ -354,9 +360,10 @@ export function PlayerCombat({ hero, heroes, target, changeTarget, initialAttack
       {!(choice==='move' && pickDestination) && <input placeholder="Describe tu acción" aria-label="Descripción de la acción" value={note} maxLength={140} onChange={e => setNote(e.target.value)}/>}
       <div className="flex flex-wrap gap-xs">
         {choice==='move' && pickDestination ? <button className="primary grow" onClick={pickDestination}>Elegir destino en el tablero</button> :
-          choice && <button className="primary grow" disabled={!!blocked} onClick={() => submit(choice)}>{entry[field] ? 'Ya utilizada' : choice === 'attack' ? 'Tirar y proponer' : 'Proponer acción'}</button>}
+          choice && <button className="primary grow" disabled={!!blocked} onClick={() => submit(choice)}>{field && entry[field] ? 'Ya utilizada' : choice === 'attack' ? 'Tirar y proponer' : 'Proponer acción'}</button>}
         <button disabled={busy || reactionOpen(s, table)} onClick={() => {
-          const warning = step?.advantage ? 'La ventaja por ayuda caducará.' : !entry.actionUsed && !unavailable ? 'Todavía tienes tu acción principal.' : '';
+          const warning = step?.advantage ? 'La ventaja por ayuda caducará.' : !entry.actionUsed && !unavailable ? 'Todavía tienes tu acción principal.' :
+            attacksLeft ? 'Todavía puedes atacar.' : '';
           if (warning) setConfirmEndMessage(`${warning} ¿Finalizar el turno?`);
           else submit('end');
         }}>Finalizar turno</button>

@@ -6,6 +6,7 @@ const asObject = (value) =>
 
 export function createCampaignBackup({
   campaign,
+  combat,
   characters,
   campaignState,
   privateCampaignState,
@@ -20,6 +21,7 @@ export function createCampaignBackup({
       id: campaign?.id || 'baldur',
       name: campaign?.name || 'Campaña',
     },
+    ...(combat ? { combat } : {}),
     characters: Array.isArray(characters) ? characters : [],
     campaignState: separated.shared,
     privateCampaignState: separated.privateState,
@@ -92,7 +94,22 @@ export function normalizeCampaignBackup(value) {
     if (declared.size !== attachments.length + value.missingPdfs.length || declared.size !== expected.length ||
         expected.some(item => !declared.has(item.id))) return null;
   }
+  // Una mesa pública no contiene las fichas privadas de los enemigos.
+  const combat = isCurrentFormat && value.version >= 4 ? value.combat : undefined;
+  if (combat !== undefined) {
+    const entries = combat?.encounter?.entries;
+    if (typeof combat?.sharing !== 'boolean' || !Array.isArray(entries) ||
+        entries.some(e => !e?.id || typeof e.id !== 'string' ||
+          !(e.kind === 'hero' ? typeof e.charId === 'string' : e.kind === 'npc' && typeof e.name === 'string')) ||
+        new Set(entries.map(e => e.id)).size !== entries.length ||
+        (combat.encounter.activeId && !entries.some(e => e.id === combat.encounter.activeId))) return null;
+    if (combat.sharing && campaignState.liveTable &&
+        ((combat.encounter.turnId || '') !== (campaignState.liveTable.turnId || '') ||
+          !Array.isArray(campaignState.liveTable.combatants) ||
+          campaignState.liveTable.combatants.some(c => !entries.some(e => e.id === c?.id)))) return null;
+  }
   return {
+    combat,
     pdfAttachments: attachments,
     campaign: asObject(value.campaign),
     characters: value.characters,
@@ -198,10 +215,25 @@ export function preparePdfRestore(backup, campaignId) {
     const director = topics?.director;
     if (!director) continue;
     director.bookId = rename(director.bookId);
-    for (const field of ['positions', 'routes', 'drafts', 'pages']) {
+    for (const field of ['positions', 'routes', 'drafts', 'pages', 'lastRead']) {
       if (director[field]) director[field] = Object.fromEntries(
         Object.entries(director[field]).map(([key, value]) => [rename(key), value]));
     }
   }
-  return { records, state, privateState };
+  const combat = structuredClone(backup.combat);
+  // Los respaldos antiguos solo tenían la proyección pública de la partida.
+  // Tras avisar al DM, evitar que los jugadores actúen sobre un turno sin encuentro.
+  if (!combat?.sharing) {
+    delete state.liveTable;
+    delete state.combatSession;
+    delete state.combatTargets;
+  }
+  const remapScene = ref => {
+    if (!ref || typeof ref !== 'object') return;
+    ref.bookId = rename(ref.bookId);
+    ref.sceneId = rename(ref.sceneId);
+  };
+  remapScene(combat?.encounter?.sceneRef);
+  for (const result of state.encounterResults || []) remapScene(result?.sceneRef);
+  return { records, state, privateState, combat };
 }
